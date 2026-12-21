@@ -16,6 +16,12 @@ const str = (fd: FormData, k: string) => {
 // ---------- auth ----------
 
 export async function login(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  if (!process.env.ORCHESTRA_PASSWORD) {
+    return { error: "No password is set up yet. Add ORCHESTRA_PASSWORD in Vercel, then redeploy." };
+  }
+  if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL) {
+    return { error: "No database is connected yet. Connect Supabase in Vercel's Storage tab, then redeploy." };
+  }
   const h = await headers();
   const ip = (h.get("x-forwarded-for") || "local").split(",")[0].trim();
   if ((await repo.recentFailedLogins(ip)) >= 10) {

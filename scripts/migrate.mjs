@@ -10,11 +10,11 @@ const url =
   process.env.POSTGRES_URL;
 
 if (!url) {
-  if (process.env.VERCEL) {
-    console.error("migrate: no database URL set. Connect Supabase to this Vercel project first.");
-    process.exit(1);
-  }
-  console.log("migrate: no database URL set, skipping");
+  console.warn(
+    process.env.VERCEL
+      ? "migrate: no database URL yet. Connect Supabase to this Vercel project (Storage tab), then redeploy."
+      : "migrate: no database URL set, skipping",
+  );
   process.exit(0);
 }
 
