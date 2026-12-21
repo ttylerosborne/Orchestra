@@ -1,0 +1,33 @@
+import { expect, type Page } from "@playwright/test";
+
+let counter = 0;
+export function unique(prefix: string) {
+  counter += 1;
+  return `${prefix} ${Date.now().toString(36)}${counter}`;
+}
+
+export async function createList(page: Page, name: string) {
+  await page.goto("/lists");
+  await page.getByLabel("New list name").fill(name);
+  await page.getByRole("button", { name: "Create list" }).click();
+  await expect(page).toHaveURL(/\/lists\/[0-9a-f-]{36}$/);
+  await expect(page.getByLabel("List name")).toHaveValue(name);
+  return page.url().split("/lists/")[1];
+}
+
+export async function addTask(page: Page, title: string) {
+  await page.getByLabel("New task title").fill(title);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("link", { name: title })).toBeVisible();
+}
+
+export async function openTask(page: Page, title: string) {
+  await page.getByRole("link", { name: title }).click();
+  await expect(page.getByLabel("Task title", { exact: true })).toHaveValue(title);
+}
+
+/** YYYY-MM-DD in the app's default zone (America/New_York), offset by days. */
+export function nyDate(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
+}

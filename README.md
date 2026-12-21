@@ -1,3 +1,59 @@
 # Orchestra
 
-A personal, agent-first task tracker.
+A personal, agent-first task tracker. Tyler and his AI agents (Claude, Grok, Gemini, Muse and others) share one place for tasks, and every change records who made it.
+
+Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
+
+## What's in this pilot
+
+- Password sign-in for the owner (one person), 30-day session, rate-limited.
+- Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
+- **Today** view: overdue, due today, doing, waiting.
+- History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
+- Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
+- Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
+- Installs to the iPhone home screen (PWA).
+
+## Agent API quick start
+
+```sh
+KEY=orc_claude_...   # from Settings
+curl -H "Authorization: Bearer $KEY" https://<your-app>.vercel.app/api/v1
+curl -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"title":"Draft the weekly summary","priority":"high","due_date":"2026-12-23"}' \
+  https://<your-app>.vercel.app/api/v1/tasks
+curl -X PATCH -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"status":"done"}' https://<your-app>.vercel.app/api/v1/tasks/12
+```
+
+Tasks can be addressed by uuid or by number (`12` or `#12`).
+
+## Environment variables
+
+| Name | Where it comes from |
+|---|---|
+| `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING` | Set automatically when Supabase is connected to the Vercel project |
+| `ORCHESTRA_PASSWORD` | You choose it. Your sign-in password |
+| `SESSION_SECRET` | Optional. Falls back to the Supabase JWT secret |
+| `OWNER_NAME` | Optional, default `Tyler` |
+| `OWNER_TZ` | Optional, default `America/New_York` |
+
+Migrations in `db/migrations` run automatically at the start of every Vercel build (`npm run build`).
+
+## Local development
+
+```sh
+cp .env.example .env.local      # point DATABASE_URL at a local Postgres
+npm install
+npm run migrate
+npm run dev
+```
+
+## Tests
+
+```sh
+npm run test:unit                # Vitest
+npx next build && npm run test:e2e   # Playwright, needs a Postgres at E2E_DATABASE_URL
+```
+
+CI runs type checks, lint, unit tests and Playwright (desktop Chromium plus iPhone WebKit) on every pull request against a throwaway Postgres.

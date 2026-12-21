@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  @apply bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
+}
+
+@layer components {
+  /* 16px inputs stop iPhone Safari from zooming on focus. */
+  .input {
+    @apply rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900;
+  }
+  .btn-primary {
+    @apply rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-40;
+  }
+  .btn-ghost {
+    @apply rounded-lg px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800;
+  }
+  .btn-danger {
+    @apply rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950;
+  }
+  .chip {
+    @apply rounded px-1.5 py-0.5 text-[11px] font-medium capitalize;
+  }
+  .card {
+    @apply rounded-xl border border-zinc-200 p-4 dark:border-zinc-800;
+  }
+  .section-title {
+    @apply mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500;
+  }
+  .prose-orc {
+    @apply text-[15px] leading-relaxed;
+  }
+  .prose-orc p,
+  .prose-orc ul,
+  .prose-orc ol,
+  .prose-orc pre,
+  .prose-orc blockquote,
+  .prose-orc table {
+    @apply my-2;
+  }
+  .prose-orc ul {
+    @apply list-disc pl-5;
+  }
+  .prose-orc ol {
+    @apply list-decimal pl-5;
+  }
+  .prose-orc a {
+    @apply text-indigo-600 underline dark:text-indigo-400;
+  }
+  .prose-orc code {
+    @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[13px] dark:bg-zinc-800;
+  }
+  .prose-orc pre {
+    @apply overflow-x-auto rounded-lg bg-zinc-100 p-3 dark:bg-zinc-900;
+  }
+  .prose-orc pre code {
+    @apply bg-transparent p-0;
+  }
+  .prose-orc h1 {
+    @apply mt-4 text-xl font-semibold;
+  }
+  .prose-orc h2 {
+    @apply mt-4 text-lg font-semibold;
+  }
+  .prose-orc h3 {
+    @apply mt-3 font-semibold;
+  }
+  .prose-orc blockquote {
+    @apply border-l-4 border-zinc-200 pl-3 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400;
+  }
+  .prose-orc table {
+    @apply w-full border-collapse text-sm;
+  }
+  .prose-orc th,
+  .prose-orc td {
+    @apply border border-zinc-200 px-2 py-1 text-left dark:border-zinc-700;
+  }
+}
