@@ -1,0 +1,66 @@
+import { logout, revokeAgentKeysAction } from "@/app/actions";
+import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
+import { formatTimestamp } from "@/lib/dates";
+import { listAgents } from "@/lib/repo";
+
+export const metadata = { title: "Settings" };
+
+export default async function SettingsPage() {
+  const agents = await listAgents();
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold tracking-tight">Agents & settings</h1>
+
+      <section className="mt-6">
+        <h2 className="section-title">Agents</h2>
+        <p className="mb-3 text-sm text-zinc-500">
+          Each agent gets its own API key. Everything it changes is recorded under its name.
+        </p>
+        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+          {agents.map((a) => (
+            <li key={a.id} className="py-3" data-testid="agent-row">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-medium">{a.display_name}</span> <span className="text-zinc-500">@{a.handle}</span>
+                  <div className="text-xs text-zinc-500">
+                    {a.key_prefix ? (
+                      <>
+                        Key {a.key_prefix}… · {a.last_used_at ? `last used ${formatTimestamp(a.last_used_at)}` : "never used"}
+                      </>
+                    ) : (
+                      "No active key"
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-1">
+                  {a.key_prefix && (
+                    <form action={revokeAgentKeysAction}>
+                      <input type="hidden" name="id" value={a.id} />
+                      <button className="btn-danger">Revoke key</button>
+                    </form>
+                  )}
+                </div>
+              </div>
+              <RotateKeyForm id={a.id} handle={a.handle} />
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4">
+          <CreateAgentForm />
+        </div>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="section-title">Agent API</h2>
+        <p className="text-sm text-zinc-500">
+          Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
+          <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
+        </p>
+      </section>
+
+      <form action={logout} className="mt-10">
+        <button className="btn-ghost">Sign out</button>
+      </form>
+    </div>
+  );
+}
