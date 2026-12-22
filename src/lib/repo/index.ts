@@ -11,5 +11,16 @@ export { addComment, listComments } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
 export { deliverDueWebhooks, isCronKey } from "./webhooks";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, startUpload, uploadFile } from "./files";
-export { createDoc, deleteDoc, getDoc, listDocs, restoreDoc, updateDoc, upsertDoc } from "./docs";
+export {
+  createDoc,
+  deleteDoc,
+  getDoc,
+  getDocVersion,
+  listDocHistory,
+  listDocs,
+  restoreDoc,
+  saveDocBody,
+  updateDoc,
+  upsertDoc,
+} from "./docs";
 export { listActivity } from "./activity";
