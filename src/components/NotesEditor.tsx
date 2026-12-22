@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { updateTaskAction } from "@/app/actions";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 export function NotesEditor({ taskId, initial }: { taskId: string; initial: string }) {
   const [editing, setEditing] = useState(initial.trim() === "");
@@ -14,8 +14,8 @@ export function NotesEditor({ taskId, initial }: { taskId: string; initial: stri
   if (!editing) {
     return (
       <div>
-        <div className="prose-orc rounded-lg border border-transparent p-1" data-testid="notes-view">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{saved}</ReactMarkdown>
+        <div className="rounded-lg border border-transparent p-1" data-testid="notes-view">
+          <Markdown>{saved}</Markdown>
         </div>
         <button type="button" className="btn-ghost mt-2" onClick={() => setEditing(true)}>
           Edit notes
@@ -34,15 +34,7 @@ export function NotesEditor({ taskId, initial }: { taskId: string; initial: stri
       className="space-y-2"
     >
       <input type="hidden" name="id" value={taskId} />
-      <textarea
-        name="notes_md"
-        aria-label="Notes"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        rows={8}
-        placeholder="Notes (markdown)"
-        className="input min-h-40 w-full font-mono text-sm"
-      />
+      <MarkdownTextarea name="notes_md" aria-label="Notes" value={value} onValueChange={setValue} rows={8} placeholder="Notes (markdown)" className="min-h-40" />
       <div className="flex gap-2">
         <button type="submit" className="btn-primary" disabled={!dirty && saved.trim() !== ""}>
           Save notes

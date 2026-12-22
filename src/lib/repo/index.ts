@@ -9,5 +9,16 @@ export { archiveList, createList, getList, listLists, renameList } from "./lists
 export { createTask, deleteTask, getTask, listTasks, shiftDate, todayView, updateTask } from "./tasks";
 export { addComment, listComments } from "./comments";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, startUpload, uploadFile } from "./files";
-export { createDoc, deleteDoc, getDoc, listDocs, restoreDoc, updateDoc, upsertDoc } from "./docs";
+export {
+  createDoc,
+  deleteDoc,
+  getDoc,
+  getDocVersion,
+  listDocHistory,
+  listDocs,
+  restoreDoc,
+  saveDocBody,
+  updateDoc,
+  upsertDoc,
+} from "./docs";
 export { listActivity } from "./activity";

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { passwordMatches, requireOwner } from "@/lib/auth";
 import * as repo from "@/lib/repo";
-import { agentCreateSchema, commentCreateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema } from "@/lib/schemas";
+import { agentCreateSchema, commentCreateSchema, docBodySchema, docCreateSchema, docUpdateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema } from "@/lib/schemas";
 import { SESSION_COOKIE, SESSION_DAYS, createSessionToken } from "@/lib/session";
 
 const str = (fd: FormData, k: string) => {
@@ -124,6 +124,58 @@ export async function addCommentAction(fd: FormData) {
   const { body_md } = commentCreateSchema.parse({ body_md: str(fd, "body_md") });
   await repo.addComment(me, str(fd, "task_id")!, body_md, "web");
   revalidatePath("/", "layout");
+}
+
+// ---------- docs ----------
+
+export async function createDocAction(fd: FormData) {
+  const me = await requireOwner();
+  const doc = await repo.createDoc(me, docCreateSchema.parse({ title: str(fd, "title") }), "web");
+  revalidatePath("/", "layout");
+  redirect(`/docs/${doc.id}`);
+}
+
+/** Title and list. The body saves through saveDocBodyAction. */
+export async function updateDocAction(fd: FormData) {
+  const me = await requireOwner();
+  const raw: Record<string, unknown> = {};
+  if (fd.has("title")) raw.title = str(fd, "title");
+  if (fd.has("list_id")) raw.list_id = str(fd, "list_id") || null;
+  await repo.updateDoc(me, str(fd, "id")!, docUpdateSchema.parse(raw), "web");
+  revalidatePath("/", "layout");
+}
+
+export type SaveDocBodyResult =
+  | { ok: true; body_hash: string; edit_id: number | null }
+  | { ok: false; changed_by: string; body_md: string; body_hash: string };
+
+export async function saveDocBodyAction(id: string, input: unknown): Promise<SaveDocBodyResult> {
+  const me = await requireOwner();
+  try {
+    const { doc, edit_id } = await repo.saveDocBody(me, id, docBodySchema.parse(input), "web");
+    revalidatePath("/", "layout");
+    return { ok: true, body_hash: doc.body_hash, edit_id };
+  } catch (e) {
+    if (!(e instanceof repo.ConflictError)) throw e;
+    const doc = await repo.getDoc(id);
+    return { ok: false, changed_by: doc.updated_by_actor.display_name, body_md: doc.body_md, body_hash: doc.body_hash };
+  }
+}
+
+export async function restoreDocVersionAction(fd: FormData) {
+  const me = await requireOwner();
+  const id = str(fd, "id")!;
+  const version = await repo.getDocVersion(id, Number(str(fd, "entry_id")));
+  await repo.updateDoc(me, id, { body_md: version.body_md }, "web");
+  revalidatePath("/", "layout");
+  redirect(`/docs/${id}`);
+}
+
+export async function deleteDocAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.deleteDoc(me, str(fd, "id")!, "web");
+  revalidatePath("/", "layout");
+  redirect("/docs");
 }
 
 // ---------- agents ----------
