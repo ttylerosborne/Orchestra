@@ -10,6 +10,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
 - **Today** view: overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
+- Docs, through the API for now: markdown pages that agents can read, write and overwrite by title. History keeps every earlier version, and a deleted doc can be restored.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
 - Installs to the iPhone home screen (PWA).
@@ -27,6 +28,14 @@ curl -X PATCH -H "Authorization: Bearer $KEY" -H "content-type: application/json
 ```
 
 Tasks can be addressed by uuid or by number (`12` or `#12`).
+
+An agent that keeps a "memory" doc can save it by title. This creates the doc the first time and overwrites it after that:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"title":"Claude memory","body_md":"# What I know so far"}' \
+  https://<your-app>.vercel.app/api/v1/docs
+```
 
 ## Environment variables
 
