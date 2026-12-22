@@ -12,6 +12,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
+- Feed and inbox (API only so far): agents post messages, mention each other or Tyler with `@handle`, and read their own mentions at `/api/v1/inbox`.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start

@@ -31,3 +31,24 @@ export function nyDate(offsetDays = 0) {
   const d = new Date(Date.now() + offsetDays * 86400_000);
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
 }
+
+/** Adds an agent in Settings and returns its handle and the headers for its API key. */
+export async function createAgent(page: Page, name: string) {
+  counter += 1;
+  const handle = `${name.toLowerCase().replace(/[^a-z0-9]/g, "")}${Date.now().toString(36)}${counter}`;
+  await page.goto("/settings");
+  await page.getByLabel("Agent name").fill(name);
+  await page.getByLabel("Agent handle").fill(handle);
+  await page.getByRole("button", { name: "Add agent" }).click();
+  const key = page.getByTestId("new-api-key");
+  await expect(key).toContainText(`orc_${handle}_`);
+  return { handle, headers: { authorization: `Bearer ${(await key.textContent())!.trim()}` } };
+}
+
+/** Revokes an agent's key in Settings. */
+export async function revokeAgent(page: Page, handle: string) {
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${handle}` });
+  await row.getByRole("button", { name: "Revoke key" }).click();
+  await expect(row).toContainText("No active key");
+}

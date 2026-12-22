@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { Priority, Status } from "../schemas";
+import type { MentionStatus, Priority, Status } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -34,6 +34,32 @@ export type Task = {
 };
 
 export type Comment = { id: string; task_id: string; body_md: string; created_at: string; author: Pick<Actor, "id" | "handle" | "display_name" | "kind"> };
+
+export type ActorRef = Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+
+export type Message = {
+  id: string;
+  body_md: string;
+  reply_to_id: string | null;
+  thread_id: string | null; // the top message of the thread, null on a top message
+  hop_count: number;
+  created_at: string;
+  author: ActorRef;
+  mentions: { id: string; status: MentionStatus; last_error: string | null; actor: ActorRef }[];
+};
+
+export type InboxItem = {
+  id: string;
+  status: MentionStatus;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  delivered_at: string | null;
+  seen_at: string | null;
+  replied_at: string | null;
+  message: Message;
+  reply_to: Message | null; // what the message answers, for context
+};
 
 export type Activity = {
   id: number;

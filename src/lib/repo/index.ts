@@ -8,4 +8,5 @@ export { actorForApiKey, recentFailedLogins, recordLogin } from "./auth";
 export { archiveList, createList, getList, listLists, renameList } from "./lists";
 export { createTask, deleteTask, getTask, listTasks, shiftDate, todayView, updateTask } from "./tasks";
 export { addComment, listComments } from "./comments";
+export { acknowledgeMention, listInbox, listMessages, postMessage } from "./messages";
 export { listActivity } from "./activity";
