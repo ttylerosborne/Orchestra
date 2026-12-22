@@ -48,6 +48,8 @@ export type Message = {
   mentions: { id: string; status: MentionStatus; last_error: string | null; actor: ActorRef }[];
 };
 
+export type Thread = { message: Message; replies: Message[]; last_activity_at: string };
+
 export type InboxItem = {
   id: string;
   status: MentionStatus;
