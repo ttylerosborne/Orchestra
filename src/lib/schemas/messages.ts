@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paging } from "./paging";
 
 export const MENTION_STATUSES = ["pending", "delivered", "seen", "replied", "failed"] as const;
 export type MentionStatus = (typeof MENTION_STATUSES)[number];
@@ -36,7 +37,7 @@ export const inboxQuerySchema = z.object({
     .pipe(z.array(z.enum(MENTION_STATUSES)).min(1))
     .optional()
     .describe(`One or more of ${MENTION_STATUSES.join(", ")}, comma separated`),
-  limit,
+  ...paging(50, 200),
 });
 export type InboxQuery = z.infer<typeof inboxQuerySchema>;
 

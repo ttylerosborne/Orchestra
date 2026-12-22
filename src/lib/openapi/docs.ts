@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Doc, DocSummary } from "../repo/types";
 import { docActivityQuerySchema, docBodySchema, docCreateSchema, docQuerySchema, docUpdateSchema, docUpsertSchema } from "../schemas";
-import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
+import { activitySchema, actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
 export const docSummarySchema = z.strictObject({
@@ -31,7 +31,7 @@ export const docOperations = {
     tag: "Docs",
     summary: "Find docs, without their bodies, last changed first",
     query: docQuerySchema,
-    success: { 200: z.strictObject({ docs: z.array(docSummarySchema) }) },
+    success: { 200: z.strictObject({ docs: z.array(docSummarySchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/docs": {
     id: "createDoc",
@@ -101,6 +101,6 @@ export const docOperations = {
     description: "An edit has the old body in changes.body_md.from. PATCH that back to undo it.",
     ref: docRef,
     query: docActivityQuerySchema,
-    success: { 200: z.strictObject({ activity: z.array(activitySchema) }) },
+    success: { 200: z.strictObject({ activity: z.array(activitySchema), next_cursor: nextCursor }) },
   },
 } satisfies Operations;

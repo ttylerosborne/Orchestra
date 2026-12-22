@@ -6,6 +6,7 @@ import { canShowInline, checkClaim, checkFile, cleanFilename } from "../file-typ
 import { readToken, signToken } from "../signed";
 import { fileStore, type UploadTarget } from "../storage";
 import { NotFoundError, ValidationError } from "./errors";
+import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
 import type { Actor, Attachment, FileOwner } from "./types";
 
@@ -22,22 +23,28 @@ async function resolveOwner(owner: FileOwner): Promise<FileOwner> {
   }
 }
 
-function selectFiles(where: ReturnType<ReturnType<typeof db>>) {
-  return db()<Attachment[]>`
+const OLDEST_FIRST: Sort = { name: "oldest", dir: "asc", columns: [["f.created_at", "timestamptz"], ["f.id", "uuid"]] };
+
+function selectFiles(where: ReturnType<ReturnType<typeof db>>, page: PageQuery = {}) {
+  return fetchPage<Attachment>(OLDEST_FIRST, page, ({ key, after, tail }) => db()`
     select f.id, f.owner_type, f.owner_id, f.filename, f.mime, f.size_bytes, f.created_at,
-      json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as uploaded_by
+      json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as uploaded_by, ${key}
     from attachments f join actors a on a.id = f.uploaded_by
-    where f.deleted_at is null and ${where}
-    order by f.created_at, f.id`;
+    where f.deleted_at is null and ${where} ${after}
+    ${tail}`);
 }
 
 export async function listFiles(ref: FileOwner): Promise<Attachment[]> {
+  return (await listFilesPage(ref)).rows;
+}
+
+export async function listFilesPage(ref: FileOwner, page: PageQuery = {}): Promise<Page<Attachment>> {
   const owner = await resolveOwner(ref);
-  return selectFiles(db()`f.owner_type = ${owner.type} and f.owner_id = ${owner.id}`);
+  return selectFiles(db()`f.owner_type = ${owner.type} and f.owner_id = ${owner.id}`, page);
 }
 
 export async function getFile(id: string): Promise<Attachment> {
-  const [file] = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? await selectFiles(db()`f.id = ${id}`) : [];
+  const [file] = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? (await selectFiles(db()`f.id = ${id}`)).rows : [];
   if (!file) throw new NotFoundError("file not found");
   // A file on a deleted task is gone with it.
   await resolveOwner({ type: file.owner_type, id: file.owner_id });
@@ -45,7 +52,7 @@ export async function getFile(id: string): Promise<Attachment> {
 }
 
 /** Internal, not re-exported. Leaves out removed ones, but not the files of a deleted task. */
-export const filesById = (ids: string[]) => selectFiles(db()`f.id in ${db()(ids)}`);
+export const filesById = async (ids: string[]) => (await selectFiles(db()`f.id in ${db()(ids)}`)).rows;
 
 /** Every file id an owner has had, removed ones included, so its history stays complete. */
 export async function attachmentIds(owner: FileOwner): Promise<string[]> {

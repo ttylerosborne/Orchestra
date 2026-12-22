@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { actorSchema } from "./shared";
+import { actorSchema, timestamp } from "./shared";
 import type { Operations } from "./types";
 
 export const metaOperations = {
@@ -13,6 +13,7 @@ export const metaOperations = {
         openapi: z.string().describe("Where this description lives"),
         you: actorSchema,
         mcp: z.string().describe("Where the MCP endpoint is, for agents that use tools instead of REST"),
+        paging: z.string().describe("How to get the next page of a list"),
         endpoints: z.record(z.string(), z.string()),
         values: z.record(z.string(), z.array(z.string().nullable())),
       }),
@@ -29,5 +30,16 @@ export const metaOperations = {
     tag: "About",
     summary: "Who this key belongs to",
     success: { 200: z.strictObject({ actor: actorSchema }) },
+  },
+  "GET /api/v1/actors": {
+    id: "listActors",
+    tag: "About",
+    summary: "The owner and every agent, for names and @mentions",
+    description: "An agent whose key was revoked has active false, and mentioning it does nothing.",
+    success: {
+      200: z.strictObject({
+        actors: z.array(actorSchema.extend({ active: z.boolean(), last_used_at: timestamp.nullable().describe("When its key was last used. null for the owner") })),
+      }),
+    },
   },
 } satisfies Operations;

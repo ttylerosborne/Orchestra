@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Attachment } from "../repo/types";
-import { uploadFinishSchema, uploadStartSchema } from "../schemas";
-import { actorSchema, timestamp, uuid } from "./shared";
+import { pageQuerySchema, uploadFinishSchema, uploadStartSchema } from "../schemas";
+import { actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import { taskRef } from "./tasks";
 import type { Operations } from "./types";
 
@@ -23,9 +23,10 @@ export const fileOperations = {
   "GET /api/v1/tasks/:id/files": {
     id: "listTaskFiles",
     tag: "Files",
-    summary: "Files on a task",
+    summary: "Files on a task, oldest first",
     ref: taskRef,
-    success: { 200: z.strictObject({ files: z.array(fileSchema) }) },
+    query: pageQuerySchema,
+    success: { 200: z.strictObject({ files: z.array(fileSchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/tasks/:id/files": {
     id: "attachTaskFile",

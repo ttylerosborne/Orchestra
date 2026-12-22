@@ -1,10 +1,11 @@
 import { endOfWeek, todayInOwnerTz } from "../dates";
 import { db, tx, type Via } from "../db";
-import type { TaskCreate, TaskUpdate } from "../schemas";
+import type { Status, TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
 import { defaultListId, requireOpenList } from "./lists";
+import { fetchPage, type Page, type Sort } from "./page";
 import { positionAfter } from "./position";
-import type { Actor, DeletedTask, Task, TaskFilter } from "./types";
+import type { Actor, DeletedTask, Task, TaskFilter, TodayView } from "./types";
 
 const TASK_SELECT = `
   t.id, t.number::int as number, t.list_id, l.name as list_name, t.parent_id, t.title, t.notes_md, t.status, t.priority,
@@ -34,36 +35,46 @@ function filterSql(f: TaskFilter) {
 
 const limitOf = (f: TaskFilter) => Math.min(Math.max(f.limit ?? 200, 1), 500);
 
+const MANUAL: Sort = { name: "manual", dir: "asc", columns: [["t.position", "float8"], ["t.number", "bigint"]] };
+const BY_PRIORITY: Sort = {
+  name: "priority",
+  dir: "asc",
+  columns: [
+    ["case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 when 'low' then 3 else 4 end", "int"],
+    ["coalesce(t.due_date, 'infinity')", "date"],
+    ...MANUAL.columns,
+  ],
+};
+const LAST_DELETED: Sort = { name: "deleted", dir: "desc", columns: [["t.deleted_at", "timestamptz"], ["t.number", "bigint"]] };
+
 export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
+  return (await listTasksPage(f)).rows;
+}
+
+export async function listTasksPage(f: TaskFilter = {}): Promise<Page<Task>> {
   const sql = db();
-  return sql<Task[]>`
-    select ${sql.unsafe(TASK_SELECT)}
+  return fetchPage<Task>(f.sort === "manual" ? MANUAL : BY_PRIORITY, { limit: limitOf(f), cursor: f.cursor }, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(TASK_SELECT)}, ${key}
     from tasks t join lists l on l.id = t.list_id
-    where t.deleted_at is null and not l.archived ${filterSql(f)}
-    order by
-      ${f.sort === "manual"
-        ? sql``
-        : sql`case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 when 'low' then 3 else 4 end, t.due_date nulls last,`}
-      t.position, t.number
-    limit ${limitOf(f)}`;
+    where t.deleted_at is null and not l.archived ${filterSql(f)} ${after}
+    ${tail}`);
 }
 
 /** The trash, last deleted first. A subtask deleted along with its parent comes back with it, so it isn't listed. */
-export async function listDeletedTasks(f: TaskFilter = {}): Promise<DeletedTask[]> {
+export async function listDeletedTasks(f: TaskFilter = {}): Promise<Page<DeletedTask>> {
   const sql = db();
-  return sql<DeletedTask[]>`
+  return fetchPage<DeletedTask>(LAST_DELETED, { limit: limitOf(f), cursor: f.cursor }, ({ key, after, tail }) => sql`
     select ${sql.unsafe(TASK_SELECT)}, l.archived as list_archived, t.deleted_at,
       (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at = t.deleted_at) as deleted_subtask_count,
       (select json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind)
         from activity_log g join actors a on a.id = g.actor_id
         where g.entity_type = 'task' and g.entity_id = t.id and g.action = 'deleted'
-        order by g.id desc limit 1) as deleted_by
+        order by g.id desc limit 1) as deleted_by, ${key}
     from tasks t join lists l on l.id = t.list_id
     where t.deleted_at is not null
       and not exists (select 1 from tasks p where p.id = t.parent_id and p.deleted_at = t.deleted_at)
-      ${filterSql(f)}
-    order by t.deleted_at desc, t.number desc
-    limit ${limitOf(f)}`;
+      ${filterSql(f)} ${after}
+    ${tail}`);
 }
 
 /** Internal, not re-exported. Leaves out deleted ones. */
@@ -194,17 +205,20 @@ export async function restoreTask(actor: Actor, ref: string, via: Via): Promise<
   return getTask(task.id);
 }
 
-export async function todayView(today: string) {
-  const [overdue, dueToday, doing, waiting] = await Promise.all([
-    listTasks({ statuses: ["todo", "doing", "waiting"], dueOnOrBefore: shiftDate(today, -1) }),
-    listTasks({ statuses: ["todo", "doing", "waiting"], dueOnOrBefore: today }).then((ts) => ts.filter((t) => t.due_date === today)),
+/** Each task shows once, in the first group it fits. */
+export async function todayView(today = todayInOwnerTz()): Promise<TodayView> {
+  const open: Status[] = ["todo", "doing", "waiting"];
+  const [overdue, due_today, doing, waiting] = await Promise.all([
+    listTasks({ statuses: open, dueOnOrBefore: shiftDate(today, -1) }),
+    listTasks({ statuses: open, due: "today" }),
     listTasks({ statuses: ["doing"] }),
     listTasks({ statuses: ["waiting"] }),
   ]);
-  const shown = new Set([...overdue, ...dueToday].map((t) => t.id));
+  const shown = new Set([...overdue, ...due_today].map((t) => t.id));
   return {
+    date: today,
     overdue,
-    dueToday,
+    due_today,
     doing: doing.filter((t) => !shown.has(t.id)),
     waiting: waiting.filter((t) => !shown.has(t.id)),
   };

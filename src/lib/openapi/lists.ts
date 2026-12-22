@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { List } from "../repo/types";
 import { LIST_COLORS, listCreateSchema, listQuerySchema, listUpdateSchema } from "../schemas";
-import { uuid } from "./shared";
+import { nextCursor, uuid } from "./shared";
 import type { Operations } from "./types";
 
 export const listSchema = z.strictObject({
@@ -23,7 +23,7 @@ export const listOperations = {
     tag: "Lists",
     summary: "Lists in order",
     query: listQuerySchema,
-    success: { 200: z.strictObject({ lists: z.array(listSchema) }) },
+    success: { 200: z.strictObject({ lists: z.array(listSchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/lists": {
     id: "createList",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paging } from "./paging";
 
 export const LIST_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
 export type ListColor = (typeof LIST_COLORS)[number];
@@ -22,4 +23,7 @@ export const listUpdateSchema = z
   .refine((v) => Object.keys(v).length > 0, "nothing to update");
 export type ListUpdate = z.infer<typeof listUpdateSchema>;
 
-export const listQuerySchema = z.object({ archived: z.enum(["true", "false", "all"]).optional().describe("false if left out") });
+export const listQuerySchema = z.object({
+  archived: z.enum(["true", "false", "all"]).optional().describe("false if left out"),
+  ...paging(200, 500),
+});

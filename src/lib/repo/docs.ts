@@ -2,6 +2,7 @@ import { db, tx, type Via } from "../db";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { requireOpenList } from "./lists";
+import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
 
 const DOC_SUMMARY = `
@@ -9,19 +10,25 @@ const DOC_SUMMARY = `
   d.created_at, d.updated_at, d.deleted_at, d.created_by, d.updated_by,
   json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as updated_by_actor`;
 
-/** Most recently changed first. Leaves out the bodies, because a list of long docs gets big. */
+const LAST_CHANGED: Sort = { name: "changed", dir: "desc", columns: [["d.updated_at", "timestamptz"], ["d.number", "bigint"]] };
+
 export async function listDocs(f: DocFilter = {}): Promise<DocSummary[]> {
+  return (await listDocsPage(f)).rows;
+}
+
+/** Most recently changed first. Leaves out the bodies, because a list of long docs gets big. */
+export async function listDocsPage(f: DocFilter = {}): Promise<Page<DocSummary>> {
   const sql = db();
   const limit = Math.min(Math.max(f.limit ?? 200, 1), 500);
-  return sql<DocSummary[]>`
-    select ${sql.unsafe(DOC_SUMMARY)}
+  return fetchPage<DocSummary>(LAST_CHANGED, { limit, cursor: f.cursor }, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(DOC_SUMMARY)}, ${key}
     from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
     where ${f.deleted ? sql`d.deleted_at is not null` : sql`d.deleted_at is null`}
       ${f.listId ? sql`and d.list_id = ${f.listId}` : sql``}
       ${f.title ? sql`and lower(d.title) = lower(${f.title})` : sql``}
       ${f.q ? sql`and d.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}
-    order by d.updated_at desc, d.number desc
-    limit ${limit}`;
+      ${after}
+    ${tail}`);
 }
 
 /** Internal, not re-exported. Leaves out deleted ones, and the bodies, because a page of long docs gets big. */

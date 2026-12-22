@@ -1,14 +1,17 @@
 import { json, withAgent } from "@/lib/api";
-import { FileRefusedError, listFiles, uploadFile, ValidationError } from "@/lib/repo";
+import { FileRefusedError, listFilesPage, uploadFile, ValidationError } from "@/lib/repo";
+import { pageQuerySchema } from "@/lib/schemas";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // Vercel refuses request bodies over 4.5 MB before they get here.
 const MAX_DIRECT_BYTES = 4 * 1024 * 1024;
 
-export const GET = withAgent<Ctx>(async (_req, _actor, { params }) =>
-  json({ files: await listFiles({ type: "task", id: (await params).id }) }),
-);
+export const GET = withAgent<Ctx>(async (req, _actor, { params }) => {
+  const page = pageQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams));
+  const { rows, next_cursor } = await listFilesPage({ type: "task", id: (await params).id }, page);
+  return json({ files: rows, next_cursor });
+});
 
 export const POST = withAgent<Ctx>(async (req, actor, { params }) => {
   const form = await req.formData().catch(() => null);

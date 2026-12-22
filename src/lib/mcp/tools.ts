@@ -11,6 +11,7 @@ import {
   listDocs,
   listInbox,
   listTasks,
+  listTasksPage,
   NotFoundError,
   postMessage,
   search,
@@ -93,7 +94,7 @@ export const MCP_TOOLS = [
     description:
       "List tasks, most urgent first. Use it to see what is open, what is due, or what is in one list. With no filters it returns every task, done ones included, " +
       'so pass status ["todo", "doing", "waiting"] for open work. Returns tasks, each with number, id, title, status, priority, due_date, list_id, list_name, parent_id and subtask counts. ' +
-      "Notes and comments are left for get_task.",
+      "Notes and comments are left for get_task. next_cursor is null when there are no more.",
     input: z.object({
       status: z.array(z.enum(STATUSES)).min(1).optional().describe("Only tasks in one of these statuses."),
       list_id: z.string().uuid().optional().describe("Only tasks in this list. A task's list_id comes back from any task tool."),
@@ -101,20 +102,21 @@ export const MCP_TOOLS = [
       top_level: z.boolean().optional().describe("True leaves subtasks out."),
       due_before: date.optional().describe("Only tasks due on or before this day, YYYY-MM-DD."),
       limit: z.number().int().min(1).max(500).optional().describe("Default 200."),
+      cursor: z.string().min(1).max(500).optional().describe("next_cursor from the last call, for the next page. Keep the other filters the same."),
     }),
     readOnly: true,
     rest: ["GET /api/v1/tasks"],
-    run: async (_actor, q) => ({
-      tasks: (
-        await listTasks({
-          listId: q.list_id,
-          parentId: q.parent_id ?? (q.top_level ? null : undefined),
-          statuses: q.status,
-          dueOnOrBefore: q.due_before,
-          limit: q.limit,
-        })
-      ).map(({ notes_md, ...task }) => ({ ...task, has_notes: notes_md.length > 0 })),
-    }),
+    run: async (_actor, q) => {
+      const { rows, next_cursor } = await listTasksPage({
+        listId: q.list_id,
+        parentId: q.parent_id ?? (q.top_level ? null : undefined),
+        statuses: q.status,
+        dueOnOrBefore: q.due_before,
+        limit: q.limit,
+        cursor: q.cursor,
+      });
+      return { tasks: rows.map(({ notes_md, ...task }) => ({ ...task, has_notes: notes_md.length > 0 })), next_cursor };
+    },
   }),
 
   tool({
@@ -235,7 +237,7 @@ export const MCP_TOOLS = [
     }),
     readOnly: true,
     rest: ["GET /api/v1/inbox"],
-    run: async (actor, { status, limit = 50 }) => ({ mentions: await listInbox(actor, { status, limit }) }),
+    run: async (actor, { status, limit = 50 }) => ({ mentions: (await listInbox(actor, { status, limit })).rows }),
   }),
 
   tool({
