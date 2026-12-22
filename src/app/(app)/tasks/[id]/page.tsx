@@ -118,6 +118,21 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           <input type="hidden" name="id" value={task.id} />
           <DueChip key={task.due_date ?? ""} due={task.due_date} today={today} done={task.status === "done"} />
         </form>
+        {task.due_date && (
+          // Its own form: clearing the date input from a script doesn't save in iPhone Safari.
+          <form action={updateTaskAction} className="-ml-2">
+            <input type="hidden" name="id" value={task.id} />
+            <input type="hidden" name="due_date" value="" />
+            <button
+              aria-label="Remove date"
+              className="flex size-10 items-center justify-center rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+            >
+              <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </form>
+        )}
         {!task.parent_id && (
           <form action={updateTaskAction}>
             <input type="hidden" name="id" value={task.id} />
