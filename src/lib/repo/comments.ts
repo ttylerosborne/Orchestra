@@ -2,15 +2,21 @@ import { db, tx, type Via } from "../db";
 import { getTask } from "./tasks";
 import type { Actor, Comment } from "./types";
 
-export async function listComments(taskId: string): Promise<Comment[]> {
-  const sql = db();
-  return sql<Comment[]>`
+function selectComments(where: ReturnType<ReturnType<typeof db>>) {
+  return db()<Comment[]>`
     select c.id, c.task_id, c.body_md, c.created_at,
       json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as author
     from comments c join actors a on a.id = c.author_id
-    where c.task_id = ${taskId}
+    where ${where}
     order by c.created_at`;
 }
+
+export async function listComments(taskId: string): Promise<Comment[]> {
+  return selectComments(db()`c.task_id = ${taskId}`);
+}
+
+/** Internal, not re-exported. */
+export const commentsById = async (ids: string[]): Promise<Comment[]> => selectComments(db()`c.id in ${db()(ids)}`);
 
 export async function addComment(actor: Actor, taskRef: string, body: string, via: Via): Promise<Comment> {
   const task = await getTask(taskRef);

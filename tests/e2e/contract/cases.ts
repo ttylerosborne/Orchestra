@@ -154,6 +154,23 @@ export const cases: Cases = {
     invalid: [{ query: { limit: "101" } }],
   },
 
+  "GET /api/v1/changes": {
+    call: async (make) => {
+      const res = await make.request.get("/api/v1/changes?since=latest", { headers: make.setup.headers });
+      const { cursor } = await res.json();
+      const { id } = await make.task();
+      await make.post(`/api/v1/tasks/${id}/comments`, { data: { body_md: "Hello" } });
+      const gone = await make.task();
+      await make.request.delete(`/api/v1/tasks/${gone.id}`, { headers: make.setup.headers });
+      await make.list();
+      await make.file();
+      await make.doc();
+      await make.mention();
+      return { query: { since: cursor, types: "list,task,comment,attachment,doc,message", limit: "50" } };
+    },
+    invalid: [{ query: { since: "yesterday" } }, { query: { types: "task,person" } }, { query: { limit: "501" } }],
+  },
+
   "GET /api/v1/messages": {
     call: async (make) => {
       const first = await make.mention();

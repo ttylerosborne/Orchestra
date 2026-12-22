@@ -5,7 +5,7 @@ import { actorSchema, timestamp, uuid } from "./shared";
 import { taskRef } from "./tasks";
 import type { Operations } from "./types";
 
-const fileSchema = z.strictObject({
+export const fileSchema = z.strictObject({
   id: uuid,
   owner_type: z.enum(["task"]),
   owner_id: uuid,

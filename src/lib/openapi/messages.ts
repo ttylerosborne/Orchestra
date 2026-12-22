@@ -4,7 +4,7 @@ import { inboxQuerySchema, MENTION_STATUSES, mentionAckSchema, messageCreateSche
 import { actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
-const messageSchema = z.strictObject({
+export const messageSchema = z.strictObject({
   id: uuid,
   body_md: z.string(),
   reply_to_id: uuid.nullable(),

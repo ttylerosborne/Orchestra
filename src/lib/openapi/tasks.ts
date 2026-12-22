@@ -4,7 +4,7 @@ import { commentCreateSchema, PRIORITIES, STATUSES, taskCreateSchema, taskQueryS
 import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
-const taskSchema = z.strictObject({
+export const taskSchema = z.strictObject({
   id: uuid,
   number: z.int(),
   list_id: uuid,
@@ -32,7 +32,7 @@ const deletedTaskSchema = taskSchema.extend({
   deleted_subtask_count: z.int().describe("Subtasks deleted along with it, which a restore brings back"),
 }) satisfies z.ZodType<DeletedTask>;
 
-const commentSchema = z.strictObject({
+export const commentSchema = z.strictObject({
   id: uuid,
   task_id: uuid,
   body_md: z.string(),

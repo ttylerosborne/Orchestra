@@ -24,6 +24,15 @@ export async function listDocs(f: DocFilter = {}): Promise<DocSummary[]> {
     limit ${limit}`;
 }
 
+/** Internal, not re-exported. Leaves out deleted ones, and the bodies, because a page of long docs gets big. */
+export async function docsById(ids: string[]): Promise<DocSummary[]> {
+  const sql = db();
+  return sql<DocSummary[]>`
+    select ${sql.unsafe(DOC_SUMMARY)}
+    from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
+    where d.deleted_at is null and d.id in ${sql(ids)}`;
+}
+
 /** Accepts a uuid or a doc number ("7" or "#7"). Doc numbers are separate from task numbers. */
 export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {}): Promise<Doc> {
   const sql = db();

@@ -44,6 +44,9 @@ export async function getFile(id: string): Promise<Attachment> {
   return file;
 }
 
+/** Internal, not re-exported. Leaves out removed ones, but not the files of a deleted task. */
+export const filesById = (ids: string[]) => selectFiles(db()`f.id in ${db()(ids)}`);
+
 /** Every file id an owner has had, removed ones included, so its history stays complete. */
 export async function attachmentIds(owner: FileOwner): Promise<string[]> {
   const rows = await db()<{ id: string }[]>`select id from attachments where owner_type = ${owner.type} and owner_id = ${owner.id}`;

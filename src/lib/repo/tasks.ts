@@ -66,6 +66,14 @@ export async function listDeletedTasks(f: TaskFilter = {}): Promise<DeletedTask[
     limit ${limitOf(f)}`;
 }
 
+/** Internal, not re-exported. Leaves out deleted ones. */
+export async function tasksById(ids: string[]): Promise<Task[]> {
+  const sql = db();
+  return sql<Task[]>`
+    select ${sql.unsafe(TASK_SELECT)} from tasks t join lists l on l.id = t.list_id
+    where t.deleted_at is null and t.id in ${sql(ids)}`;
+}
+
 /** Accepts a uuid or a task number ("42" or "#42"). */
 export async function getTask(ref: string, opts: { includeDeleted?: boolean } = {}): Promise<Task> {
   const sql = db();
@@ -130,7 +138,7 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
         where list_id = ${listId} and parent_id is not distinct from ${parentId} and deleted_at is null and id <> ${task.id}
         order by position, number
         for update`;
-      values.position = await positionAfter(sql, "tasks", siblings, patch.after_id, "after_id must be another task in the same list, at the same level");
+      values.position = await positionAfter(sql, actor.id, "tasks", siblings, patch.after_id, "after_id must be another task in the same list, at the same level");
     } else if ((listId !== task.list_id || parentId !== task.parent_id) && patch.position === undefined) {
       const [end] = await sql<{ position: number }[]>`
         select coalesce(max(position) + 1, 0) as position from tasks where list_id = ${listId} and deleted_at is null`;

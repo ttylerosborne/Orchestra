@@ -119,6 +119,29 @@ export type Activity = {
   actor: Pick<Actor, "handle" | "display_name" | "kind">;
 };
 
+/** What a change feed entry carries for each type, as it is now. */
+export type ChangeItems = {
+  list: Omit<List, "open_count">;
+  task: Omit<Task, "list_name" | "subtask_count" | "subtask_done">;
+  comment: Comment;
+  attachment: Attachment;
+  doc: Omit<DocSummary, "list_name">;
+  message: Message;
+};
+
+/** One thing that changed. Item is null when it was deleted. */
+export type Change = {
+  [T in keyof ChangeItems]: {
+    type: T;
+    id: string;
+    action: "created" | "updated" | "deleted";
+    item: ChangeItems[T] | null;
+    via: Via;
+    changed_at: string;
+    actor: ActorRef;
+  };
+}[keyof ChangeItems];
+
 export type TaskFilter = {
   listId?: string;
   parentId?: string | null; // null = top-level only; undefined = any

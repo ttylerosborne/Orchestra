@@ -12,3 +12,4 @@ export { acknowledgeMention, listInbox, listMessages, postMessage } from "./mess
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, startUpload, uploadFile } from "./files";
 export { createDoc, deleteDoc, getDoc, listDocs, restoreDoc, updateDoc, upsertDoc } from "./docs";
 export { listActivity } from "./activity";
+export { listChanges } from "./changes";
