@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ListDot } from "@/components/ListColor";
+import type { ListColor } from "@/lib/schemas";
 
-type NavList = { id: string; name: string; open_count: number };
+type NavList = { id: string; name: string; color: ListColor | null; open_count: number };
 
 function isActive(path: string, href: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
@@ -11,7 +13,7 @@ function isActive(path: string, href: string) {
 
 export function Sidebar({ lists }: { lists: NavList[] }) {
   const path = usePathname();
-  const item = (href: string, label: string, count?: number) => (
+  const item = (href: string, label: string, list?: NavList) => (
     <Link
       key={href}
       href={href}
@@ -19,8 +21,11 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
         isActive(path, href) ? "bg-zinc-200/70 font-medium dark:bg-zinc-800" : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
       }`}
     >
-      <span className="truncate">{label}</span>
-      {count ? <span className="text-xs text-zinc-400">{count}</span> : null}
+      <span className="flex min-w-0 items-center gap-2">
+        {list && <ListDot color={list.color} />}
+        <span className="truncate">{label}</span>
+      </span>
+      {list?.open_count ? <span className="text-xs text-zinc-400">{list.open_count}</span> : null}
     </Link>
   );
   return (
@@ -35,7 +40,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
           Manage
         </Link>
       </div>
-      {lists.map((l) => item(`/lists/${l.id}`, l.name, l.open_count))}
+      {lists.map((l) => item(`/lists/${l.id}`, l.name, l))}
       <div className="mt-auto">{item("/settings", "Agents & settings")}</div>
     </nav>
   );

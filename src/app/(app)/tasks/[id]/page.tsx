@@ -115,6 +115,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             <input type="hidden" name="id" value={task.id} />
             <label className="section-title block" htmlFor="list_id">List</label>
             <AutoSubmitSelect id="list_id" name="list_id" defaultValue={task.list_id} key={task.list_id} className="input w-full py-1.5">
+              {!lists.some((l) => l.id === task.list_id) && <option value={task.list_id}>{task.list_name} (archived)</option>}
               {lists.map((l) => (
                 <option key={l.id} value={l.id}>{l.name}</option>
               ))}

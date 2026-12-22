@@ -11,13 +11,20 @@ export const cases: Cases = {
   "GET /api/v1/lists": {
     call: async (make) => {
       await make.list();
-      return {};
+      return { query: { archived: "all" } };
     },
+    invalid: [{ query: { archived: "maybe" } }],
   },
   "POST /api/v1/lists": {
-    call: () => ({ data: { name: "Contract list" } }),
-    invalid: [{ data: {} }, { data: { name: "  " } }, { data: { name: "x".repeat(121) } }],
+    call: () => ({ data: { name: "Contract list", color: "teal" } }),
+    invalid: [{ data: {} }, { data: { name: "x", color: "beige" } }, { data: { name: "  " } }, { data: { name: "x".repeat(121) } }],
     history: ["list created"],
+  },
+  "GET /api/v1/lists/:id": { call: async (make) => ({ id: (await make.list()).id }) },
+  "PATCH /api/v1/lists/:id": {
+    call: async (make) => ({ id: (await make.list()).id, data: { name: "Renamed", color: "blue", archived: true } }),
+    invalid: [{ data: {} }, { data: { name: " " } }, { data: { color: "beige" } }, { data: { position: 1, after_id: null } }],
+    history: ["list updated"],
   },
 
   "GET /api/v1/tasks": {

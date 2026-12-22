@@ -31,6 +31,8 @@ const REST_ONLY = [
   "GET /api/v1/me",
   "GET /api/v1/lists",
   "POST /api/v1/lists",
+  "GET /api/v1/lists/:id",
+  "PATCH /api/v1/lists/:id",
   "DELETE /api/v1/tasks/:id",
   "GET /api/v1/tasks/:id/files",
   "POST /api/v1/tasks/:id/files",

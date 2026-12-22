@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { DueFilter, MentionStatus, Priority, PriorityFilter, SearchType, Status } from "../schemas";
+import type { DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, SearchType, Status } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -11,7 +11,7 @@ export type Actor = {
   active: boolean;
 };
 
-export type List = { id: string; name: string; color: string | null; position: number; open_count: number };
+export type List = { id: string; name: string; color: ListColor | null; position: number; archived: boolean; open_count: number };
 
 export type Task = {
   id: string;
