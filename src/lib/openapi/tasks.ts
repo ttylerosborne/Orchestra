@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Comment, Task } from "../repo/types";
 import { commentCreateSchema, PRIORITIES, STATUSES, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
+import { backlinksField } from "./links";
 import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
@@ -55,9 +56,9 @@ export const taskOperations = {
   "GET /api/v1/tasks/:id": {
     id: "getTask",
     tag: "Tasks",
-    summary: "One task with its subtasks",
+    summary: "One task with its subtasks and what mentions it",
     ref: taskRef,
-    success: { 200: z.strictObject({ task: taskSchema, subtasks: z.array(taskSchema) }) },
+    success: { 200: z.strictObject({ task: taskSchema, subtasks: z.array(taskSchema), backlinks: backlinksField }) },
   },
   "PATCH /api/v1/tasks/:id": {
     id: "updateTask",

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { saveDocBodyAction, type SaveDocBodyResult } from "@/app/actions";
 import { Markdown } from "@/components/Markdown";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
+import type { RefMap } from "@/lib/refs";
 
 const SAVE_AFTER_MS = 800;
 /** After a break this long, the next change starts a new history entry. */
@@ -12,7 +13,7 @@ const NEW_ENTRY_AFTER_MS = 10 * 60_000;
 type Saved = { body: string; hash: string };
 type Conflict = Extract<SaveDocBodyResult, { ok: false }>;
 
-export function DocEditor({ docId, body, bodyHash }: { docId: string; body: string; bodyHash: string }) {
+export function DocEditor({ docId, body, bodyHash, refs }: { docId: string; body: string; bodyHash: string; refs: RefMap }) {
   const [editing, setEditing] = useState(body.trim() === "");
   const [value, setValue] = useState(body);
   const [saved, setSaved] = useState<Saved>({ body, hash: bodyHash });
@@ -162,7 +163,7 @@ export function DocEditor({ docId, body, bodyHash }: { docId: string; body: stri
           className="min-h-[60vh]"
         />
       ) : (
-        <div data-testid="doc-view">{value.trim() ? <Markdown>{value}</Markdown> : <p className="text-sm text-zinc-500">This doc is empty.</p>}</div>
+        <div data-testid="doc-view">{value.trim() ? <Markdown refs={refs}>{value}</Markdown> : <p className="text-sm text-zinc-500">This doc is empty.</p>}</div>
       )}
     </div>
   );

@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { parseRefs, refKey } from "@/lib/refs";
+
+const parse = (markdown: string) => parseRefs(markdown).map(refKey);
+
+describe("parseRefs", () => {
+  it.each([
+    ["#12 mid sentence and before punctuation", "See #12, then (#7).", ["task:12", "task:7"]],
+    ["#12 at the start of a line, which is not a heading without a space", "#12 is next", ["task:12"]],
+    ["[[task:12]], also with a #", "[[task:12]] and [[task:#7]]", ["task:12", "task:7"]],
+    ["a doc by number", "[[doc:7]] and [[doc:#8]]", ["doc:7", "doc:8"]],
+    ["a doc by title, in any case, trimmed", "[[doc: House Rules ]] [[DOC:house rules]]", ["doc:house rules"]],
+    ["a title with punctuation", "[[doc:Q&A: what's next?]]", ["doc:q&a: what's next?"]],
+    ["one of each, in order", "#3 [[doc:3]] #3", ["task:3", "doc:3"]],
+    ["inside bold, lists, quotes and tables", "**#1**\n\n- #2\n\n> #3\n\n|a|\n|-|\n|#4|", ["task:1", "task:2", "task:3", "task:4"]],
+    ["a reference inside a heading's text", "## Follow up on #12", ["task:12"]],
+    ["a range and a leading zero", "#12-#14, #007", ["task:12", "task:14", "task:7"]],
+    ["one after a URL", "https://example.com/#5 and #6", ["task:6"]],
+  ])("finds %s", (_name, markdown, expected) => {
+    expect(parse(markdown)).toEqual(expected);
+  });
+
+  it.each([
+    ["markdown headings", "# 123\n\n## 45\n\n###### 6"],
+    ["inline code", "`#12` and ``[[doc:Plan]]``"],
+    ["fenced code", "```\n#12\n[[task:12]]\n```\n\n~~~css\ncolor: #123;\n~~~"],
+    ["a fence that is never closed", "```\n#12"],
+    ["indented code", "Look:\n\n    #12"],
+    ["URLs with fragments", "https://example.com/page#12 https://example.com/#12 www.example.com/(#12)"],
+    ["link targets and link text", "[docs](https://example.com/page#12) and [#12](https://example.com)"],
+    ["angle bracket links", "<https://example.com/#12>"],
+    ["references to other repos", "acme/app#12"],
+    ["numbers that go on", "#12px #12.5 #12-inch #1234567890"],
+    ["hex colors with letters", "#1a2b3c #fff"],
+    ["raw HTML", '<a href="#12">x</a>'],
+    ["empty and unknown brackets", "[[doc: ]] [[task:soon]] [[user:1]] [[12]]"],
+    ["an escaped heading-like line with no number", "#hashtag"],
+  ])("ignores %s", (_name, markdown) => {
+    expect(parse(markdown)).toEqual([]);
+  });
+});

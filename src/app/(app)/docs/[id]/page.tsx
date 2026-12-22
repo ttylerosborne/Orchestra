@@ -3,9 +3,10 @@ import { notFound } from "next/navigation";
 import { deleteDocAction, updateDocAction } from "@/app/actions";
 import { ActorName } from "@/components/ActorName";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { Backlinks } from "@/components/Backlinks";
 import { DocEditor } from "@/components/DocEditor";
 import { formatTimestamp } from "@/lib/dates";
-import { getDoc, listDocHistory, listLists, NotFoundError, type DocHistoryEntry } from "@/lib/repo";
+import { getDoc, listBacklinks, listDocHistory, listLists, NotFoundError, resolveRefs, type DocHistoryEntry } from "@/lib/repo";
 
 function describe(h: DocHistoryEntry): string {
   if (h.action === "created") return "created this doc";
@@ -24,7 +25,12 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     if (e instanceof NotFoundError) notFound();
     throw e;
   });
-  const [lists, history] = await Promise.all([listLists(), listDocHistory(doc.id)]);
+  const [lists, history, backlinks, refs] = await Promise.all([
+    listLists(),
+    listDocHistory(doc.id),
+    listBacklinks("doc", doc.id),
+    resolveRefs([doc.body_md]),
+  ]);
 
   return (
     <article>
@@ -50,8 +56,10 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       </p>
 
       <div className="mt-4">
-        <DocEditor key={doc.id} docId={doc.id} body={doc.body_md} bodyHash={doc.body_hash} />
+        <DocEditor key={doc.id} docId={doc.id} body={doc.body_md} bodyHash={doc.body_hash} refs={refs} />
       </div>
+
+      <Backlinks items={backlinks} />
 
       <form action={updateDocAction} className="mt-8 max-w-xs">
         <input type="hidden" name="id" value={doc.id} />

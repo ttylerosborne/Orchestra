@@ -3,6 +3,7 @@
 import { docComponents, docOperations } from "./docs";
 import { buildDocument } from "./document";
 import { fileComponents, fileOperations } from "./files";
+import { linkComponents } from "./links";
 import { listComponents, listOperations } from "./lists";
 import { messageComponents, messageOperations } from "./messages";
 import { metaOperations } from "./meta";
@@ -25,6 +26,7 @@ const components = {
   ...taskComponents,
   ...fileComponents,
   ...docComponents,
+  ...linkComponents,
   ...messageComponents,
 };
 

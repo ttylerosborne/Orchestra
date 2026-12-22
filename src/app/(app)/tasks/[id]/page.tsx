@@ -2,13 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
 import { AutoSubmitDate, AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { Backlinks } from "@/components/Backlinks";
 import { Files } from "@/components/Files";
 import { Markdown } from "@/components/Markdown";
 import { NotesEditor } from "@/components/NotesEditor";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
-import { attachmentIds, getTask, listActivity, listComments, listFiles, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
+import { attachmentIds, getTask, listActivity, listBacklinks, listComments, listFiles, listLists, listTasks, NotFoundError, resolveRefs, type Activity } from "@/lib/repo";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
 
 function describe(a: Activity): string {
@@ -54,7 +55,11 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     listFiles({ type: "task", id: task.id }),
     attachmentIds({ type: "task", id: task.id }),
   ]);
-  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]);
+  const [activity, backlinks, refs] = await Promise.all([
+    listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]),
+    listBacklinks("task", task.id),
+    resolveRefs([task.notes_md, ...comments.map((c) => c.body_md)]),
+  ]);
 
   return (
     <article>
@@ -125,8 +130,10 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
 
       <section className="mt-6">
         <h2 className="section-title">Notes</h2>
-        <NotesEditor key={task.updated_at} taskId={task.id} initial={task.notes_md} />
+        <NotesEditor key={task.updated_at} taskId={task.id} initial={task.notes_md} refs={refs} />
       </section>
+
+      <Backlinks items={backlinks} />
 
       <Files owner={{ type: "task", id: task.id }} files={files} />
 
@@ -158,7 +165,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                 {c.author.kind === "agent" && <span className="chip bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">agent</span>}
                 <span>{formatTimestamp(c.created_at)}</span>
               </div>
-              <Markdown>{c.body_md}</Markdown>
+              <Markdown refs={refs}>{c.body_md}</Markdown>
             </li>
           ))}
         </ul>

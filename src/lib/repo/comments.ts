@@ -1,4 +1,5 @@
 import { db, tx, type Via } from "../db";
+import { saveLinks } from "./links";
 import { getTask } from "./tasks";
 import type { Actor, Comment } from "./types";
 
@@ -17,6 +18,7 @@ export async function addComment(actor: Actor, taskRef: string, body: string, vi
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into comments (task_id, author_id, body_md) values (${task.id}, ${actor.id}, ${body}) returning id`;
+    await saveLinks(sql, { type: "comment", id: row.id }, body);
     return row.id;
   });
   const all = await listComments(task.id);

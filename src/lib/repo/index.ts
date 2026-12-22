@@ -22,4 +22,5 @@ export {
   updateDoc,
   upsertDoc,
 } from "./docs";
+export { listBacklinks, resolveRefs } from "./links";
 export { listActivity } from "./activity";

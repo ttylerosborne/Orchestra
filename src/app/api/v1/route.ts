@@ -14,7 +14,7 @@ export const GET = withAgent(async (_req, actor) =>
       "POST /api/v1/lists": "Create a list. Body: { name }",
       "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, due_before=YYYY-MM-DD, q (full-text), limit",
       "POST /api/v1/tasks": "Create a task. Body: { title, list_id?, parent_id?, notes_md?, status?, priority?, due_date? }",
-      "GET /api/v1/tasks/:id": "One task with its subtasks. :id is the uuid or the task number",
+      "GET /api/v1/tasks/:id": "One task with its subtasks, and backlinks: the tasks and docs that mention it. :id is the uuid or the task number",
       "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id }",
       "DELETE /api/v1/tasks/:id": "Delete a task and its subtasks",
       "GET /api/v1/tasks/:id/comments": "Comments on a task",
@@ -35,7 +35,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/docs": "Docs without their bodies, last changed first. Query: title (exact, ignores case), q (full-text), list_id, deleted=true (only deleted ones), limit",
       "POST /api/v1/docs": "Create a doc. Body: { title, body_md?, list_id? }",
       "PUT /api/v1/docs": "Create a doc, or overwrite the one with the same title (ignores case). Body: { title, body_md, list_id? }. 201 if it was created, 200 if not",
-      "GET /api/v1/docs/:id": "One doc with its body. :id is the uuid or the doc number (docs and tasks are numbered separately)",
+      "GET /api/v1/docs/:id": "One doc with its body, and backlinks: the tasks and docs that mention it. :id is the uuid or the doc number (docs and tasks are numbered separately)",
       "PATCH /api/v1/docs/:id": "Update. Body: any of { title, body_md, list_id }",
       "PUT /api/v1/docs/:id/body":
         "Save the body from an editor that saves as you type. Body: { body_md, base_hash?, edit_id? }. base_hash is the doc's body_hash when you read it, and you get a 409 if the body changed since. The reply has an edit_id. Send it with the next save to keep one sitting as one history entry",

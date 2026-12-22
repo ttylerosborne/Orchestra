@@ -1,6 +1,7 @@
 import { db, tx, type Via } from "../db";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
+import { relinkTitles, saveLinks } from "./links";
 import { getList } from "./lists";
 import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
 
@@ -46,6 +47,8 @@ export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promi
       insert into docs (title, body_md, list_id, created_by, updated_by)
       values (${input.title}, ${input.body_md ?? ""}, ${input.list_id ?? null}, ${actor.id}, ${actor.id})
       returning id`;
+    await saveLinks(sql, { type: "doc", id: row.id }, input.body_md ?? "");
+    await relinkTitles(sql, [input.title]);
     return row.id;
   });
   return getDoc(id);
@@ -56,7 +59,11 @@ export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via
   if (patch.list_id && patch.list_id !== doc.list_id) await getList(patch.list_id);
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];
-  await tx(via, (sql) => sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`);
+  await tx(via, async (sql) => {
+    await sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`;
+    if (patch.body_md !== undefined) await saveLinks(sql, { type: "doc", id: doc.id }, patch.body_md);
+    if (patch.title !== undefined && patch.title !== doc.title) await relinkTitles(sql, [doc.title, patch.title]);
+  });
   return getDoc(doc.id);
 }
 
@@ -80,6 +87,7 @@ export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via
       select id::int as id from activity_log where entity_type = 'doc' and entity_id = ${id} order by id desc limit 1`;
     const [before] = await newest();
     await sql`update docs set body_md = ${input.body_md}, updated_by = ${actor.id} where id = ${id}`;
+    await saveLinks(sql, { type: "doc", id }, input.body_md);
     const [after] = await newest();
     if (!input.edit_id || before.id !== input.edit_id) return after.id;
 
@@ -156,12 +164,15 @@ export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promi
         insert into docs (title, body_md, list_id, created_by, updated_by)
         values (${input.title}, ${input.body_md}, ${input.list_id ?? null}, ${actor.id}, ${actor.id})
         returning id`;
+      await saveLinks(sql, { type: "doc", id: row.id }, input.body_md);
+      await relinkTitles(sql, [input.title]);
       return { id: row.id, created: true };
     }
     if (plan.action === "update") {
       const values: Record<string, unknown> = { body_md: input.body_md, updated_by: actor.id };
       if (input.list_id !== undefined) values.list_id = input.list_id;
       await sql`update docs set ${sql(values)} where id = ${plan.id}`;
+      await saveLinks(sql, { type: "doc", id: plan.id }, input.body_md);
     }
     return { id: plan.id, created: false };
   });
@@ -170,12 +181,18 @@ export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promi
 
 export async function deleteDoc(actor: Actor, ref: string, via: Via) {
   const doc = await getDoc(ref);
-  await tx(via, (sql) => sql`update docs set deleted_at = now(), updated_by = ${actor.id} where id = ${doc.id} and deleted_at is null`);
+  await tx(via, async (sql) => {
+    await sql`update docs set deleted_at = now(), updated_by = ${actor.id} where id = ${doc.id} and deleted_at is null`;
+    await relinkTitles(sql, [doc.title]);
+  });
 }
 
 /** Brings a deleted doc back. Does nothing to one that isn't deleted. */
 export async function restoreDoc(actor: Actor, ref: string, via: Via): Promise<Doc> {
   const doc = await getDoc(ref, { includeDeleted: true });
-  await tx(via, (sql) => sql`update docs set deleted_at = null, updated_by = ${actor.id} where id = ${doc.id} and deleted_at is not null`);
+  await tx(via, async (sql) => {
+    await sql`update docs set deleted_at = null, updated_by = ${actor.id} where id = ${doc.id} and deleted_at is not null`;
+    await relinkTitles(sql, [doc.title]);
+  });
   return getDoc(doc.id);
 }

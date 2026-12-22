@@ -1,6 +1,7 @@
 import { db, tx, type Via } from "../db";
 import type { TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
+import { saveLinks } from "./links";
 import { defaultListId, getList } from "./lists";
 import type { Actor, Task, TaskFilter } from "./types";
 
@@ -71,6 +72,7 @@ export async function createTask(actor: Actor, input: TaskCreate, via: Via): Pro
         coalesce((select max(position) + 1 from tasks where list_id = ${listId!}), 0),
         ${actor.id}, ${actor.id})
       returning id`;
+    await saveLinks(sql, { type: "task", id: row.id }, input.notes_md ?? "");
     return row.id;
   });
   return getTask(id);
@@ -87,6 +89,7 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
   for (const k of allowed) if (k in patch) values[k] = patch[k as keyof TaskUpdate] ?? null;
   await tx(via, async (sql) => {
     await sql`update tasks set ${sql(values)} where id = ${task.id}`;
+    if (patch.notes_md !== undefined) await saveLinks(sql, { type: "task", id: task.id }, patch.notes_md);
     if (values.list_id) {
       await sql`update tasks set list_id = ${values.list_id as string}, updated_by = ${actor.id} where parent_id = ${task.id}`;
     }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Doc, DocSummary } from "../repo/types";
 import { docActivityQuerySchema, docBodySchema, docCreateSchema, docQuerySchema, docUpdateSchema, docUpsertSchema } from "../schemas";
+import { backlinksField } from "./links";
 import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
@@ -56,9 +57,9 @@ export const docOperations = {
   "GET /api/v1/docs/:id": {
     id: "getDoc",
     tag: "Docs",
-    summary: "One doc with its body",
+    summary: "One doc with its body and what mentions it",
     ref: docRef,
-    success: { 200: z.strictObject({ doc: docSchema }) },
+    success: { 200: z.strictObject({ doc: docSchema, backlinks: backlinksField }) },
   },
   "PATCH /api/v1/docs/:id": {
     id: "updateDoc",
