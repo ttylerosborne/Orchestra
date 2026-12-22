@@ -134,3 +134,23 @@ test("the composer stays on screen above the tab bar", async ({ page, isMobile }
   const size = await page.getByLabel("Message", { exact: true }).evaluate((el) => getComputedStyle(el).fontSize);
   expect(parseFloat(size)).toBeGreaterThanOrEqual(16);
 });
+
+test("typing straight after picking a suggestion keeps the letters in order", async ({ page }) => {
+  // A busy device: animation frames come late.
+  await page.addInitScript(() => {
+    const real = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => real(callback), 200);
+  });
+  const { handle } = await createAgent(page, "Quick Bot");
+  await page.goto("/feed");
+  const box = page.getByLabel("Message", { exact: true });
+
+  // Picked in the middle of a message, so the cursor has to land before "today", not at the end.
+  await box.fill(" today");
+  await box.press("Home");
+  await box.pressSequentially(`@${handle}`);
+  await expect(page.getByRole("option", { name: `@${handle}` })).toBeVisible();
+  await box.press("Enter");
+  await box.pressSequentially("can you check ", { delay: 40 });
+  await expect(box).toHaveValue(`@${handle} can you check today`);
+});
