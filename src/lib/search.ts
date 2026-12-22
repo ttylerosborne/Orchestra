@@ -6,20 +6,30 @@ const MAX_TERMS = 12;
 /**
  * Turns what was typed into the text that Postgres `to_tsquery` reads.
  * Every word must match. Words inside "double quotes" must sit next to each other.
+ * A word or phrase with a minus in front (-zoo) must not be there.
  * The last word matches as a prefix, so results show while it is still being typed,
- * unless it is a finished quoted phrase or a single character (which would match nearly everything).
+ * unless it is a finished quoted phrase, a single character (which would match nearly everything) or a minus word.
  * Each term is passed as a quoted string, so nothing typed can act as a query operator.
+ * Empty when there is nothing to look for. Minus words alone are not a search.
  */
 export function buildTsQuery(input: string): string {
-  const terms: { text: string; closed: boolean }[] = [];
-  for (const m of input.matchAll(/"([^"]*)("?)|(\S+)/g)) {
-    const quoted = m[1] !== undefined;
+  const terms: { text: string; closed: boolean; not: boolean }[] = [];
+  for (const m of input.matchAll(/(-?)"([^"]*)("?)|(\S+)/g)) {
+    const quoted = m[2] !== undefined;
+    const raw = quoted ? m[2] : m[4];
+    const not = quoted ? m[1] === "-" : /^-[^-]/.test(raw);
     // Quotes, backslashes and control characters would end the quoted string early.
-    const text = (quoted ? m[1] : m[3]).replace(/['"\\\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
-    if (text) terms.push({ text, closed: quoted && m[2] === '"' });
+    const text = (not && !quoted ? raw.slice(1) : raw).replace(/['"\\\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
+    if (text) terms.push({ text, closed: quoted && m[3] === '"', not });
   }
   const kept = terms.slice(0, MAX_TERMS);
-  return kept.map((t, i) => `'${t.text}'${i === kept.length - 1 && !t.closed && t.text.length > 1 ? ":*" : ""}`).join(" & ");
+  if (!kept.some((t) => !t.not)) return "";
+  return kept
+    .map((t, i) => {
+      if (t.not) return `!'${t.text}'`;
+      return `'${t.text}'${i === kept.length - 1 && !t.closed && t.text.length > 1 ? ":*" : ""}`;
+    })
+    .join(" & ");
 }
 
 /** "12" or "#12" is a task number. Anything else is not. */

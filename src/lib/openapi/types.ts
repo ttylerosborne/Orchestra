@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 type Success = 200 | 201 | 204 | 302;
-type Failure = 400 | 404 | 413 | 415 | 503;
+type Failure = 400 | 404 | 409 | 413 | 415 | 503;
 
 /** One endpoint. 401 and 500 are added to all of them, 404 to any path with an :id, and 400 to any with a query or a body. */
 export type Operation = {

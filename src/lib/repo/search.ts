@@ -71,8 +71,9 @@ async function findHits(ts: string, f: SearchQuery, limit: number): Promise<{ hi
   const countable = typesFor(f, SEARCH_TYPES);
   const shown = typesFor(f, f.type ?? SEARCH_TYPES);
   // An empty query is all stop words ("the") or punctuation. Postgres would match nothing, so don't ask.
+  if (!ts || !countable.length) return { hits: [], counts };
   const [{ usable }] = await sql<{ usable: boolean }[]>`select numnode(to_tsquery('english', ${ts})) > 0 as usable`;
-  if (!usable || !countable.length) return { hits: [], counts };
+  if (!usable) return { hits: [], counts };
   // Two queries at once is quicker here than one that does both jobs.
   const [hits, totals] = await Promise.all([
     shown.length

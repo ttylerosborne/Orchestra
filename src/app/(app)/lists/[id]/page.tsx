@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import { archiveListAction, renameListAction } from "@/app/actions";
 import { AutoSubmitText } from "@/components/AutoSubmit";
+import { DocRow } from "@/components/DocRow";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
 import { todayInOwnerTz } from "@/lib/dates";
-import { getList, listTasks, NotFoundError } from "@/lib/repo";
+import { getList, listDocs, listTasks, NotFoundError } from "@/lib/repo";
 import { STATUS_LABEL, type Status } from "@/lib/schemas";
 
 export default async function ListPage({ params }: { params: Promise<{ id: string }> }) {
@@ -14,7 +15,7 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const today = todayInOwnerTz();
-  const tasks = await listTasks({ listId: list.id, parentId: null });
+  const [tasks, docs] = await Promise.all([listTasks({ listId: list.id, parentId: null }), listDocs({ listId: list.id })]);
   const groups: Status[] = ["doing", "todo", "waiting"];
   const done = tasks.filter((t) => t.status === "done");
   return (
@@ -58,6 +59,16 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
             ))}
           </ul>
         </details>
+      )}
+      {docs.length > 0 && (
+        <section className="mt-8" data-testid="list-docs">
+          <h2 className="section-title">Docs</h2>
+          <ul>
+            {docs.map((d) => (
+              <DocRow key={d.id} doc={d} />
+            ))}
+          </ul>
+        </section>
       )}
       <details className="mt-12 text-sm text-zinc-500">
         <summary className="cursor-pointer">List options</summary>

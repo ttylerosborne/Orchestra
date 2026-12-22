@@ -30,6 +30,18 @@ describe("buildTsQuery", () => {
     expect(buildTsQuery("tab\there")).toBe("'tab' & 'here':*");
   });
 
+  it("leaves out results with a minus word or a minus phrase", () => {
+    expect(buildTsQuery("zebra -zoo")).toBe("'zebra' & !'zoo'");
+    expect(buildTsQuery("-zoo zebra")).toBe("!'zoo' & 'zebra':*");
+    expect(buildTsQuery('zebra -"petting zoo"')).toBe("'zebra' & !'petting zoo'");
+  });
+
+  it("does not search for minus words alone, and a dash inside or alone is only text", () => {
+    expect(buildTsQuery("-zoo")).toBe("");
+    expect(buildTsQuery("follow-up")).toBe("'follow-up':*");
+    expect(buildTsQuery("zebra - --x")).toBe("'zebra' & '-' & '--x':*");
+  });
+
   it("leaves query operators inside the quotes, where they are only text", () => {
     expect(buildTsQuery("cat & !dog | (x) :* <->")).toBe("'cat' & '&' & '!dog' & '|' & '(x)' & ':*' & '<->':*");
   });

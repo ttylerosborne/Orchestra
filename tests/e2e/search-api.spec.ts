@@ -212,6 +212,9 @@ test("partial words, phrases and several words", async ({ page, request }) => {
   expect((await search(request, headers, { q: `${w} budget giraffe` })).results).toEqual([]);
   // Quoted words have to be next to each other.
   expect(ids(await search(request, headers, { q: `${w} "budget meeting"` }))).toEqual([near.id]);
+  // A minus word leaves results out. Minus words alone find nothing.
+  expect(ids(await search(request, headers, { q: `${w} -yearly` }))).toEqual([near.id]);
+  expect((await search(request, headers, { q: "-yearly" })).results).toEqual([]);
   // Only the last word is a prefix.
   expect((await search(request, headers, { q: `budg ${w}` })).results).toEqual([]);
   expect((await search(request, headers, { q: `${w} budg` })).counts.task).toBe(2);

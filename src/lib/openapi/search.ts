@@ -46,7 +46,7 @@ export const searchOperations = {
     tag: "Search",
     summary: "One search across tasks, docs, comments and messages",
     description:
-      'Best match first. Every word must match, "quoted words" must be next to each other, and the last word also matches as the start of a word. ' +
+      'Best match first. Every word must match, "quoted words" must be next to each other, -word leaves results out, and the last word also matches as the start of a word. ' +
       "A task number (12 or #12) puts that task first. Done tasks and archived lists are left out unless asked for, and deleted items never show. " +
       "A status filter leaves out docs and messages, and a list filter leaves out messages, because they have none.",
     query: searchQuerySchema,
