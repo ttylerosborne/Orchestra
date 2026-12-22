@@ -61,6 +61,19 @@ export type InboxItem = {
   reply_to: Message | null; // what the message answers, for context
 };
 
+export type FileOwner = { type: "task"; id: string };
+
+export type Attachment = {
+  id: string;
+  owner_type: FileOwner["type"];
+  owner_id: string;
+  filename: string;
+  mime: string;
+  size_bytes: number;
+  created_at: string;
+  uploaded_by: Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+};
+
 export type DocSummary = {
   id: string;
   number: number;

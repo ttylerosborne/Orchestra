@@ -1,7 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { actorForApiKey, NotFoundError, ValidationError, type Actor } from "./repo";
+import { actorForApiKey, FileRefusedError, NotFoundError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -24,6 +24,8 @@ export function withAgent<C>(handler: Handler<C>) {
       return await handler(req, actor, ctx);
     } catch (e) {
       if (e instanceof ZodError) return apiError(400, "invalid_request", "Request body failed validation", e.issues);
+      if (e instanceof FileRefusedError) return apiError(e.status, e.code, e.message);
+      if (e instanceof StorageNotReadyError) return apiError(503, "storage_not_ready", e.message);
       if (e instanceof ValidationError) return apiError(400, "invalid_request", e.message);
       if (e instanceof NotFoundError) return apiError(404, "not_found", e.message);
       if (e instanceof SyntaxError) return apiError(400, "invalid_json", "Body must be valid JSON");
