@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { createAgentKey, createList, pickUpWithKeyboard, unique } from "./helpers";
+import { createAgent, createList, pickUpWithKeyboard, unique } from "./helpers";
 
 type Task = { id: string; title: string; list_id: string; position: number };
 
@@ -10,7 +10,7 @@ const handle = (page: Page, title: string) => page.getByRole("button", { name: `
 const saved = (page: Page) => page.waitForResponse((r) => r.request().method() === "POST" && r.ok());
 
 async function setup(page: Page, request: APIRequestContext, names: string[]) {
-  const { headers, handle: agent } = await createAgentKey(page);
+  const { headers, handle: agent } = await createAgent(page, "Test Bot");
   const listId = await createList(page, unique("Reorder"));
   const tasks: Task[] = [];
   for (const title of names) {

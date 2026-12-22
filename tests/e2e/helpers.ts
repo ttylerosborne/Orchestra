@@ -32,14 +32,15 @@ export function nyDate(offsetDays = 0) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
 }
 
-/** Adds an agent in Settings and returns its handle and the headers that sign API calls with its key. */
-export async function createAgentKey(page: Page, displayName = "Test Bot") {
+/** Adds an agent in Settings and returns its handle and the headers that sign its API calls. */
+export async function createAgent(page: Page, name: string) {
   counter += 1;
-  const handle = `bot${Date.now().toString(36)}${counter}`;
+  const handle = `a${Date.now().toString(36)}${counter}`;
   await page.goto("/settings");
-  await page.getByLabel("Agent name").fill(displayName);
+  await page.getByLabel("Agent name").fill(name);
   await page.getByLabel("Agent handle").fill(handle);
   await page.getByRole("button", { name: "Add agent" }).click();
+  await expect(page.getByTestId("agent-row").filter({ hasText: `@${handle}` })).toBeVisible();
   const key = (await page.getByTestId("new-api-key").textContent())!.trim();
   return { handle, headers: { authorization: `Bearer ${key}` } };
 }
