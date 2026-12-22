@@ -7,7 +7,7 @@ import type { Nodes } from "mdast";
 export const MENTION = /(?<![\w@.+-])(?<!(?<!@[\w-]+)\/)@([a-z0-9][a-z0-9_-]*)(?!\/\w)(?![\w-])/gi;
 
 /** The text a reader sees as prose: code blocks, inline code, link targets and raw HTML are left out. */
-export function proseParts(node: Nodes, out: string[] = []): string[] {
+function proseParts(node: Nodes, out: string[] = []): string[] {
   if (node.type === "text") out.push(node.value);
   else if ("children" in node) for (const child of node.children) proseParts(child, out);
   return out;

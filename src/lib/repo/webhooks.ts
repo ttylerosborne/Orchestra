@@ -13,6 +13,12 @@ const BATCH = 10;
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
 const RUN_FOR_MS = 40_000;
 
+/** An agent (actors a) that takes webhooks. Without a live key it couldn't answer, and revoking its key has to cut it off. */
+const TAKES_WEBHOOKS = `(
+  a.active and a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null
+  and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null)
+)`;
+
 type Due = { id: string; attempts: number; mention_id: string; message_id: string; created_at: Date; url: string; secret: string };
 
 /** Queues a delivery for each agent in webhook mode that this message mentions, and starts it once the response is out. */
@@ -20,7 +26,7 @@ export async function queueWebhooks(sql: postgres.TransactionSql, messageId: str
   const queued = await sql`
     insert into webhook_deliveries (mention_id)
     select n.id from mentions n join actors a on a.id = n.actor_id
-    where n.message_id = ${messageId} and a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null
+    where n.message_id = ${messageId} and ${sql.unsafe(TAKES_WEBHOOKS)}
     returning id`;
   // Best effort. If the server stops first, the every-minute job picks it up.
   if (queued.length) after(() => deliverDueWebhooks());
@@ -32,7 +38,7 @@ async function claimDue(): Promise<Due[]> {
       update webhook_deliveries d set status = 'cancelled', finished_at = now()
       from mentions n join actors a on a.id = n.actor_id
       where n.id = d.mention_id and d.status = 'pending' and d.next_attempt_at <= now()
-        and (n.status <> 'pending' or not a.active or a.trigger_mode <> 'webhook' or a.webhook_url is null or a.webhook_secret is null)`;
+        and (n.status <> 'pending' or not ${sql.unsafe(TAKES_WEBHOOKS)})`;
     return sql<Due[]>`
       with due as (
         select id from webhook_deliveries where status = 'pending' and next_attempt_at <= now()
@@ -95,9 +101,15 @@ export async function deliverDueWebhooks(): Promise<{ delivered: number; failed:
     if (!batch.length) break;
     await Promise.all(
       batch.map(async (due) => {
-        const result = await sendWebhook({ url: due.url, secret: due.secret, id: due.id }, await payloadFor(due));
-        await record(due, result);
-        count[result.ok ? "delivered" : "failed"] += 1;
+        try {
+          const result = await sendWebhook({ url: due.url, secret: due.secret, id: due.id }, await payloadFor(due));
+          await record(due, result);
+          count[result.ok ? "delivered" : "failed"] += 1;
+        } catch (e) {
+          // Our own error, not the receiver's. The others still finish, and this one is due again in a minute.
+          console.error("webhook delivery", due.id, e);
+          count.failed += 1;
+        }
       }),
     );
   }

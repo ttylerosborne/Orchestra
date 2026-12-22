@@ -4,7 +4,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
 import { newWebhookSecret, verifyWebhook, type WebhookHeaders } from "../../src/lib/webhook-signature";
-import { createAgent } from "./helpers";
+import { createAgent, revokeAgent } from "./helpers";
 
 const CRON_KEY = "e2e-cron-key";
 const sql = postgres(TEST_DB, { max: 2, onnotice: () => {} });
@@ -185,6 +185,44 @@ test("retries stop once the agent has read the mention itself", async ({ page, r
   await retryNow(request, message.id);
   expect(hook.received).toHaveLength(1);
   expect(await mention(message.id)).toMatchObject({ status: "seen", delivery: "cancelled" });
+});
+
+test("revoking an agent's key stops its webhooks, waiting retries included", async ({ page, request }) => {
+  const hook = await receiver(500);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Asker");
+  const before = await post(request, asker, `@${agent.handle} hello`);
+  await expect.poll(async () => (await mention(before.id)).last_error).not.toBeNull();
+
+  await revokeAgent(page, agent.handle);
+  await retryNow(request, before.id);
+  expect(await mention(before.id)).toMatchObject({ status: "pending", attempts: 1, delivery: "cancelled" });
+  const after = await post(request, asker, `@${agent.handle} are you still there?`);
+  expect(await mention(after.id)).toBeUndefined();
+  expect(hook.received).toHaveLength(1);
+});
+
+test("one delivery that can't be saved doesn't stop the others", async ({ page, request }) => {
+  const hook = await receiver(500, 500, 200);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Asker");
+  const stuck = await post(request, asker, `@${agent.handle} first`);
+  await expect.poll(async () => (await mention(stuck.id)).last_error).not.toBeNull();
+  const fine = await post(request, asker, `@${agent.handle} second`);
+  await expect.poll(async () => (await mention(fine.id)).last_error).not.toBeNull();
+
+  // Makes the database refuse to save anything about the first mention.
+  await sql.unsafe(`
+    create function e2e_refuse() returns trigger language plpgsql as $$ begin raise exception 'e2e: refused'; end $$;
+    create trigger e2e_refuse before update on mentions for each row when (old.message_id = '${stuck.id}') execute function e2e_refuse()`);
+  try {
+    await sql`update webhook_deliveries set next_attempt_at = now() where mention_id in (select id from mentions where message_id in ${sql([stuck.id, fine.id])})`;
+    expect((await runCron(request)).status()).toBe(200);
+  } finally {
+    await sql.unsafe("drop trigger e2e_refuse on mentions; drop function e2e_refuse()");
+  }
+  expect(await mention(fine.id)).toMatchObject({ status: "delivered", attempts: 2 });
+  expect(await mention(stuck.id)).toMatchObject({ status: "pending", delivery: "pending" });
 });
 
 test("two runs at once send a delivery only once", async ({ page, request }) => {

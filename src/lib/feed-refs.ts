@@ -1,6 +1,6 @@
 import type { Link, Nodes, PhrasingContent, Root, Text } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { knownHandle, MENTION, proseParts } from "./mentions";
+import { knownHandle, MENTION } from "./mentions";
 
 // "#12", but not "abc#12", "/#12" or "#12-b".
 const TASK_REF = /(?<![\w#&/])#(\d{1,9})(?![\w-])/g;
@@ -58,9 +58,15 @@ export function remarkFeedRefs(handles: string[]) {
   return () => (tree: Root) => walk(tree, known);
 }
 
-/** The task numbers a message names as #12, once each, in order. */
+/** The task numbers a message names as #12, once each, in order. The same ones the feed shows as links to tasks. */
 export function taskRefs(markdown: string): number[] {
   if (!markdown.includes("#")) return [];
-  const found = proseParts(fromMarkdown(markdown)).flatMap((text) => [...text.matchAll(TASK_REF)].map((m) => Number(m[1])));
-  return [...new Set(found)];
+  const found = new Set<number>();
+  const visit = (node: Nodes) => {
+    if (node.type === "link" || node.type === "linkReference") return;
+    if (node.type === "text") for (const m of node.value.matchAll(TASK_REF)) found.add(Number(m[1]));
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(fromMarkdown(markdown));
+  return [...found];
 }

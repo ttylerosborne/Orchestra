@@ -53,3 +53,7 @@ it("retries wait longer each time, then stop after the sixth attempt", () => {
 it("taskRefs finds task numbers in prose, once each", () => {
   expect(taskRefs("See #12 and **#3**, then #12. Not `#4`, page#5 or #6ab.")).toEqual([12, 3]);
 });
+
+it("taskRefs leaves out numbers inside links, as the feed does", () => {
+  expect(taskRefs("Review [PR #22](https://example.com/pull/22) for #7")).toEqual([7]);
+});
