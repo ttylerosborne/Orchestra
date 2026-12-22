@@ -1,3 +1,4 @@
+import { endOfWeek, todayInOwnerTz } from "../dates";
 import { db, tx, type Via } from "../db";
 import type { TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
@@ -13,6 +14,9 @@ const TASK_SELECT = `
 export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
   const sql = db();
   const limit = Math.min(Math.max(f.limit ?? 200, 1), 500);
+  const today = todayInOwnerTz();
+  const priorities = f.priorities?.filter((p) => p !== "none") ?? [];
+  const noPriority = f.priorities?.includes("none") ?? false;
   return sql<Task[]>`
     select ${sql.unsafe(TASK_SELECT)}
     from tasks t join lists l on l.id = t.list_id
@@ -20,6 +24,13 @@ export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
       ${f.listId ? sql`and t.list_id = ${f.listId}` : sql``}
       ${f.parentId === null ? sql`and t.parent_id is null` : f.parentId ? sql`and t.parent_id = ${f.parentId}` : sql``}
       ${f.statuses?.length ? sql`and t.status in ${sql(f.statuses)}` : sql``}
+      ${priorities.length || noPriority
+        ? sql`and (${priorities.length ? sql`t.priority in ${sql(priorities)}` : sql`false`} or ${noPriority ? sql`t.priority is null` : sql`false`})`
+        : sql``}
+      ${f.due === "overdue" ? sql`and t.due_date < ${today} and t.status <> 'done'` : sql``}
+      ${f.due === "today" ? sql`and t.due_date = ${today}` : sql``}
+      ${f.due === "week" ? sql`and t.due_date between ${today} and ${endOfWeek(today)}` : sql``}
+      ${f.due === "none" ? sql`and t.due_date is null` : sql``}
       ${f.dueOnOrBefore ? sql`and t.due_date <= ${f.dueOnOrBefore}` : sql``}
       ${f.q ? sql`and t.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}
     order by

@@ -12,6 +12,32 @@ export const STATUS_LABEL: Record<Status, string> = {
   done: "Done",
 };
 
+// Filters for task lists, shared by the list screen's URL and GET /api/v1/tasks.
+// "week" is today through Sunday. "overdue" never includes done tasks.
+export const DUE_FILTERS = ["overdue", "today", "week", "none"] as const;
+export const PRIORITY_FILTERS = [...PRIORITIES, "none"] as const;
+export type DueFilter = (typeof DUE_FILTERS)[number];
+export type PriorityFilter = (typeof PRIORITY_FILTERS)[number];
+
+/** A comma separated query value, such as "urgent,high". */
+const csv = <T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .string()
+    .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean))
+    .pipe(z.array(z.enum(values)));
+
+export const taskQuerySchema = z.object({
+  list_id: z.string().uuid().optional(),
+  parent_id: z.string().uuid().optional(),
+  top_level: z.enum(["true", "false"]).optional(),
+  status: csv(STATUSES).optional(),
+  priority: csv(PRIORITY_FILTERS).optional(),
+  due: z.enum(DUE_FILTERS).optional(),
+  due_before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  q: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD");
 
 export const taskCreateSchema = z.object({

@@ -8,7 +8,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/lists": "All lists",
       "POST /api/v1/lists": "Create a list. Body: { name }",
-      "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, due_before=YYYY-MM-DD, q (full-text), limit",
+      "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, priority (comma separated: urgent,high,normal,low,none), due (overdue, today, week = today through Sunday, none = no date), due_before=YYYY-MM-DD, q (full-text), limit",
       "POST /api/v1/tasks": "Create a task. Body: { title, list_id?, parent_id?, notes_md?, status?, priority?, due_date? }",
       "GET /api/v1/tasks/:id": "One task with its subtasks. :id is the uuid or the task number",
       "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id }",
