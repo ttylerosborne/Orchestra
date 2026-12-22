@@ -1,0 +1,125 @@
+// Files attached to things. Bytes go through src/lib/storage, and a row is only written once
+// the contents have been checked.
+import { randomUUID } from "node:crypto";
+import { db, tx, type Via } from "../db";
+import { canShowInline, checkClaim, checkFile, cleanFilename } from "../file-types";
+import { readToken, signToken } from "../signed";
+import { fileStore, type UploadTarget } from "../storage";
+import { NotFoundError, ValidationError } from "./errors";
+import { getTask } from "./tasks";
+import type { Actor, Attachment, FileOwner } from "./types";
+
+/** What an upload in progress is for. Signed and handed to the client, so nothing is stored until it finishes. */
+type UploadTicket = { actor: string; owner: FileOwner; filename: string; path: string };
+const UPLOAD_TOKEN = "upload";
+const UPLOAD_SECONDS = 3600;
+
+/** Resolves the owner (a task by uuid or number) and fails if it's gone. Docs and messages get a case here when they exist. */
+async function resolveOwner(owner: FileOwner): Promise<FileOwner> {
+  switch (owner.type) {
+    case "task":
+      return { type: "task", id: (await getTask(owner.id)).id };
+  }
+}
+
+function selectFiles(where: ReturnType<ReturnType<typeof db>>) {
+  return db()<Attachment[]>`
+    select f.id, f.owner_type, f.owner_id, f.filename, f.mime, f.size_bytes, f.created_at,
+      json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as uploaded_by
+    from attachments f join actors a on a.id = f.uploaded_by
+    where f.deleted_at is null and ${where}
+    order by f.created_at, f.id`;
+}
+
+export async function listFiles(ref: FileOwner): Promise<Attachment[]> {
+  const owner = await resolveOwner(ref);
+  return selectFiles(db()`f.owner_type = ${owner.type} and f.owner_id = ${owner.id}`);
+}
+
+export async function getFile(id: string): Promise<Attachment> {
+  const [file] = /^[0-9a-f-]{36}$/i.test(id) ? await selectFiles(db()`f.id = ${id}`) : [];
+  if (!file) throw new NotFoundError("file not found");
+  // A file on a deleted task is gone with it.
+  await resolveOwner({ type: file.owner_type, id: file.owner_id });
+  return file;
+}
+
+/** Every file id an owner has had, removed ones included, so its history stays complete. */
+export async function attachmentIds(owner: FileOwner): Promise<string[]> {
+  const rows = await db()<{ id: string }[]>`select id from attachments where owner_type = ${owner.type} and owner_id = ${owner.id}`;
+  return rows.map((r) => r.id);
+}
+
+function newPath() {
+  return `${new Date().getUTCFullYear()}/${randomUUID()}`;
+}
+
+async function record(actor: Actor, owner: FileOwner, path: string, file: { filename: string; mime: string; size: number }, via: Via): Promise<Attachment> {
+  await tx(via, (sql) => sql`
+    insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
+    values (${owner.type}, ${owner.id}, ${path}, ${file.filename}, ${file.mime}, ${file.size}, ${actor.id}, ${actor.id})
+    on conflict (storage_path) do nothing`);
+  return (await fileAt(path))!;
+}
+
+async function fileAt(path: string): Promise<Attachment | null> {
+  const [row] = await db()<{ id: string }[]>`select id from attachments where storage_path = ${path}`;
+  return row ? getFile(row.id) : null;
+}
+
+/** One-step upload, for bytes that came through the server. */
+export async function uploadFile(actor: Actor, ref: FileOwner, input: { filename: string; bytes: Uint8Array }, via: Via): Promise<Attachment> {
+  const owner = await resolveOwner(ref);
+  const checked = checkFile(cleanFilename(input.filename), input.bytes);
+  const path = newPath();
+  await fileStore().put(path, input.bytes, checked.mime);
+  return record(actor, owner, path, { ...checked, size: input.bytes.length }, via);
+}
+
+/** Two-step upload, part one: where to send the bytes, and the token that finishes it. */
+export async function startUpload(
+  actor: Actor,
+  ref: FileOwner,
+  input: { filename: string; size_bytes: number },
+): Promise<{ upload: UploadTarget; upload_token: string }> {
+  const owner = await resolveOwner(ref);
+  const filename = cleanFilename(input.filename);
+  const mime = checkClaim(filename, input.size_bytes);
+  const path = newPath();
+  const upload = await fileStore().uploadTarget(path, mime);
+  const ticket: UploadTicket = { actor: actor.id, owner, filename, path };
+  return { upload, upload_token: await signToken(UPLOAD_TOKEN, ticket, UPLOAD_SECONDS) };
+}
+
+/** Two-step upload, part two: check what arrived and attach it. Safe to repeat. */
+export async function finishUpload(actor: Actor, token: string, via: Via): Promise<Attachment> {
+  const ticket = await readToken<UploadTicket>(UPLOAD_TOKEN, token);
+  if (!ticket || ticket.actor !== actor.id) throw new ValidationError("That upload has expired or isn't yours. Start it again.");
+  const done = await fileAt(ticket.path);
+  if (done) return done;
+  const owner = await resolveOwner(ticket.owner);
+  const store = fileStore();
+  const bytes = await store.read(ticket.path);
+  if (!bytes) throw new ValidationError("The file hasn't been uploaded yet. Send it to upload.url first.");
+  let checked;
+  try {
+    checked = checkFile(ticket.filename, bytes);
+  } catch (e) {
+    await store.remove(ticket.path);
+    throw e;
+  }
+  return record(actor, owner, ticket.path, { ...checked, size: bytes.length }, via);
+}
+
+/** A link that works for a minute. PDFs and pictures open in the browser unless a download is asked for. */
+export async function fileDownloadUrl(id: string, { download = false } = {}): Promise<string> {
+  const file = await getFile(id);
+  const [{ storage_path }] = await db()<{ storage_path: string }[]>`select storage_path from attachments where id = ${file.id}`;
+  return fileStore().downloadUrl(storage_path, file.mime, download || !canShowInline(file.mime) ? file.filename : undefined);
+}
+
+/** Hides the file. The bytes stay in storage so it can be restored. */
+export async function deleteFile(actor: Actor, id: string, via: Via) {
+  const file = await getFile(id);
+  await tx(via, (sql) => sql`update attachments set deleted_at = now(), updated_by = ${actor.id} where id = ${file.id}`);
+}
