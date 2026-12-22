@@ -13,14 +13,13 @@ export const listUpdateSchema = z
   .object({
     name,
     color,
-    archived: z.boolean(),
+    archived: z.boolean().describe("true hides the list and its tasks, false brings them back"),
     position: z.number(),
-    /** Put the list right after this one, or first when null. */
-    after_id: z.string().uuid().nullable(),
+    after_id: z.string().uuid().nullable().describe("Puts the list right after this one, or first when null"),
   })
   .partial()
   .refine((v) => v.position === undefined || v.after_id === undefined, "send position or after_id, not both")
   .refine((v) => Object.keys(v).length > 0, "nothing to update");
 export type ListUpdate = z.infer<typeof listUpdateSchema>;
 
-export const listQuerySchema = z.object({ archived: z.enum(["true", "false", "all"]).optional() });
+export const listQuerySchema = z.object({ archived: z.enum(["true", "false", "all"]).optional().describe("false if left out") });

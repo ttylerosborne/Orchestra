@@ -1,0 +1,119 @@
+import { z } from "zod";
+import type { Comment, DeletedTask, Task } from "../repo/types";
+import { commentCreateSchema, PRIORITIES, STATUSES, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
+import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
+import type { Operations } from "./types";
+
+const taskSchema = z.strictObject({
+  id: uuid,
+  number: z.int(),
+  list_id: uuid,
+  list_name: z.string(),
+  parent_id: uuid.nullable().describe("Set on a subtask"),
+  title: z.string(),
+  notes_md: z.string(),
+  status: z.enum(STATUSES),
+  priority: z.enum(PRIORITIES).nullable(),
+  due_date: z.iso.date().nullable(),
+  position: z.number().describe("Order within its list, lowest first"),
+  completed_at: timestamp.nullable(),
+  created_at: timestamp,
+  updated_at: timestamp,
+  created_by: uuid,
+  updated_by: uuid,
+  subtask_count: z.int(),
+  subtask_done: z.int(),
+}) satisfies z.ZodType<Task>;
+
+const deletedTaskSchema = taskSchema.extend({
+  list_archived: z.boolean(),
+  deleted_at: timestamp,
+  deleted_by: actorSchema,
+  deleted_subtask_count: z.int().describe("Subtasks deleted along with it, which a restore brings back"),
+}) satisfies z.ZodType<DeletedTask>;
+
+const commentSchema = z.strictObject({
+  id: uuid,
+  task_id: uuid,
+  body_md: z.string(),
+  created_at: timestamp,
+  author: actorSchema,
+}) satisfies z.ZodType<Comment>;
+
+export const taskComponents = { Task: taskSchema, DeletedTask: deletedTaskSchema, Comment: commentSchema };
+export const taskRef = "The task's uuid or its number";
+
+export const taskOperations = {
+  "GET /api/v1/tasks": {
+    id: "listTasks",
+    tag: "Tasks",
+    summary: "Find tasks",
+    description: "With deleted=true, each task also says who deleted it and when.",
+    query: taskQuerySchema,
+    success: { 200: z.strictObject({ tasks: z.array(z.union([taskSchema, deletedTaskSchema])) }) },
+  },
+  "POST /api/v1/tasks": {
+    id: "createTask",
+    tag: "Tasks",
+    summary: "Create a task or a subtask",
+    description: "A subtask (parent_id) goes in its parent's list. Without list_id or parent_id, the task goes in the first list.",
+    body: taskCreateSchema,
+    success: { 201: z.strictObject({ task: taskSchema }) },
+    errors: [404],
+  },
+  "GET /api/v1/tasks/:id": {
+    id: "getTask",
+    tag: "Tasks",
+    summary: "One task with its subtasks",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema, subtasks: z.array(taskSchema) }) },
+  },
+  "PATCH /api/v1/tasks/:id": {
+    id: "updateTask",
+    tag: "Tasks",
+    summary: "Change a task",
+    description: "Send only the fields to change, and at least one. Moving a task to another list takes its subtasks along.",
+    ref: taskRef,
+    body: taskUpdateSchema,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+  },
+  "DELETE /api/v1/tasks/:id": {
+    id: "deleteTask",
+    tag: "Tasks",
+    summary: "Delete a task and its subtasks",
+    description: "They can be restored.",
+    ref: taskRef,
+    success: { 204: null },
+  },
+  "POST /api/v1/tasks/:id/restore": {
+    id: "restoreTask",
+    tag: "Tasks",
+    summary: "Bring back a deleted task and the subtasks deleted with it",
+    description: "Does nothing to a task that isn't deleted. A deleted subtask needs its parent restored first.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [400],
+  },
+  "GET /api/v1/tasks/:id/comments": {
+    id: "listTaskComments",
+    tag: "Tasks",
+    summary: "Comments on a task, oldest first",
+    ref: taskRef,
+    success: { 200: z.strictObject({ comments: z.array(commentSchema) }) },
+  },
+  "POST /api/v1/tasks/:id/comments": {
+    id: "addTaskComment",
+    tag: "Tasks",
+    summary: "Add a comment",
+    ref: taskRef,
+    body: commentCreateSchema,
+    success: { 201: z.strictObject({ comment: commentSchema }) },
+  },
+  "GET /api/v1/tasks/:id/activity": {
+    id: "listTaskActivity",
+    tag: "Tasks",
+    summary: "Who changed what on a task, its comments and its files, newest first",
+    ref: taskRef,
+    success: { 200: z.strictObject({ activity: z.array(activitySchema) }) },
+  },
+} satisfies Operations;

@@ -4,8 +4,11 @@ import { LIST_COLORS } from "@/lib/schemas";
 export const GET = withAgent(async (_req, actor) =>
   json({
     name: "Orchestra agent API",
+    openapi: "/api/v1/openapi.json",
     you: publicActor(actor),
     endpoints: {
+      "GET /api/v1": "This list",
+      "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/lists": "Lists in order. Query: archived (false by default, true, or all)",
       "POST /api/v1/lists": "Create a list. Body: { name, color? }",
