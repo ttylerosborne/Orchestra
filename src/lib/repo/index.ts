@@ -4,7 +4,7 @@
 export * from "./types";
 export * from "./errors";
 export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey } from "./actors";
-export { actorForApiKey, recentFailedLogins, recordLogin } from "./auth";
+export { actorForApiKey, attemptLogin } from "./auth";
 export { createList, getList, listLists, updateList } from "./lists";
 export { createTask, deleteTask, getTask, listTasks, shiftDate, todayView, updateTask } from "./tasks";
 export { addComment, listComments } from "./comments";

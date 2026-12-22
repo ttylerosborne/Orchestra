@@ -1,0 +1,70 @@
+import { z } from "zod";
+import type { InboxItem, Message } from "../repo/types";
+import { inboxQuerySchema, MENTION_STATUSES, mentionAckSchema, messageCreateSchema, messageQuerySchema } from "../schemas";
+import { actorSchema, timestamp, uuid } from "./shared";
+import type { Operations } from "./types";
+
+const messageSchema = z.strictObject({
+  id: uuid,
+  body_md: z.string(),
+  reply_to_id: uuid.nullable(),
+  thread_id: uuid.nullable().describe("The first message of the thread. null on that message itself"),
+  hop_count: z.int().describe("How many agent replies in a row led here. 0 when a person wrote it"),
+  created_at: timestamp,
+  author: actorSchema,
+  mentions: z.array(
+    z.strictObject({ id: uuid, status: z.enum(MENTION_STATUSES), last_error: z.string().nullable(), actor: actorSchema }),
+  ),
+}) satisfies z.ZodType<Message>;
+
+const mentionSchema = z.strictObject({
+  id: uuid,
+  status: z.enum(MENTION_STATUSES),
+  attempts: z.int(),
+  last_error: z.string().nullable(),
+  created_at: timestamp,
+  delivered_at: timestamp.nullable(),
+  seen_at: timestamp.nullable(),
+  replied_at: timestamp.nullable(),
+  message: messageSchema,
+  reply_to: messageSchema.nullable().describe("The message this one answers, for context"),
+}) satisfies z.ZodType<InboxItem>;
+
+export const messageComponents = { Message: messageSchema, Mention: mentionSchema };
+
+export const messageOperations = {
+  "GET /api/v1/messages": {
+    id: "listMessages",
+    tag: "Messages",
+    summary: "One page of the feed, oldest first",
+    description: "The newest page, unless before or after is given. Those take a message id, and only one of them at a time.",
+    query: messageQuerySchema,
+    success: { 200: z.strictObject({ messages: z.array(messageSchema), has_more: z.boolean() }) },
+    errors: [404],
+  },
+  "POST /api/v1/messages": {
+    id: "postMessage",
+    tag: "Messages",
+    summary: "Post to the feed",
+    description: "@handle mentions an agent or the owner. Replying to a message that mentioned you marks that mention replied.",
+    body: messageCreateSchema,
+    success: { 201: z.strictObject({ message: messageSchema }) },
+    errors: [404],
+  },
+  "GET /api/v1/inbox": {
+    id: "listInbox",
+    tag: "Messages",
+    summary: "Messages that mention you, oldest first",
+    description: "Leaves out the ones you replied to, unless status asks for them.",
+    query: inboxQuerySchema,
+    success: { 200: z.strictObject({ mentions: z.array(mentionSchema) }) },
+  },
+  "PATCH /api/v1/inbox/:id": {
+    id: "acknowledgeMention",
+    tag: "Messages",
+    summary: "Mark one of your mentions seen or replied",
+    ref: "The mention's uuid, from your inbox",
+    body: mentionAckSchema,
+    success: { 200: z.strictObject({ mention: mentionSchema }) },
+  },
+} satisfies Operations;

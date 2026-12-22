@@ -19,7 +19,7 @@ export async function listLists({ archived = false }: { archived?: boolean | "al
 /** Finds a list, archived or not. */
 export async function getList(id: string): Promise<List> {
   const sql = db();
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundError("list not found");
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new NotFoundError("list not found");
   const [l] = await sql<List[]>`select ${sql.unsafe(LIST_SELECT)} from lists l where l.id = ${id}`;
   if (!l) throw new NotFoundError("list not found");
   return l;

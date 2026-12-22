@@ -1,12 +1,14 @@
 import { logout, revokeAgentKeysAction } from "@/app/actions";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
 import { formatTimestamp } from "@/lib/dates";
+import { signInWarnings } from "@/lib/sign-in-checks";
 import { listAgents } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const agents = await listAgents();
+  const warnings = signInWarnings();
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Agents & settings</h1>
@@ -57,6 +59,17 @@ export default async function SettingsPage() {
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
         </p>
       </section>
+
+      {warnings.length > 0 && (
+        <section className="mt-10" data-testid="sign-in-warnings">
+          <h2 className="section-title">Sign-in safety</h2>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-amber-700 dark:text-amber-400">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <form action={logout} className="mt-10">
         <button className="btn-ghost">Sign out</button>

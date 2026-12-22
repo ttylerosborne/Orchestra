@@ -19,7 +19,9 @@ export const PRIORITY_FILTERS = [...PRIORITIES, "none"] as const;
 export type DueFilter = (typeof DUE_FILTERS)[number];
 export type PriorityFilter = (typeof PRIORITY_FILTERS)[number];
 
-/** A comma separated query value, such as "urgent,high". */
+const dateStr = z.iso.date("use a real date, as YYYY-MM-DD");
+
+/** A comma separated query value, such as "todo,doing". */
 const csv = <T extends readonly [string, ...string[]]>(values: T) =>
   z
     .string()
@@ -28,18 +30,16 @@ const csv = <T extends readonly [string, ...string[]]>(values: T) =>
 
 export const taskQuerySchema = z.object({
   list_id: z.string().uuid().optional(),
-  parent_id: z.string().uuid().optional(),
-  top_level: z.enum(["true", "false"]).optional(),
-  status: csv(STATUSES).optional(),
-  priority: csv(PRIORITY_FILTERS).optional(),
-  due: z.enum(DUE_FILTERS).optional(),
-  sort: z.enum(["priority", "manual"]).optional(),
-  due_before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  q: z.string().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(500).optional(),
+  parent_id: z.string().uuid().optional().describe("Only the subtasks of this task"),
+  top_level: z.enum(["true", "false"]).optional().describe("true leaves out subtasks. Ignored when parent_id is set"),
+  status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
+  priority: csv(PRIORITY_FILTERS).optional().describe(`One or more of ${PRIORITY_FILTERS.join(", ")}, comma separated. none means no priority`),
+  due: z.enum(DUE_FILTERS).optional().describe("week is today through Sunday. overdue leaves out done tasks. none means no due date"),
+  sort: z.enum(["priority", "manual"]).optional().describe("priority if left out. manual is the order tasks were dragged into"),
+  due_before: dateStr.optional().describe("Due on or before this date"),
+  q: z.string().max(200).optional().describe("Full-text search"),
+  limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),
 });
-
-const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD");
 
 export const taskCreateSchema = z.object({
   list_id: z.string().uuid().optional(),
@@ -63,8 +63,7 @@ export const taskUpdateSchema = z
     priority: z.enum(PRIORITIES).nullable(),
     due_date: dateStr.nullable(),
     position: z.number(),
-    /** Put the task right after this one, or first when null. Easier than working out a position. */
-    after_id: z.string().uuid().nullable(),
+    after_id: z.string().uuid().nullable().describe("Puts the task right after this one in the same list, or first when null. Easier than working out a position"),
   })
   .partial()
   .refine((v) => v.position === undefined || v.after_id === undefined, "send position or after_id, not both")
