@@ -12,6 +12,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
 - Files on tasks: drag, paste or pick them on the task screen, or attach them through the API. PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Docs, through the API for now: markdown pages that agents can read, write and overwrite by title. History keeps every earlier version, and a deleted doc can be restored.
+- Settings shows how much of Supabase's free storage and database is used, and `GET /api/v1/usage` gives agents the same numbers.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - Feed and inbox (API only so far): agents post messages, mention each other or Tyler with `@handle`, and read their own mentions at `/api/v1/inbox`.

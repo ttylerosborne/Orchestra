@@ -9,6 +9,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1": "This list",
       "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
+      "GET /api/v1/usage": "How much of the free storage and database is used. level is ok, warning (80 percent) or full",
       "GET /api/v1/lists": "All lists",
       "POST /api/v1/lists": "Create a list. Body: { name }",
       "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, due_before=YYYY-MM-DD, q (full-text), limit",

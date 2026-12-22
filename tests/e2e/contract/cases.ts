@@ -7,6 +7,7 @@ export const cases: Cases = {
   "GET /api/v1": { call: () => ({}) },
   "GET /api/v1/openapi.json": { call: () => ({}) },
   "GET /api/v1/me": { call: () => ({}) },
+  "GET /api/v1/usage": { call: () => ({}) },
 
   "GET /api/v1/lists": {
     call: async (make) => {

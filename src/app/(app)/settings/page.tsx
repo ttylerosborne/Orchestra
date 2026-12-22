@@ -1,13 +1,14 @@
 import { logout, revokeAgentKeysAction } from "@/app/actions";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
+import { UsageBar } from "@/components/UsageBar";
 import { formatTimestamp } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { listAgents } from "@/lib/repo";
+import { getUsage, listAgents } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const agents = await listAgents();
+  const [agents, usage] = await Promise.all([listAgents(), getUsage()]);
   const warnings = signInWarnings();
   return (
     <div>
@@ -58,6 +59,13 @@ export default async function SettingsPage() {
           Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
         </p>
+      </section>
+
+      <section className="mt-10 space-y-3">
+        <h2 className="section-title">Free plan usage</h2>
+        <UsageBar label="Files" usage={usage.files} />
+        <UsageBar label="Database" usage={usage.database} />
+        <p className="text-sm text-zinc-500">These are the limits of Supabase&apos;s free plan. Removed files still count, because they are kept.</p>
       </section>
 
       {warnings.length > 0 && (
