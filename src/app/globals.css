@@ -64,6 +64,9 @@ body {
   .prose-orc pre code {
     @apply bg-transparent p-0;
   }
+  .prose-orc .mention {
+    @apply font-medium text-violet-600 dark:text-violet-400;
+  }
   .prose-orc h1 {
     @apply mt-4 text-xl font-semibold;
   }

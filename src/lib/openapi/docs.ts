@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Doc, DocSummary } from "../repo/types";
-import { docActivityQuerySchema, docCreateSchema, docQuerySchema, docUpdateSchema, docUpsertSchema } from "../schemas";
+import { docActivityQuerySchema, docBodySchema, docCreateSchema, docQuerySchema, docUpdateSchema, docUpsertSchema } from "../schemas";
 import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
@@ -11,6 +11,7 @@ const docSummarySchema = z.strictObject({
   list_id: uuid.nullable(),
   list_name: z.string().nullable(),
   body_length: z.int(),
+  body_hash: z.string().describe("Changes whenever the body does. Send it as base_hash when you save the body"),
   created_at: timestamp,
   updated_at: timestamp,
   deleted_at: timestamp.nullable(),
@@ -67,6 +68,17 @@ export const docOperations = {
     ref: docRef,
     body: docUpdateSchema,
     success: { 200: z.strictObject({ doc: docSchema }) },
+  },
+  "PUT /api/v1/docs/:id/body": {
+    id: "saveDocBody",
+    tag: "Docs",
+    summary: "Save the body from an editor that saves as you type",
+    description:
+      "Send the body_hash you started from as base_hash, and you get a 409 instead of overwriting someone else's change. Send the edit_id from the last reply to keep one sitting as one history entry. edit_id is null when the save left nothing to record.",
+    ref: docRef,
+    body: docBodySchema,
+    success: { 200: z.strictObject({ doc: docSchema, edit_id: z.int().nullable() }) },
+    errors: [409],
   },
   "DELETE /api/v1/docs/:id": {
     id: "deleteDoc",
