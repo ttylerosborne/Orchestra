@@ -43,3 +43,13 @@ export async function createAgentKey(page: Page, displayName = "Test Bot") {
   const key = (await page.getByTestId("new-api-key").textContent())!.trim();
   return { handle, headers: { authorization: `Bearer ${key}` } };
 }
+
+/** Picks up a sortable row with the keyboard, ready for an arrow key. */
+export async function pickUpWithKeyboard(page: Page, title: string) {
+  await page.getByRole("button", { name: `Reorder "${title}"` }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("status")).toContainText(`${title} is over position`);
+  // dnd-kit announces the pickup just before a setTimeout that starts listening for arrow keys.
+  // A person can't press inside that gap but a test can, so let timers queued before now run first.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
+}
