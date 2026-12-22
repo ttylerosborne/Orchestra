@@ -32,12 +32,54 @@ export async function actorForApiKey(raw: string | null | undefined): Promise<Ac
 
 // ---------- login rate limit ----------
 
-export async function recentFailedLogins(ip: string): Promise<number> {
-  const [r] = await db()<{ n: number }[]>`
-    select count(*)::int as n from login_attempts where ip = ${ip} and not ok and created_at > now() - interval '15 minutes'`;
-  return r.n;
+export const LOGIN_WINDOW_MINUTES = 15;
+/** Wrong passwords one network may send in a window. */
+export const LOGIN_MAX_PER_IP = 10;
+/** Wrong passwords everyone together may send in a window, before only known networks may try. */
+export const LOGIN_MAX_TOTAL = 100;
+const KNOWN_NETWORK_DAYS = 30;
+
+/**
+ * What the limit counts as one caller. An IPv6 customer usually holds a whole /64, so those
+ * count as one. Anything else (IPv4, or no address at all) is used as it is.
+ */
+export function loginBucket(ip: string): string {
+  const raw = ip.trim().toLowerCase().slice(0, 64);
+  if (!raw.includes(":") || raw.includes(".")) return raw || "unknown";
+  const [head, tail = ""] = raw.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = raw.includes("::") ? [...left, ...Array(Math.max(8 - left.length - right.length, 0)).fill("0"), ...right] : left;
+  if (groups.length !== 8) return raw;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-export async function recordLogin(ip: string, ok: boolean) {
-  await db()`insert into login_attempts (ip, ok) values (${ip}, ${ok})`;
+export type LoginResult = "ok" | "wrong" | "limited";
+
+/**
+ * Checks the limits, tries the password and records the try, as one step per caller, so a burst
+ * of tries sent at the same moment can't all slip in under the limit.
+ * A network that signed in during the last 30 days is not held back by the overall limit, so
+ * someone guessing from many addresses can't lock the owner out.
+ */
+export async function attemptLogin(ip: string, passwordIsRight: () => boolean): Promise<LoginResult> {
+  const bucket = loginBucket(ip);
+  const result = await db().begin(async (sql) => {
+    await sql`select pg_advisory_xact_lock(hashtextextended('login:' || ${bucket}, 0))`;
+    const [n] = await sql<{ mine: number; total: number; known: boolean }[]>`
+      select
+        count(*) filter (where ip = ${bucket} and not ok and created_at > now() - make_interval(mins => ${LOGIN_WINDOW_MINUTES}))::int as mine,
+        count(*) filter (where not ok and created_at > now() - make_interval(mins => ${LOGIN_WINDOW_MINUTES}))::int as total,
+        coalesce(bool_or(ip = ${bucket} and ok), false) as known
+      from login_attempts
+      where created_at > now() - make_interval(days => ${KNOWN_NETWORK_DAYS})`;
+    if (n.mine >= LOGIN_MAX_PER_IP) return "limited";
+    if (n.total >= LOGIN_MAX_TOTAL && !n.known) return "limited";
+    const ok = passwordIsRight();
+    await sql`insert into login_attempts (ip, ok) values (${bucket}, ${ok})`;
+    return ok ? "ok" : "wrong";
+  });
+  // Old tries are no use to the limit. Clearing them here keeps the table small.
+  if (result === "ok") await db()`delete from login_attempts where created_at < now() - make_interval(days => ${KNOWN_NETWORK_DAYS})`;
+  return result as LoginResult;
 }

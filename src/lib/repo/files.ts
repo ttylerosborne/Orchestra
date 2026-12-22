@@ -37,7 +37,7 @@ export async function listFiles(ref: FileOwner): Promise<Attachment[]> {
 }
 
 export async function getFile(id: string): Promise<Attachment> {
-  const [file] = /^[0-9a-f-]{36}$/i.test(id) ? await selectFiles(db()`f.id = ${id}`) : [];
+  const [file] = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? await selectFiles(db()`f.id = ${id}`) : [];
   if (!file) throw new NotFoundError("file not found");
   // A file on a deleted task is gone with it.
   await resolveOwner({ type: file.owner_type, id: file.owner_id });
