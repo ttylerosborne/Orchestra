@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { passwordMatches, requireOwner } from "@/lib/auth";
+import { safeNextPath } from "@/lib/next-path";
 import * as repo from "@/lib/repo";
 import { agentCreateSchema, commentCreateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema } from "@/lib/schemas";
 import { SESSION_COOKIE, SESSION_DAYS, createSessionToken } from "@/lib/session";
@@ -24,12 +25,9 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   }
   const h = await headers();
   const ip = (h.get("x-forwarded-for") || "local").split(",")[0].trim();
-  if ((await repo.recentFailedLogins(ip)) >= 10) {
-    return { error: "Too many tries. Wait 15 minutes and try again." };
-  }
-  const ok = passwordMatches(str(fd, "password") ?? "");
-  await repo.recordLogin(ip, ok);
-  if (!ok) return { error: "That password didn't work." };
+  const result = await repo.attemptLogin(ip, () => passwordMatches(str(fd, "password") ?? ""));
+  if (result === "limited") return { error: "Too many tries. Wait 15 minutes and try again." };
+  if (result === "wrong") return { error: "That password didn't work." };
   (await cookies()).set(SESSION_COOKIE, await createSessionToken(), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production" && !process.env.E2E,
@@ -38,8 +36,7 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
     maxAge: SESSION_DAYS * 86400,
   });
   await repo.getOwner();
-  const next = str(fd, "next");
-  redirect(next && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+  redirect(safeNextPath(str(fd, "next")));
 }
 
 export async function logout() {
