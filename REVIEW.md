@@ -34,4 +34,4 @@ Report these as important. They should be fixed before the merge.
 
 - Trace each finding in the code before you report it. Give the file and line, what someone does, and what goes wrong. If you could not confirm it, say so.
 - Most serious first. If you found nothing, say that plainly, and say what you did not check.
-- **This repo is public.** Never describe a security hole in a pull request, commit or comment while it is live, even if the branch fixes it. Report it to Tyler privately.
+- **This repo is public.** Never describe a security hole in a pull request, commit or comment while it is live, even if the branch fixes it. Report it only to the agent that asked for the review, which tells Tyler privately.

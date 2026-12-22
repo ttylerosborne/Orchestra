@@ -26,6 +26,7 @@ Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share t
 - Branch `task/<code>-<short-name>`, for example `task/p3-1-docs-api`. If your environment only lets you push to a branch it gave you, use that one and put the task code in the pull request title.
 - One task, one pull request. Keep it small and stay inside the task. If you find more work, add it to the plan as a new subtask instead of widening your pull request.
 - Tasks under "PX Ideas" are not approved. Don't build them.
+- Start the pull request body from `.github/pull_request_template.md`. GitHub doesn't fill it in when you open one through the API, so copy it yourself.
 - End the pull request body with a "Try this" checklist that Tyler can run on the Mac and on the iPhone.
 - When the pull request is open, put its link at the top of the task description and set the task to in review. Close the task when it merges.
 
@@ -57,7 +58,7 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 Every pull request gets an independent review before Tyler is asked to merge it. Tyler tries the feature and decides. He should not have to find bugs by reading the code.
 
 1. **Finish first.** The task is done, the checks under "Running it" pass, and you have read your own full diff once.
-2. **Get fresh eyes.** The review comes from an agent that did not write the change. In Claude Code, run `/code-review <level> <pull request number>`. It hunts for bugs with separate reviewers, and follows `REVIEW.md` if your session started inside this repo. If the result says `REVIEW.md` wasn't followed (always the case in a project thread), also start one fresh subagent. Give it the pull request number and the path to `REVIEW.md`, and ask it to review against that list, report only and change nothing. With another agent, open a new session and give it the same two things. Never pass on your own reasoning.
+2. **Get fresh eyes.** The review comes from an agent that did not write the change. In Claude Code, run `/code-review <level> <pull request number>`. It hunts for bugs with separate reviewers, and follows `REVIEW.md` if your session started inside this repo. If the result says `REVIEW.md` wasn't followed (always the case in a project thread), also start one fresh subagent. Give it the pull request number and the path to `REVIEW.md` (merge main first if your branch doesn't have the file), and ask it to review against that list, report only and change nothing. With another agent, open a new session and give it the same two things. Never pass on your own reasoning, and don't use `--comment`, which posts findings on this public repo.
    - `medium` for most changes.
    - `high` when the change touches sign-in, sessions, agent keys, a migration, deleting or restoring, file access, or anything that sends data out.
    - Skip it only for a change to words in docs or comments, and say so in the Review section. Changes to these rules, `REVIEW.md` or CI still get one.
