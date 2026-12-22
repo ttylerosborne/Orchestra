@@ -35,6 +35,19 @@ export type Task = {
 
 export type Comment = { id: string; task_id: string; body_md: string; created_at: string; author: Pick<Actor, "id" | "handle" | "display_name" | "kind"> };
 
+export type FileOwner = { type: "task"; id: string };
+
+export type Attachment = {
+  id: string;
+  owner_type: FileOwner["type"];
+  owner_id: string;
+  filename: string;
+  mime: string;
+  size_bytes: number;
+  created_at: string;
+  uploaded_by: Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+};
+
 export type DocSummary = {
   id: string;
   number: number;

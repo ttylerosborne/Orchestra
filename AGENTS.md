@@ -60,6 +60,7 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 | Agent REST API | `src/app/api/v1`, wrapped by `withAgent` in `src/lib/api.ts` |
 | Data layer, one file per area | `src/lib/repo` |
 | Input validation (Zod), one file per area | `src/lib/schemas` |
+| File bytes: Supabase Storage, or a folder locally | `src/lib/storage`, type checks in `src/lib/file-types.ts` |
 | Database connection, `tx` and `Via` | `src/lib/db.ts` |
 | Owner sign-in and sessions | `src/lib/auth.ts`, `src/lib/session.ts`, `src/proxy.ts` |
 | Shared UI | `src/components` |
