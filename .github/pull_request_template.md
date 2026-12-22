@@ -1,6 +1,10 @@
-<!-- Keep it short. No em dashes, no secrets, no unfixed security holes (this repo is public). -->
+<!-- Keep it short. No em dashes, no secrets, no security holes that are still live, even if this fixes them (this repo is public). -->
 
 Plan task:
+
+What the task asks for:
+
+- 
 
 ## What it does
 
