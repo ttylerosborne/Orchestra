@@ -44,3 +44,11 @@ export async function createAgent(page: Page, name: string) {
   const key = (await page.getByTestId("new-api-key").textContent())!.trim();
   return { handle, headers: { authorization: `Bearer ${key}` } };
 }
+
+/** Revokes an agent's key in Settings. */
+export async function revokeAgent(page: Page, handle: string) {
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${handle}` });
+  await row.getByRole("button", { name: "Revoke key" }).click();
+  await expect(row).toContainText("No active key");
+}
