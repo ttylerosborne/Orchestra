@@ -160,4 +160,22 @@ export const cases: Cases = {
     invalid: [{ data: {} }, { data: { status: "pending" } }],
     history: ["mention updated"],
   },
+
+  "GET /api/v1/search": {
+    call: async (make) => {
+      const task = await make.task({ title: "Contract search heron", notes_md: "A heron by the pond", status: "doing" });
+      await make.post(`/api/v1/tasks/${task.id}/comments`, { data: { body_md: "The heron again" } });
+      return { query: { q: "heron", type: "task,comment", status: "doing", include_archived: "true", limit: "5" } };
+    },
+    invalid: [
+      { query: {} },
+      { query: { q: " " } },
+      { query: { q: "heron", type: "file" } },
+      { query: { q: "heron", status: "someday" } },
+      { query: { q: "heron", list_id: "inbox" } },
+      { query: { q: "heron", include_done: "yes" } },
+      { query: { q: "heron", limit: "51" } },
+      { query: { q: "heron", offset: "-1" } },
+    ],
+  },
 };
