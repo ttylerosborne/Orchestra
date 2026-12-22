@@ -38,6 +38,7 @@ Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share t
 - **Lock new tables down.** Supabase exposes the public schema, so every new table also needs `enable row level security`.
 - **Migrations** are new files in `db/migrations` with the next free number (`004_links.sql`). Never edit a merged one. If another migration merged first, renumber yours when you rebase. They run by themselves in the production build after a merge, so they must be safe on live data. Preview builds skip them, so a preview of a pull request with a migration may not work until it merges. Rely on e2e for those.
 - **API parity.** Anything the web can do, the API must do too. If you add a screen action, add or extend the endpoint under `/api/v1` and its line in `src/app/api/v1/route.ts` (and the OpenAPI description, once there is one). Tyler will ship an iPhone app on this API.
+- **MCP follows REST.** The MCP tools in `src/lib/mcp/tools.ts` call the same data layer functions with the same Zod schemas as the REST endpoints they name in `rest`, with `via` set to `mcp`. When you add a REST endpoint, give it a tool or add it to `REST_ONLY` in `tests/e2e/mcp.spec.ts`. That test fails until you choose.
 - **No hard deletes** of user data. Soft delete, cancel or archive.
 - **No secrets** in the repo, tests, logs or pull requests. This repo is public.
 - **No Setlan data.** Setlan payroll, employee and customer data is out of scope.
@@ -58,6 +59,7 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 | Screens (server components) | `src/app/(app)`, sign-in in `src/app/login` |
 | Server actions, used by the screens | `src/app/actions.ts` |
 | Agent REST API | `src/app/api/v1`, wrapped by `withAgent` in `src/lib/api.ts` |
+| MCP endpoint for agents, and its tools | `src/app/api/mcp`, `src/lib/mcp/tools.ts` |
 | Data layer, one file per area | `src/lib/repo` |
 | Input validation (Zod), one file per area | `src/lib/schemas` |
 | File bytes: Supabase Storage, or a folder locally | `src/lib/storage`, type checks in `src/lib/file-types.ts` |

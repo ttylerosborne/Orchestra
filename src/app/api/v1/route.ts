@@ -4,6 +4,7 @@ export const GET = withAgent(async (_req, actor) =>
   json({
     name: "Orchestra agent API",
     you: publicActor(actor),
+    mcp: "POST /api/mcp is the same data as MCP tools (Streamable HTTP), with the same key",
     endpoints: {
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/lists": "All lists",
