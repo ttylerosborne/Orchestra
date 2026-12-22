@@ -83,6 +83,7 @@ export type DocSummary = {
   list_id: string | null;
   list_name: string | null;
   body_length: number;
+  body_hash: string;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -111,6 +112,10 @@ export type Activity = {
   created_at: string;
   actor: Pick<Actor, "handle" | "display_name" | "kind">;
 };
+
+export type DocHistoryEntry = Activity & { edited_body: boolean };
+
+export type DocVersion = { entry_id: number; body_md: string; replaced_at: string; replaced_by: Activity["actor"] };
 
 export type TaskFilter = {
   listId?: string;

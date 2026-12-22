@@ -122,6 +122,11 @@ export const cases: Cases = {
     invalid: [{ data: {} }, { data: { title: "" } }],
     history: ["doc updated"],
   },
+  "PUT /api/v1/docs/:id/body": {
+    call: async (make) => ({ id: (await make.doc()).id, data: { body_md: "After" } }),
+    invalid: [{ data: {} }, { data: { body_md: "x", base_hash: "latest" } }, { data: { body_md: "x", edit_id: "last" } }],
+    history: ["doc updated"],
+  },
   "DELETE /api/v1/docs/:id": { call: async (make) => ({ id: (await make.doc()).id }), history: ["doc deleted"] },
   "POST /api/v1/docs/:id/restore": {
     call: async (make) => {
