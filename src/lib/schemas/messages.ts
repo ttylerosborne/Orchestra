@@ -21,7 +21,8 @@ export const inboxQuerySchema = z.object({
     .string()
     .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean))
     .pipe(z.array(z.enum(MENTION_STATUSES)).min(1))
-    .optional(),
+    .optional()
+    .describe(`One or more of ${MENTION_STATUSES.join(", ")}, comma separated`),
   limit,
 });
 export type InboxQuery = z.infer<typeof inboxQuerySchema>;
