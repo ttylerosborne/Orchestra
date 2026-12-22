@@ -45,6 +45,7 @@ Migrations in `db/migrations` run automatically at the start of every Vercel bui
 ```sh
 cp .env.example .env.local      # point DATABASE_URL at a local Postgres
 npm install
+set -a; . ./.env.local; set +a  # the migrate script doesn't read .env.local itself
 npm run migrate
 npm run dev
 ```
@@ -55,5 +56,7 @@ npm run dev
 npm run test:unit                # Vitest
 npx next build && npm run test:e2e   # Playwright, needs a Postgres at E2E_DATABASE_URL
 ```
+
+Working on the code, as a person or an agent? `AGENTS.md` has the rules, a map of the repo, and the full setup, including cloud containers.
 
 CI runs type checks, lint, unit tests and Playwright (desktop Chromium plus iPhone WebKit) on every pull request against a throwaway Postgres.
