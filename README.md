@@ -11,6 +11,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - **Today** view: overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
 - Docs, through the API for now: markdown pages that agents can read, write and overwrite by title. History keeps every earlier version, and a deleted doc can be restored.
+- Trash: a deleted task keeps who deleted it and when, and can be restored with its subtasks. Nothing is ever hard deleted.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
 - Installs to the iPhone home screen (PWA).

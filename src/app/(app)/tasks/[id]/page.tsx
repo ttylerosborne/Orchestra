@@ -31,6 +31,8 @@ function describe(a: Activity): string {
         return `renamed to "${to}"`;
       case "list_id":
         return "moved to another list";
+      case "deleted_at":
+        return "restored this";
       case "parent_id":
         return to === "none" ? "made this a normal task" : "made this a subtask";
       case "completed_at":

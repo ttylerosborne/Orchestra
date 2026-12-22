@@ -34,6 +34,7 @@ export const taskQuerySchema = z.object({
   priority: csv(PRIORITY_FILTERS).optional(),
   due: z.enum(DUE_FILTERS).optional(),
   sort: z.enum(["priority", "manual"]).optional(),
+  deleted: z.enum(["true", "false"]).optional(),
   due_before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   q: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),

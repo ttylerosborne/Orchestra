@@ -157,6 +157,18 @@ export async function deleteTaskAction(fd: FormData) {
   redirect(task.parent_id ? `/tasks/${task.parent_id}` : `/lists/${task.list_id}`);
 }
 
+export async function restoreTaskAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  try {
+    await repo.restoreTask(me, str(fd, "id")!, "web");
+  } catch (e) {
+    if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  return {};
+}
+
 export async function addCommentAction(fd: FormData) {
   const me = await requireOwner();
   const { body_md } = commentCreateSchema.parse({ body_md: str(fd, "body_md") });
