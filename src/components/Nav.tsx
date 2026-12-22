@@ -28,6 +28,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       <div className="px-2.5 pb-3 pt-1 text-base font-semibold tracking-tight">Orchestra</div>
       {item("/", "Today")}
       {item("/feed", "Feed")}
+      {item("/docs", "Docs")}
       <div className="mt-4 flex items-center justify-between px-2.5 text-xs font-medium uppercase tracking-wide text-zinc-400">
         <span>Lists</span>
         <Link href="/lists" className="normal-case hover:text-zinc-700 dark:hover:text-zinc-200">
@@ -46,6 +47,7 @@ export function TabBar() {
     { href: "/", label: "Today" },
     { href: "/feed", label: "Feed" },
     { href: "/lists", label: "Lists" },
+    { href: "/docs", label: "Docs" },
     { href: "/settings", label: "Settings" },
   ];
   return (

@@ -44,6 +44,7 @@ const REST_ONLY = [
   "GET /api/v1/threads",
   "POST /api/v1/docs",
   "PATCH /api/v1/docs/:id",
+  "PUT /api/v1/docs/:id/body",
   "DELETE /api/v1/docs/:id",
   "POST /api/v1/docs/:id/restore",
   "GET /api/v1/docs/:id/activity",
