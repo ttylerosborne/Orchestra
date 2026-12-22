@@ -26,6 +26,8 @@ const TOOLS = [
 // REST endpoints that have no MCP tool, on purpose. A new REST endpoint must be given a tool or be
 // added here, or the "stay in step" test fails. Files and deletes are the main things left out.
 const REST_ONLY = [
+  "GET /api/v1",
+  "GET /api/v1/openapi.json",
   "GET /api/v1/me",
   "GET /api/v1/lists",
   "POST /api/v1/lists",

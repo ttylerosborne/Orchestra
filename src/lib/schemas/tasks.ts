@@ -12,7 +12,24 @@ export const STATUS_LABEL: Record<Status, string> = {
   done: "Done",
 };
 
-const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD");
+const dateStr = z.iso.date("use a real date, as YYYY-MM-DD");
+
+/** A comma separated query value, such as "todo,doing". */
+const csv = <T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .string()
+    .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean))
+    .pipe(z.array(z.enum(values)));
+
+export const taskQuerySchema = z.object({
+  list_id: z.string().uuid().optional(),
+  parent_id: z.string().uuid().optional().describe("Only the subtasks of this task"),
+  top_level: z.enum(["true", "false"]).optional().describe("true leaves out subtasks. Ignored when parent_id is set"),
+  status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
+  due_before: dateStr.optional().describe("Due on or before this date"),
+  q: z.string().max(200).optional().describe("Full-text search"),
+  limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),
+});
 
 export const taskCreateSchema = z.object({
   list_id: z.string().uuid().optional(),

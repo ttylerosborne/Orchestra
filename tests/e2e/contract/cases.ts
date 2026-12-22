@@ -1,0 +1,163 @@
+// One entry per endpoint. api-contract.spec.ts runs the same checks on each of them.
+import type { Cases } from "./harness";
+
+const NO_SUCH_DATE = "2026-02-31";
+
+export const cases: Cases = {
+  "GET /api/v1": { call: () => ({}) },
+  "GET /api/v1/openapi.json": { call: () => ({}) },
+  "GET /api/v1/me": { call: () => ({}) },
+
+  "GET /api/v1/lists": {
+    call: async (make) => {
+      await make.list();
+      return {};
+    },
+  },
+  "POST /api/v1/lists": {
+    call: () => ({ data: { name: "Contract list" } }),
+    invalid: [{ data: {} }, { data: { name: "  " } }, { data: { name: "x".repeat(121) } }],
+    history: ["list created"],
+  },
+
+  "GET /api/v1/tasks": {
+    call: async (make) => {
+      const { id } = await make.list();
+      await make.task({ list_id: id, status: "doing", priority: "high", due_date: "2026-12-24" });
+      return { query: { list_id: id, status: "doing,waiting", due_before: "2026-12-24", top_level: "true", limit: "5" } };
+    },
+    invalid: [
+      { query: { status: "someday" } },
+      { query: { list_id: "inbox" } },
+      { query: { due_before: NO_SUCH_DATE } },
+      { query: { limit: "0" } },
+      { query: { limit: "501" } },
+    ],
+  },
+  "POST /api/v1/tasks": {
+    call: async (make) => ({ data: { title: "Contract", list_id: (await make.list()).id, priority: "low", due_date: "2026-12-24" } }),
+    invalid: [{ data: {} }, { data: { title: "x", status: "someday" } }, { data: { title: "x", due_date: NO_SUCH_DATE } }],
+    history: ["task created"],
+  },
+  "GET /api/v1/tasks/:id": {
+    call: async (make) => {
+      const { id, number } = await make.task();
+      await make.task({ parent_id: id });
+      return { id: number };
+    },
+  },
+  "PATCH /api/v1/tasks/:id": {
+    call: async (make) => ({ id: (await make.task()).id, data: { status: "done", due_date: "2026-12-24" } }),
+    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }],
+    history: ["task updated"],
+  },
+  "DELETE /api/v1/tasks/:id": {
+    call: async (make) => {
+      const { id } = await make.task();
+      await make.task({ parent_id: id });
+      return { id };
+    },
+    history: ["task deleted", "task deleted"],
+  },
+  "GET /api/v1/tasks/:id/comments": {
+    call: async (make) => {
+      const { id } = await make.task();
+      await make.post(`/api/v1/tasks/${id}/comments`, { data: { body_md: "Hello" } });
+      return { id };
+    },
+  },
+  "POST /api/v1/tasks/:id/comments": {
+    call: async (make) => ({ id: (await make.task()).number, data: { body_md: "Hello" } }),
+    invalid: [{ data: {} }, { data: { body_md: " " } }],
+    history: ["comment created"],
+  },
+  "GET /api/v1/tasks/:id/activity": { call: async (make) => ({ id: (await make.task()).id }) },
+
+  "GET /api/v1/tasks/:id/files": { call: async (make) => ({ id: (await make.file()).owner_id }) },
+  "POST /api/v1/tasks/:id/files": {
+    call: async (make) => ({ id: (await make.task()).id, file: { name: "note.txt", buffer: Buffer.from("hello") } }),
+    invalid: [{ file: undefined }, { file: { name: "empty.txt", buffer: Buffer.alloc(0) } }],
+    history: ["attachment created"],
+  },
+  "POST /api/v1/tasks/:id/files/upload-url": {
+    call: async (make) => ({ id: (await make.task()).id, data: { filename: "note.txt", size_bytes: 5 } }),
+    invalid: [{ data: {} }, { data: { filename: "note.txt", size_bytes: 0 } }],
+    history: [], // Nothing is attached until step 2.
+  },
+  "POST /api/v1/files": {
+    call: async (make) => {
+      const { id } = await make.task();
+      const start = { data: { filename: "note.txt", size_bytes: 5 } };
+      // The token only works for the agent that started the upload.
+      const { upload, upload_token } = await make.post(`/api/v1/tasks/${id}/files/upload-url`, start, make.caller);
+      await make.request.fetch(upload.url, { method: upload.method, headers: upload.headers, data: Buffer.from("hello") });
+      return { data: { upload_token } };
+    },
+    invalid: [{ data: {} }, { data: { upload_token: "made-up" } }],
+    history: ["attachment created"],
+  },
+  "GET /api/v1/files/:id": { call: async (make) => ({ id: (await make.file()).id }) },
+  "GET /api/v1/files/:id/content": { call: async (make) => ({ id: (await make.file()).id }) },
+  "DELETE /api/v1/files/:id": { call: async (make) => ({ id: (await make.file()).id }), history: ["attachment deleted"] },
+
+  "GET /api/v1/docs": {
+    call: async (make) => ({ query: { title: (await make.doc()).title, limit: "5" } }),
+    invalid: [{ query: { limit: "0" } }, { query: { deleted: "maybe" } }, { query: { list_id: "shelf" } }],
+  },
+  "POST /api/v1/docs": {
+    call: () => ({ data: { title: "Contract", body_md: "# Hi" } }),
+    invalid: [{ data: {} }, { data: { title: "x", list_id: "shelf" } }],
+    history: ["doc created"],
+  },
+  "PUT /api/v1/docs": {
+    call: async (make) => ({ data: { title: (await make.doc()).title, body_md: "After" } }),
+    status: 200, // 201 when the title is new, which docs-api.spec.ts covers.
+    invalid: [{ data: { title: "No body" } }],
+    history: ["doc updated"],
+  },
+  "GET /api/v1/docs/:id": { call: async (make) => ({ id: (await make.doc()).number }) },
+  "PATCH /api/v1/docs/:id": {
+    call: async (make) => ({ id: (await make.doc()).id, data: { body_md: "After" } }),
+    invalid: [{ data: {} }, { data: { title: "" } }],
+    history: ["doc updated"],
+  },
+  "DELETE /api/v1/docs/:id": { call: async (make) => ({ id: (await make.doc()).id }), history: ["doc deleted"] },
+  "POST /api/v1/docs/:id/restore": {
+    call: async (make) => {
+      const { id } = await make.doc();
+      await make.request.delete(`/api/v1/docs/${id}`, { headers: make.setup.headers });
+      return { id };
+    },
+    history: ["doc updated"],
+  },
+  "GET /api/v1/docs/:id/activity": {
+    call: async (make) => ({ id: (await make.doc()).id, query: { limit: "5" } }),
+    invalid: [{ query: { limit: "101" } }],
+  },
+
+  "GET /api/v1/messages": {
+    call: async (make) => {
+      const first = await make.mention();
+      await make.mention();
+      return { query: { after: first.id, limit: "5" } };
+    },
+    invalid: [{ query: { limit: "201" } }, { query: { before: "yesterday" } }],
+  },
+  "POST /api/v1/messages": {
+    call: (make) => ({ data: { body_md: `Over to you, @${make.setup.handle}` } }),
+    invalid: [{ data: {} }, { data: { body_md: " " } }, { data: { body_md: "x", reply_to_id: "that one" } }],
+    history: ["message created", "mention created"],
+  },
+  "GET /api/v1/inbox": {
+    call: async (make) => {
+      await make.mention();
+      return { query: { status: "pending,seen", limit: "5" } };
+    },
+    invalid: [{ query: { status: "unread" } }, { query: { limit: "0" } }],
+  },
+  "PATCH /api/v1/inbox/:id": {
+    call: async (make) => ({ id: (await make.mention()).mentions[0].id, data: { status: "seen" } }),
+    invalid: [{ data: {} }, { data: { status: "pending" } }],
+    history: ["mention updated"],
+  },
+};

@@ -37,7 +37,7 @@ Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share t
 - **History comes from database triggers.** Every new table that holds user data needs a `log_activity('<entity>')` trigger in its migration. See the end of `db/migrations/001_init.sql`. Test updates as well as inserts.
 - **Lock new tables down.** Supabase exposes the public schema, so every new table also needs `enable row level security`.
 - **Migrations** are new files in `db/migrations` with the next free number (`004_links.sql`). Never edit a merged one. If another migration merged first, renumber yours when you rebase. They run by themselves in the production build after a merge, so they must be safe on live data. Preview builds skip them, so a preview of a pull request with a migration may not work until it merges. Rely on e2e for those.
-- **API parity.** Anything the web can do, the API must do too. If you add a screen action, add or extend the endpoint under `/api/v1` and its line in `src/app/api/v1/route.ts` (and the OpenAPI description, once there is one). Tyler will ship an iPhone app on this API.
+- **API parity.** Anything the web can do, the API must do too. If you add a screen action, add or extend the endpoint under `/api/v1` and its line in `src/app/api/v1/route.ts` and its description in `src/lib/openapi`, which `GET /api/v1/openapi.json` is built from. A unit test fails if a route isn't described. Put query and body schemas in `src/lib/schemas`, so the route and the description share them. Tyler will ship an iPhone app on this API.
 - **MCP follows REST.** The MCP tools in `src/lib/mcp/tools.ts` call the same data layer functions with the same Zod schemas as the REST endpoints they name in `rest`, with `via` set to `mcp`. When you add a REST endpoint, give it a tool or add it to `REST_ONLY` in `tests/e2e/mcp.spec.ts`. That test fails until you choose.
 - **No hard deletes** of user data. Soft delete, cancel or archive.
 - **No secrets** in the repo, tests, logs or pull requests. This repo is public.
@@ -50,7 +50,8 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 
 - Unit tests (Vitest) for logic, in `tests/unit`.
 - Playwright e2e for anything on screen, in `tests/e2e`, on desktop Chromium and iPhone WebKit. The iPhone project only runs the files matched by `testMatch` in `playwright.config.ts`, so add yours there.
-- API contract tests for every endpoint: valid key, revoked key, no key, and the right actor in history. `tests/e2e/agents.spec.ts` shows how.
+- API contract tests for every endpoint: valid key, revoked key, no key, 404, bad input, the described response, and the right actor in history. Add one entry to `tests/e2e/contract/cases.ts` and `tests/e2e/api-contract.spec.ts` does the rest. Behavior only that endpoint has goes in its area's own spec.
+- API errors are always `{ error: { code, message } }`: 400 for bad input, 401 for a bad key, 404 for something missing. Never a 500 for something the caller sent.
 
 ## Where things live
 
@@ -59,6 +60,7 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 | Screens (server components) | `src/app/(app)`, sign-in in `src/app/login` |
 | Server actions, used by the screens | `src/app/actions.ts` |
 | Agent REST API | `src/app/api/v1`, wrapped by `withAgent` in `src/lib/api.ts` |
+| API description (OpenAPI), one file per area | `src/lib/openapi` |
 | MCP endpoint for agents, and its tools | `src/app/api/mcp`, `src/lib/mcp/tools.ts` |
 | Data layer, one file per area | `src/lib/repo` |
 | Input validation (Zod), one file per area | `src/lib/schemas` |

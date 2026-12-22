@@ -1,0 +1,35 @@
+// The API described once, one file per area. GET /api/v1/openapi.json is built from this, and the
+// contract tests check the real API against it. A new area gets a file here and a line in both lists.
+import { docComponents, docOperations } from "./docs";
+import { buildDocument } from "./document";
+import { fileComponents, fileOperations } from "./files";
+import { listComponents, listOperations } from "./lists";
+import { messageComponents, messageOperations } from "./messages";
+import { metaOperations } from "./meta";
+import { sharedComponents } from "./shared";
+import { taskComponents, taskOperations } from "./tasks";
+
+export const operations = {
+  ...metaOperations,
+  ...listOperations,
+  ...taskOperations,
+  ...fileOperations,
+  ...docOperations,
+  ...messageOperations,
+};
+export type OperationKey = keyof typeof operations;
+
+const components = {
+  ...sharedComponents,
+  ...listComponents,
+  ...taskComponents,
+  ...fileComponents,
+  ...docComponents,
+  ...messageComponents,
+};
+
+let built: ReturnType<typeof buildDocument> | undefined;
+
+export function openApiDocument() {
+  return (built ??= buildDocument(operations, components));
+}
