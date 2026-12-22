@@ -38,7 +38,7 @@ Tasks can be addressed by uuid or by number (`12` or `#12`).
 | `OWNER_NAME` | Optional, default `Tyler` |
 | `OWNER_TZ` | Optional, default `America/New_York` |
 
-Migrations in `db/migrations` run automatically at the start of every Vercel build (`npm run build`).
+Migrations in `db/migrations` run automatically at the start of every production build on Vercel (`npm run build`). Preview builds skip them, so an unmerged migration never touches the live database. If previews get their own database, set `MIGRATE_PREVIEWS=1` for the Preview environment.
 
 ## Local development
 

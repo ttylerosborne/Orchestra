@@ -1,7 +1,14 @@
-// Applies db/migrations/*.sql in order, once each. Safe to run on every deploy.
+// Applies db/migrations/*.sql in order, once each. Safe to run on every production deploy.
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
+
+// Preview builds may share the live database, and an unmerged migration must never reach it.
+// Set MIGRATE_PREVIEWS=1 for Preview in Vercel only once previews have their own database.
+if (process.env.VERCEL_ENV === "preview" && process.env.MIGRATE_PREVIEWS !== "1") {
+  console.log("migrate: skipped on a preview build");
+  process.exit(0);
+}
 
 const url =
   process.env.DATABASE_URL_UNPOOLED ||
