@@ -7,10 +7,11 @@ import { NotesEditor } from "@/components/NotesEditor";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
-import { getTask, listActivity, listComments, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
+import { attachmentIds, getTask, listActivity, listComments, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
 
 function describe(a: Activity): string {
+  if (a.entity_type === "attachment") return a.action === "created" ? "attached a file" : a.action === "deleted" ? "removed a file" : "updated a file";
   if (a.action === "created") return a.entity_type === "comment" ? "commented" : `created this ${a.entity_type === "task" ? "task" : a.entity_type}`;
   if (a.action === "deleted") return "deleted this";
   const parts = Object.entries(a.changes).map(([k, v]) => {
@@ -44,13 +45,14 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const today = todayInOwnerTz();
-  const [subtasks, comments, lists, parent] = await Promise.all([
+  const [subtasks, comments, lists, parent, files] = await Promise.all([
     task.parent_id ? Promise.resolve([]) : listTasks({ parentId: task.id }),
     listComments(task.id),
     listLists(),
     task.parent_id ? getTask(task.parent_id) : Promise.resolve(null),
+    attachmentIds({ type: "task", id: task.id }),
   ]);
-  const activity = await listActivity([task.id, ...comments.map((c) => c.id)]);
+  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...files]);
 
   return (
     <article>
