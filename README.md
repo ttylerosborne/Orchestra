@@ -10,6 +10,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
 - **Today** view: overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
+- Files on tasks, through the API: PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
 - Installs to the iPhone home screen (PWA).
@@ -26,6 +27,15 @@ curl -X PATCH -H "Authorization: Bearer $KEY" -H "content-type: application/json
   -d '{"status":"done"}' https://<your-app>.vercel.app/api/v1/tasks/12
 ```
 
+Attach a file and get it back (downloads redirect, so use `-L`):
+
+```sh
+curl -H "Authorization: Bearer $KEY" -F file=@report.pdf https://<your-app>.vercel.app/api/v1/tasks/12/files
+curl -L -H "Authorization: Bearer $KEY" -o report.pdf https://<your-app>.vercel.app/api/v1/files/<file id>/content
+```
+
+That works up to 4 MB, because Vercel stops bigger requests. For files up to 10 MB, ask for an upload link with `POST /api/v1/tasks/12/files/upload-url`, send the file there, then finish with `POST /api/v1/files`.
+
 Tasks can be addressed by uuid or by number (`12` or `#12`).
 
 ## Environment variables
@@ -33,6 +43,8 @@ Tasks can be addressed by uuid or by number (`12` or `#12`).
 | Name | Where it comes from |
 |---|---|
 | `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING` | Set automatically when Supabase is connected to the Vercel project |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Set automatically with the ones above. Used for files. The older `SUPABASE_SERVICE_ROLE_KEY` also works. The private `orchestra-files` bucket is made on the first upload |
+| `LOCAL_FILES_DIR` | Local development and tests only. Keeps files in this folder instead of Supabase. Ignored on Vercel |
 | `ORCHESTRA_PASSWORD` | You choose it. Your sign-in password |
 | `SESSION_SECRET` | Optional. Falls back to the Supabase JWT secret |
 | `OWNER_NAME` | Optional, default `Tyler` |
