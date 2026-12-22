@@ -1,0 +1,110 @@
+import { expect, test, type Page } from "@playwright/test";
+import { addTask, createList, openTask, unique } from "./helpers";
+
+const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+const PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const PNG = Buffer.from(PNG_BASE64, "base64");
+
+const files = (page: Page) => page.getByTestId("files");
+const choose = (page: Page, name: string, buffer: Buffer) =>
+  page.getByLabel("Choose files").setInputFiles({ name, mimeType: "application/octet-stream", buffer });
+
+test.beforeEach(async ({ page }) => {
+  await createList(page, unique("Files"));
+  const title = unique("Has files");
+  await addTask(page, title);
+  await openTask(page, title);
+});
+
+test("add a picture and a PDF, preview, open and remove them", async ({ page }) => {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add files" }).click();
+  await (await chooser).setFiles([
+    { name: "porch.png", mimeType: "image/png", buffer: PNG },
+    { name: "manual.pdf", mimeType: "application/pdf", buffer: PDF },
+  ]);
+
+  const picture = files(page).getByTestId("file").filter({ hasText: "porch.png" });
+  await expect(picture).toContainText(`${PNG.length} B · Tyler`);
+  const img = picture.getByRole("img", { name: "porch.png" });
+  await img.scrollIntoViewIfNeeded();
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
+
+  const pdf = files(page).getByTestId("file").filter({ hasText: "manual.pdf" });
+  const link = pdf.getByRole("link", { name: "manual.pdf" });
+  await expect(link).toHaveAttribute("target", "_blank");
+  const opened = await page.request.get((await link.getAttribute("href"))!);
+  expect(opened.headers()["content-type"]).toBe("application/pdf");
+  expect(opened.headers()["content-disposition"]).toBe("inline");
+  expect(await opened.body()).toEqual(PDF);
+  await expect(files(page).getByTestId("upload")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Remove porch.png" }).click();
+  await expect(picture).toHaveCount(0);
+  await page.reload();
+  await expect(files(page).getByTestId("file")).toHaveCount(1);
+  await expect(page.getByTestId("history")).toContainText("Tyler attached a file");
+  await expect(page.getByTestId("history")).toContainText("Tyler removed a file");
+});
+
+test("a refused file says why, and the next one still works", async ({ page }) => {
+  const problem = files(page).getByRole("alert");
+
+  await choose(page, "setup.exe", Buffer.from("MZ"));
+  await expect(problem).toContainText("Orchestra takes PDF");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(problem).toHaveCount(0);
+
+  await choose(page, "huge.pdf", Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)]));
+  await expect(problem).toContainText("The limit is 10 MB");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+
+  // Refused after the upload, because the contents don't match the name.
+  await choose(page, "invoice.pdf", Buffer.from("<script>alert(1)</script>"));
+  await expect(problem).toContainText("isn't really a PDF");
+  await expect(files(page).getByTestId("file")).toHaveCount(0);
+
+  await choose(page, "notes.md", Buffer.from("# Notes"));
+  await expect(files(page).getByTestId("file")).toContainText("notes.md");
+});
+
+test("an upload that drops shows a message instead of hanging", async ({ page }) => {
+  await page.route("**/api/local-files**", (route) => route.abort());
+  await choose(page, "porch.png", PNG);
+  await expect(files(page).getByRole("alert")).toContainText("didn't finish");
+});
+
+test("drop a file on the page, and paste a picture", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mac only");
+  const fire = (event: "drop" | "paste", name: string, text?: string) =>
+    page.evaluate(
+      ({ event, name, text, base64 }) => {
+        const data = new DataTransfer();
+        data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type: "image/png" }));
+        if (text) data.setData("text/plain", text);
+        const init = { bubbles: true, cancelable: true };
+        document.body.dispatchEvent(
+          event === "drop" ? new DragEvent("drop", { ...init, dataTransfer: data }) : new ClipboardEvent("paste", { ...init, clipboardData: data }),
+        );
+      },
+      { event, name, text, base64: PNG_BASE64 },
+    );
+
+  await fire("drop", "dropped.png");
+  await expect(files(page).getByTestId("file")).toContainText("dropped.png");
+  // A paste that also carries text belongs in the notes, not in the files.
+  await fire("paste", "table.png", "copied cells");
+  await fire("paste", "pasted.png");
+  await expect(files(page).getByTestId("file").filter({ hasText: "pasted.png" })).toBeVisible();
+  await expect(files(page).getByTestId("file")).toHaveCount(2);
+});
+
+test("file links need a sign-in", async ({ page, playwright, baseURL }) => {
+  await choose(page, "private.png", PNG);
+  const href = (await files(page).getByRole("link", { name: "private.png" }).first().getAttribute("href"))!;
+  const anon = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const res = await anon.get(href, { maxRedirects: 0 });
+  expect(res.status()).toBe(307);
+  expect(res.headers()["location"]).toContain("/login");
+  await anon.dispose();
+});

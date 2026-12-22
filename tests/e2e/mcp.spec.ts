@@ -41,6 +41,7 @@ const REST_ONLY = [
   "DELETE /api/v1/files/:id",
   "GET /api/v1/tasks/:id/activity",
   "GET /api/v1/messages",
+  "GET /api/v1/threads",
   "POST /api/v1/docs",
   "PATCH /api/v1/docs/:id",
   "DELETE /api/v1/docs/:id",
