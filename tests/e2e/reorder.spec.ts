@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { createAgentKey, createList, unique } from "./helpers";
+import { createAgentKey, createList, pickUpWithKeyboard, unique } from "./helpers";
 
 type Task = { id: string; title: string; list_id: string; position: number };
 
@@ -48,9 +48,7 @@ test("drag a task by its handle, and the order is still there after a reload", a
 
 test("reorder with the keyboard", async ({ page, request }) => {
   await setup(page, request, ["One", "Two", "Three"]);
-  await handle(page, "One").focus();
-  await page.keyboard.press("Space");
-  await expect(page.getByRole("status")).toContainText("One is over position 1 of 3.");
+  await pickUpWithKeyboard(page, "One");
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("status")).toContainText("One is over position 2 of 3.");
   const save = saved(page);
