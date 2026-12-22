@@ -58,7 +58,7 @@ export const cases: Cases = {
   },
   "PATCH /api/v1/tasks/:id": {
     call: async (make) => ({ id: (await make.task()).id, data: { status: "done", due_date: "2026-12-24" } }),
-    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }, { data: { position: 1, after_id: null } }],
+    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }, { data: { position: 1, after_id: null } }, { data: { parent_id: "7" } }],
     history: ["task updated"],
   },
   "DELETE /api/v1/tasks/:id": {
