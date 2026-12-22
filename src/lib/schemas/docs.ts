@@ -20,6 +20,14 @@ export type DocUpdate = z.infer<typeof docUpdateSchema>;
 export const docUpsertSchema = z.object({ title, body_md: body, list_id: z.string().uuid().nullish() });
 export type DocUpsert = z.infer<typeof docUpsertSchema>;
 
+/** One autosave from an editor. See saveDocBody in src/lib/repo/docs.ts. */
+export const docBodySchema = z.object({
+  body_md: body,
+  base_hash: z.string().regex(/^[0-9a-f]{32}$/, "use the body_hash you got with the doc").optional(),
+  edit_id: z.number().int().positive().nullish(),
+});
+export type DocBody = z.infer<typeof docBodySchema>;
+
 export const docQuerySchema = z.object({
   title: z.string().trim().min(1).max(500).optional().describe("The exact title, ignoring case"),
   q: z.string().max(200).optional().describe("Full-text search"),

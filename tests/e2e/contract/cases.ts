@@ -140,6 +140,11 @@ export const cases: Cases = {
     invalid: [{ data: {} }, { data: { title: "" } }],
     history: ["doc updated"],
   },
+  "PUT /api/v1/docs/:id/body": {
+    call: async (make) => ({ id: (await make.doc()).id, data: { body_md: "After" } }),
+    invalid: [{ data: {} }, { data: { body_md: "x", base_hash: "latest" } }, { data: { body_md: "x", edit_id: "last" } }],
+    history: ["doc updated"],
+  },
   "DELETE /api/v1/docs/:id": { call: async (make) => ({ id: (await make.doc()).id }), history: ["doc deleted"] },
   "POST /api/v1/docs/:id/restore": {
     call: async (make) => {
@@ -184,6 +189,19 @@ export const cases: Cases = {
     invalid: [{ data: {} }, { data: { body_md: " " } }, { data: { body_md: "x", reply_to_id: "that one" } }],
     history: ["message created", "mention created"],
   },
+  "GET /api/v1/threads": {
+    call: async (make) => {
+      const { id } = await make.mention();
+      await make.post("/api/v1/messages", { data: { body_md: "A reply", reply_to_id: id } });
+      return { query: { limit: "5" } };
+    },
+    invalid: [
+      { query: { limit: "51" } },
+      { query: { before: "yesterday" } },
+      { query: { before: "2026-02-30T00:00:00.000000Z_00000000-0000-4000-8000-000000000000" } },
+      { query: { before: `2026-02-03T00:00:00.000000Z_${"-".repeat(36)}` } },
+    ],
+  },
   "GET /api/v1/inbox": {
     call: async (make) => {
       await make.mention();
@@ -195,5 +213,23 @@ export const cases: Cases = {
     call: async (make) => ({ id: (await make.mention()).mentions[0].id, data: { status: "seen" } }),
     invalid: [{ data: {} }, { data: { status: "pending" } }],
     history: ["mention updated"],
+  },
+
+  "GET /api/v1/search": {
+    call: async (make) => {
+      const task = await make.task({ title: "Contract search heron", notes_md: "A heron by the pond", status: "doing" });
+      await make.post(`/api/v1/tasks/${task.id}/comments`, { data: { body_md: "The heron again" } });
+      return { query: { q: "heron", type: "task,comment", status: "doing", include_archived: "true", limit: "5" } };
+    },
+    invalid: [
+      { query: {} },
+      { query: { q: " " } },
+      { query: { q: "heron", type: "file" } },
+      { query: { q: "heron", status: "someday" } },
+      { query: { q: "heron", list_id: "inbox" } },
+      { query: { q: "heron", include_done: "yes" } },
+      { query: { q: "heron", limit: "51" } },
+      { query: { q: "heron", offset: "-1" } },
+    ],
   },
 };

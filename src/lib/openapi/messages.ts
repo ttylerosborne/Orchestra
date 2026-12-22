@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { InboxItem, Message } from "../repo/types";
-import { inboxQuerySchema, MENTION_STATUSES, mentionAckSchema, messageCreateSchema, messageQuerySchema } from "../schemas";
+import type { InboxItem, Message, Thread } from "../repo/types";
+import { inboxQuerySchema, MENTION_STATUSES, mentionAckSchema, messageCreateSchema, messageQuerySchema, threadQuerySchema } from "../schemas";
 import { actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
@@ -17,6 +17,12 @@ export const messageSchema = z.strictObject({
   ),
 }) satisfies z.ZodType<Message>;
 
+const threadSchema = z.strictObject({
+  message: messageSchema.describe("The first message of the thread"),
+  replies: z.array(messageSchema).describe("Every reply, oldest first"),
+  last_activity_at: timestamp.describe("When the newest message in the thread was posted"),
+}) satisfies z.ZodType<Thread>;
+
 const mentionSchema = z.strictObject({
   id: uuid,
   status: z.enum(MENTION_STATUSES),
@@ -30,7 +36,7 @@ const mentionSchema = z.strictObject({
   reply_to: messageSchema.nullable().describe("The message this one answers, for context"),
 }) satisfies z.ZodType<InboxItem>;
 
-export const messageComponents = { Message: messageSchema, Mention: mentionSchema };
+export const messageComponents = { Message: messageSchema, Thread: threadSchema, Mention: mentionSchema };
 
 export const messageOperations = {
   "GET /api/v1/messages": {
@@ -50,6 +56,14 @@ export const messageOperations = {
     body: messageCreateSchema,
     success: { 201: z.strictObject({ message: messageSchema }) },
     errors: [404],
+  },
+  "GET /api/v1/threads": {
+    id: "listThreads",
+    tag: "Messages",
+    summary: "One page of the feed as threads, most recently active last",
+    description: "The most recently active threads. For older ones, pass next_cursor as before. It is null on the last page.",
+    query: threadQuerySchema,
+    success: { 200: z.strictObject({ threads: z.array(threadSchema), next_cursor: z.string().nullable() }) },
   },
   "GET /api/v1/inbox": {
     id: "listInbox",

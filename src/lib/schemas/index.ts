@@ -6,4 +6,5 @@ export * from "./files";
 export * from "./docs";
 export * from "./lists";
 export * from "./messages";
+export * from "./search";
 export * from "./tasks";

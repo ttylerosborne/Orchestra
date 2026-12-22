@@ -182,6 +182,24 @@ test("a new order reaches the stream but stays out of the history", async ({ pag
   expect((await get(`/tasks/${second.id}/activity`)).activity.map((a: { action: string }) => a.action)).toEqual(["created"]);
 });
 
+test("text typed in a doc and taken back out reaches a client that read it in between", async ({ page, request }) => {
+  const { get, send, start } = await setup(page, request);
+  const { doc } = await send("POST", "/docs", { title: unique("Typing"), body_md: "As it was" });
+  const cursor = await start();
+  const inHistory = async () => (await get(`/docs/${doc.id}/activity`)).activity.length;
+  const before = await inHistory();
+
+  const { edit_id } = await send("PUT", `/docs/${doc.id}/body`, { body_md: "As it was, and more" });
+  const first = await get(`/changes?since=${cursor}`);
+  expect(first.changes.map((c: Change) => c.id)).toEqual([doc.id]);
+
+  const back = await send("PUT", `/docs/${doc.id}/body`, { body_md: "As it was", edit_id });
+  expect(back.edit_id).toBeNull();
+  expect(await inHistory()).toBe(before);
+  const second = await get(`/changes?since=${first.cursor}`);
+  expect(second.changes.map((c: Change) => [c.id, c.action, (c.item as unknown as Row).body_length])).toEqual([[doc.id, "updated", 9]]);
+});
+
 test("a slow write that commits after a quicker one is not skipped", async ({ page, request }) => {
   const { handle, get, send, start } = await setup(page, request);
   const { list } = await send("POST", "/lists", { name: unique("Slow") });

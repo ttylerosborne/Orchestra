@@ -12,6 +12,7 @@ export const metaOperations = {
         name: z.string(),
         openapi: z.string().describe("Where this description lives"),
         you: actorSchema,
+        mcp: z.string().describe("Where the MCP endpoint is, for agents that use tools instead of REST"),
         endpoints: z.record(z.string(), z.string()),
         values: z.record(z.string(), z.array(z.string().nullable())),
       }),

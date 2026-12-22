@@ -32,6 +32,8 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
     <nav aria-label="Main" className="hidden w-60 shrink-0 flex-col gap-1 border-r border-zinc-200 bg-zinc-50 p-3 md:flex dark:border-zinc-800 dark:bg-zinc-950">
       <div className="px-2.5 pb-3 pt-1 text-base font-semibold tracking-tight">Orchestra</div>
       {item("/", "Today")}
+      {item("/feed", "Feed")}
+      {item("/docs", "Docs")}
       <div className="mt-4 flex items-center justify-between px-2.5 text-xs font-medium uppercase tracking-wide text-zinc-400">
         <span>Lists</span>
         <Link href="/lists" className="normal-case hover:text-zinc-700 dark:hover:text-zinc-200">
@@ -51,7 +53,9 @@ export function TabBar() {
   const path = usePathname();
   const tabs = [
     { href: "/", label: "Today" },
+    { href: "/feed", label: "Feed" },
     { href: "/lists", label: "Lists" },
+    { href: "/docs", label: "Docs" },
     { href: "/settings", label: "Settings" },
   ];
   return (
