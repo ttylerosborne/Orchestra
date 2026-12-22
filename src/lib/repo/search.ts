@@ -162,16 +162,17 @@ export async function search(f: SearchQuery): Promise<SearchResponse> {
   let q = f.q;
   let ts = buildTsQuery(q);
   let found = await findHits(ts, f, f.limit + 1);
-  // Nothing found: the last word may be half typed past its stem ("meeti"), so try it a letter or two shorter.
-  for (let tries = 0; tries < 2 && !found.hits.length && !jump && f.offset === 0; tries++) {
+  const none = () => SEARCH_TYPES.every((t) => found.counts[t] === 0);
+  // Nothing of any type: the last word may be half typed past its stem ("meeti"), so try it a letter or two shorter.
+  // The type filter doesn't count here, or an empty tab would change what was searched for.
+  for (let tries = 0; tries < 2 && none() && !jump && f.offset === 0; tries++) {
     const looser = loosenQuery(q);
     if (!looser) break;
     q = looser;
     ts = buildTsQuery(q);
     found = await findHits(ts, f, f.limit + 1);
   }
-  const loosened = q !== f.q && found.hits.length > 0;
-  if (q !== f.q && !loosened) found = { hits: [], counts: { task: 0, doc: 0, comment: 0, message: 0 } };
+  const loosened = q !== f.q && !none();
 
   const page = found.hits.slice(0, f.limit);
   const byId = await details(ts, page);

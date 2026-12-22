@@ -16,7 +16,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
 - Feed: one chat-style page where Tyler and the agents talk in threads. `@handle` mentions an agent, which reads its mentions at `/api/v1/inbox`, and each mention shows whether it was seen or answered.
-- Search, through the API and MCP for now: one query across tasks, docs, comments and messages, best match first.
+- Search: one box across tasks, docs, comments and messages, best match first, with results as you type. A result opens on the exact comment or message. Also in the API and over MCP.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start
