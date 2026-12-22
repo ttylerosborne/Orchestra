@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { passwordMatches, requireOwner } from "@/lib/auth";
 import * as repo from "@/lib/repo";
-import { agentCreateSchema, commentCreateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema } from "@/lib/schemas";
+import { agentCreateSchema, commentCreateSchema, listCreateSchema, listUpdateSchema, taskCreateSchema, taskUpdateSchema } from "@/lib/schemas";
 import { SESSION_COOKIE, SESSION_DAYS, createSessionToken } from "@/lib/session";
 
 const str = (fd: FormData, k: string) => {
@@ -52,24 +52,41 @@ export async function logout() {
 export async function createListAction(fd: FormData) {
   const me = await requireOwner();
   const { name } = listCreateSchema.parse({ name: str(fd, "name") });
-  const list = await repo.createList(me, name, "web");
+  const list = await repo.createList(me, { name }, "web");
   revalidatePath("/", "layout");
   redirect(`/lists/${list.id}`);
 }
 
 export async function renameListAction(fd: FormData) {
   const me = await requireOwner();
-  const id = str(fd, "id")!;
-  const { name } = listCreateSchema.parse({ name: str(fd, "name") });
-  await repo.renameList(me, id, name, "web");
+  await repo.updateList(me, str(fd, "id")!, listUpdateSchema.parse({ name: str(fd, "name") }), "web");
+  revalidatePath("/", "layout");
+}
+
+export async function colorListAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.updateList(me, str(fd, "id")!, listUpdateSchema.parse({ color: str(fd, "color") || null }), "web");
+  revalidatePath("/", "layout");
+}
+
+/** Puts a list right after another one, or first when afterId is null. */
+export async function reorderListAction(id: string, afterId: string | null) {
+  const me = await requireOwner();
+  await repo.updateList(me, id, listUpdateSchema.parse({ after_id: afterId }), "web");
   revalidatePath("/", "layout");
 }
 
 export async function archiveListAction(fd: FormData) {
   const me = await requireOwner();
-  await repo.archiveList(me, str(fd, "id")!, "web");
+  await repo.updateList(me, str(fd, "id")!, { archived: true }, "web");
   revalidatePath("/", "layout");
   redirect("/lists");
+}
+
+export async function restoreListAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.updateList(me, str(fd, "id")!, { archived: false }, "web");
+  revalidatePath("/", "layout");
 }
 
 // ---------- tasks ----------

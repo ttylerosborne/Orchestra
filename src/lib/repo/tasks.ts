@@ -1,9 +1,9 @@
 import { endOfWeek, todayInOwnerTz } from "../dates";
-import type { TransactionSql } from "postgres";
 import { db, tx, type Via } from "../db";
 import type { TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
-import { defaultListId, getList } from "./lists";
+import { defaultListId, requireOpenList } from "./lists";
+import { positionAfter } from "./position";
 import type { Actor, Task, TaskFilter } from "./types";
 
 const TASK_SELECT = `
@@ -64,7 +64,7 @@ export async function createTask(actor: Actor, input: TaskCreate, via: Via): Pro
     listId = parent.list_id;
   }
   if (!listId) listId = await defaultListId(actor, via);
-  else await getList(listId);
+  else await requireOpenList(listId);
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into tasks (list_id, parent_id, title, notes_md, status, priority, due_date, position, created_by, updated_by)
@@ -82,7 +82,7 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
   const task = await getTask(ref);
   if (patch.list_id && patch.list_id !== task.list_id) {
     if (task.parent_id) throw new ValidationError("move the parent task instead");
-    await getList(patch.list_id);
+    await requireOpenList(patch.list_id);
   }
   const allowed = ["list_id", "title", "notes_md", "status", "priority", "due_date", "position"] as const;
   const values: Record<string, unknown> = { updated_by: actor.id };
@@ -90,7 +90,12 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
   const listId = patch.list_id ?? task.list_id;
   await tx(via, async (sql) => {
     if (patch.after_id !== undefined) {
-      values.position = await positionAfter(sql, { id: task.id, list_id: listId, parent_id: task.parent_id }, patch.after_id);
+      const siblings = await sql<{ id: string; position: number }[]>`
+        select id, position from tasks
+        where list_id = ${listId} and parent_id is not distinct from ${task.parent_id} and deleted_at is null and id <> ${task.id}
+        order by position, number
+        for update`;
+      values.position = await positionAfter(sql, "tasks", siblings, patch.after_id, "after_id must be another task in the same list, at the same level");
     } else if (listId !== task.list_id && patch.position === undefined) {
       const [end] = await sql<{ position: number }[]>`
         select coalesce(max(position) + 1, 0) as position from tasks where list_id = ${listId} and deleted_at is null`;
@@ -102,32 +107,6 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
     }
   });
   return getTask(task.id);
-}
-
-/** The position that puts a task right after a sibling (or first, for null). Spreads the siblings out if they are too close. */
-async function positionAfter(
-  sql: TransactionSql,
-  task: Pick<Task, "id" | "list_id" | "parent_id">,
-  afterId: string | null,
-): Promise<number> {
-  const siblings = await sql<{ id: string; position: number }[]>`
-    select id, position from tasks
-    where list_id = ${task.list_id} and parent_id is not distinct from ${task.parent_id} and deleted_at is null and id <> ${task.id}
-    order by position, number
-    for update`;
-  const index = afterId === null ? -1 : siblings.findIndex((s) => s.id === afterId);
-  if (afterId !== null && index === -1) throw new ValidationError("after_id must be another task in the same list, at the same level");
-  const prev = siblings[index];
-  const next = siblings[index + 1];
-  if (!prev) return next ? next.position - 1 : 0;
-  if (!next) return prev.position + 1;
-  const middle = (prev.position + next.position) / 2;
-  if (prev.position < middle && middle < next.position) return middle;
-  await sql`
-    update tasks t set position = s.i
-    from (select id, row_number() over (order by position, number) as i from tasks where id in ${sql(siblings.map((s) => s.id))}) s
-    where t.id = s.id`;
-  return index + 1.5; // row numbers start at 1
 }
 
 export async function deleteTask(actor: Actor, ref: string, via: Via) {

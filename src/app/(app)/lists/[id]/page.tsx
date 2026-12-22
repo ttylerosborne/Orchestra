@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import { archiveListAction, renameListAction } from "@/app/actions";
+import { archiveListAction, renameListAction, restoreListAction } from "@/app/actions";
 import { AutoSubmitText } from "@/components/AutoSubmit";
 import { TaskFilters } from "@/components/TaskFilters";
+import { ListColorPicker } from "@/components/ListColor";
 import { SortableTasks } from "@/components/SortableTasks";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
@@ -19,9 +20,21 @@ export default async function ListPage({
 }) {
   const { id } = await params;
   const list = await getList(id).catch((e) => {
-    if (e instanceof NotFoundError || /invalid input syntax/.test(String(e))) notFound();
+    if (e instanceof NotFoundError) notFound();
     throw e;
   });
+  if (list.archived) {
+    return (
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{list.name}</h1>
+        <p className="mt-4 text-sm text-zinc-500">This list is archived. Its tasks are hidden, not deleted, and come back when you restore it.</p>
+        <form action={restoreListAction} className="mt-4">
+          <input type="hidden" name="id" value={list.id} />
+          <button className="btn-primary">Restore this list</button>
+        </form>
+      </div>
+    );
+  }
   const today = todayInOwnerTz();
   const filters = parseTaskFilters(await searchParams);
   const filtered = Boolean(filters.priority || filters.due);
@@ -81,7 +94,9 @@ export default async function ListPage({
       )}
       <details className="mt-12 text-sm text-zinc-500">
         <summary className="cursor-pointer">List options</summary>
-        <form action={archiveListAction} className="mt-2">
+        <h2 className="section-title mt-4">Color</h2>
+        <ListColorPicker listId={list.id} color={list.color} />
+        <form action={archiveListAction} className="mt-4">
           <input type="hidden" name="id" value={list.id} />
           <button className="btn-danger">Archive this list</button>
         </form>
