@@ -3,13 +3,24 @@ import Link from "next/link";
 import { toggleDoneAction } from "@/app/actions";
 import { formatDue } from "@/lib/dates";
 import type { Task } from "@/lib/repo";
+import type { Status } from "@/lib/schemas";
 
-const PRIORITY_STYLE: Record<string, string> = {
+export const PRIORITY_STYLE: Record<string, string> = {
   urgent: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
   high: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
   normal: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
   low: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
 };
+
+export const STATUS_STYLE: Record<Status, string> = {
+  todo: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
+  doing: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300",
+  waiting: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
+  done: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+};
+
+/** A chip with nothing set, or nothing to shout about. */
+export const CHIP_EMPTY = "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300";
 
 export function TaskRow({
   task,
@@ -53,13 +64,13 @@ export function TaskRow({
           {task.title}
         </Link>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
-          {task.status === "doing" && <span className="chip bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">Doing</span>}
-          {task.status === "waiting" && <span className="chip bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300">Waiting</span>}
+          {task.status === "doing" && <span className={`chip ${STATUS_STYLE.doing}`}>Doing</span>}
+          {task.status === "waiting" && <span className={`chip ${STATUS_STYLE.waiting}`}>Waiting</span>}
           {task.priority && task.priority !== "normal" && <span className={`chip ${PRIORITY_STYLE[task.priority]}`}>{task.priority}</span>}
           {task.due_date && <span className={overdue ? "font-medium text-red-600" : ""}>{formatDue(task.due_date, today)}</span>}
           {task.subtask_count > 0 && (
             <span>
-              {task.subtask_done}/{task.subtask_count} subtasks
+              {task.subtask_done} of {task.subtask_count} subtasks
             </span>
           )}
           {showList && <span className="text-zinc-400">{task.list_name}</span>}

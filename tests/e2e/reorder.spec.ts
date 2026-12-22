@@ -72,7 +72,7 @@ test("moving a task to another list takes its subtasks along and is in the histo
   await page.goto(`/lists/${listId}`);
   await expect(page.getByText("No tasks yet.")).toBeVisible();
   await page.goto(`/lists/${targetId}`);
-  await expect(page.getByTestId("task-row").filter({ hasText: "Parent" })).toContainText("0/1 subtasks");
+  await expect(page.getByTestId("task-row").filter({ hasText: "Parent" })).toContainText("0 of 1 subtasks");
   expect((await (await request.get(`/api/v1/tasks/${sub.id}`, { headers })).json()).task.list_id).toBe(targetId);
   expect((await history(tasks[0].id))[0]).toMatchObject({ via: "web", changes: { list_id: { from: listId, to: targetId } } });
 });

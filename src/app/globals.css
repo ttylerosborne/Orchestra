@@ -29,6 +29,10 @@ body {
   .chip {
     @apply rounded px-1.5 py-0.5 text-[11px] font-medium capitalize;
   }
+  /* A native select or date field that looks like a chip. 16px text, as for .input. */
+  .chip-field {
+    @apply h-10 cursor-pointer appearance-none truncate rounded-full px-3.5 text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-indigo-500;
+  }
   .card {
     @apply rounded-xl border border-zinc-200 p-4 dark:border-zinc-800;
   }

@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
-import { AutoSubmitDate, AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { DueChip } from "@/components/DueChip";
 import { Markdown } from "@/components/Markdown";
 import { NotesEditor } from "@/components/NotesEditor";
+import { ParentForm } from "@/components/ParentForm";
 import { QuickAdd } from "@/components/QuickAdd";
-import { TaskRow } from "@/components/TaskRow";
+import { SortableTasks } from "@/components/SortableTasks";
+import { CHIP_EMPTY, PRIORITY_STYLE, STATUS_STYLE } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { getTask, listActivity, listComments, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
@@ -28,6 +31,8 @@ function describe(a: Activity): string {
         return `renamed to "${to}"`;
       case "list_id":
         return "moved to another list";
+      case "parent_id":
+        return to === "none" ? "made this a normal task" : "made this a subtask";
       case "completed_at":
         return "";
       default:
@@ -44,12 +49,16 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const today = todayInOwnerTz();
-  const [subtasks, comments, lists, parent] = await Promise.all([
-    task.parent_id ? Promise.resolve([]) : listTasks({ parentId: task.id }),
+  const [subtasks, comments, lists, parent, siblings] = await Promise.all([
+    task.parent_id ? Promise.resolve([]) : listTasks({ parentId: task.id, sort: "manual", limit: 500 }),
     listComments(task.id),
     listLists(),
     task.parent_id ? getTask(task.parent_id) : Promise.resolve(null),
+    task.parent_id
+      ? Promise.resolve([])
+      : listTasks({ listId: task.list_id, parentId: null, statuses: ["todo", "doing", "waiting"], sort: "manual", limit: 500 }),
   ]);
+  const candidates = siblings.filter((t) => t.id !== task.id).map((t) => ({ id: t.id, title: t.title }));
   const activity = await listActivity([task.id, ...comments.map((c) => c.id)]);
 
   return (
@@ -81,11 +90,10 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         />
       </form>
 
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <form action={updateTaskAction}>
           <input type="hidden" name="id" value={task.id} />
-          <label className="section-title block" htmlFor="status">Status</label>
-          <AutoSubmitSelect id="status" name="status" defaultValue={task.status} key={task.status} className="input w-full py-1.5">
+          <AutoSubmitSelect name="status" aria-label="Status" defaultValue={task.status} key={task.status} className={`chip-field ${STATUS_STYLE[task.status]}`}>
             {STATUSES.map((s) => (
               <option key={s} value={s}>{STATUS_LABEL[s]}</option>
             ))}
@@ -93,9 +101,14 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </form>
         <form action={updateTaskAction}>
           <input type="hidden" name="id" value={task.id} />
-          <label className="section-title block" htmlFor="priority">Priority</label>
-          <AutoSubmitSelect id="priority" name="priority" defaultValue={task.priority ?? ""} key={task.priority ?? ""} className="input w-full py-1.5 capitalize">
-            <option value="">None</option>
+          <AutoSubmitSelect
+            name="priority"
+            aria-label="Priority"
+            defaultValue={task.priority ?? ""}
+            key={task.priority ?? ""}
+            className={`chip-field ${task.priority ? PRIORITY_STYLE[task.priority] : CHIP_EMPTY}`}
+          >
+            <option value="">No priority</option>
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>
             ))}
@@ -103,14 +116,12 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </form>
         <form action={updateTaskAction}>
           <input type="hidden" name="id" value={task.id} />
-          <label className="section-title block" htmlFor="due_date">Due</label>
-          <AutoSubmitDate id="due_date" name="due_date" defaultValue={task.due_date ?? ""} key={task.due_date ?? ""} className="input w-full py-1.5" />
+          <DueChip key={task.due_date ?? ""} due={task.due_date} today={today} done={task.status === "done"} />
         </form>
         {!task.parent_id && (
           <form action={updateTaskAction}>
             <input type="hidden" name="id" value={task.id} />
-            <label className="section-title block" htmlFor="list_id">List</label>
-            <AutoSubmitSelect id="list_id" name="list_id" defaultValue={task.list_id} key={task.list_id} className="input w-full py-1.5">
+            <AutoSubmitSelect name="list_id" aria-label="List" defaultValue={task.list_id} key={task.list_id} className={`chip-field max-w-48 ${CHIP_EMPTY}`}>
               {!lists.some((l) => l.id === task.list_id) && <option value={task.list_id}>{task.list_name} (archived)</option>}
               {lists.map((l) => (
                 <option key={l.id} value={l.id}>{l.name}</option>
@@ -128,13 +139,9 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       {!task.parent_id && (
         <section className="mt-8" data-testid="subtasks">
           <h2 className="section-title">
-            Subtasks {subtasks.length > 0 && <span className="font-normal text-zinc-400">{subtasks.filter((s) => s.status === "done").length}/{subtasks.length}</span>}
+            Subtasks {subtasks.length > 0 && <span className="font-normal text-zinc-400">{subtasks.filter((s) => s.status === "done").length} of {subtasks.length}</span>}
           </h2>
-          <ul>
-            {subtasks.map((s) => (
-              <TaskRow key={s.id} task={s} today={today} />
-            ))}
-          </ul>
+          <SortableTasks id="sort-subtasks" tasks={subtasks} today={today} />
           <div className="mt-2">
             <QuickAdd parentId={task.id} placeholder="Add a subtask" label="New subtask title" />
           </div>
@@ -180,7 +187,14 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </ol>
       </section>
 
-      <form action={deleteTaskAction} className="mt-12">
+      <details className="mt-12 text-sm" data-testid="task-options">
+        <summary className="cursor-pointer text-zinc-500">Task options</summary>
+        <div className="mt-3">
+          <ParentForm key={task.parent_id ?? ""} taskId={task.id} isSubtask={task.parent_id !== null} candidates={candidates} />
+        </div>
+      </details>
+
+      <form action={deleteTaskAction} className="mt-4">
         <input type="hidden" name="id" value={task.id} />
         <button className="btn-danger">Delete task</button>
       </form>
