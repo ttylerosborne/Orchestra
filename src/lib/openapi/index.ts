@@ -4,6 +4,7 @@ import { docComponents, docOperations } from "./docs";
 import { buildDocument } from "./document";
 import { fileComponents, fileOperations } from "./files";
 import { listComponents, listOperations } from "./lists";
+import { messageComponents, messageOperations } from "./messages";
 import { metaOperations } from "./meta";
 import { sharedComponents } from "./shared";
 import { taskComponents, taskOperations } from "./tasks";
@@ -14,6 +15,7 @@ export const operations = {
   ...taskOperations,
   ...fileOperations,
   ...docOperations,
+  ...messageOperations,
 };
 export type OperationKey = keyof typeof operations;
 
@@ -23,6 +25,7 @@ const components = {
   ...taskComponents,
   ...fileComponents,
   ...docComponents,
+  ...messageComponents,
 };
 
 let built: ReturnType<typeof buildDocument> | undefined;

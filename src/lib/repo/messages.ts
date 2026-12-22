@@ -1,0 +1,123 @@
+// The feed and each actor's inbox of mentions.
+import { db, tx, type Via } from "../db";
+import { parseMentions } from "../mentions";
+import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery } from "../schemas";
+import { NotFoundError } from "./errors";
+import type { Actor, InboxItem, Message } from "./types";
+
+const MESSAGE_SELECT = `
+  m.id, m.body_md, m.reply_to_id, m.thread_id, m.hop_count, m.created_at,
+  json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as author,
+  coalesce((
+    select json_agg(json_build_object(
+      'id', n.id, 'status', n.status, 'last_error', n.last_error,
+      'actor', json_build_object('id', b.id, 'handle', b.handle, 'display_name', b.display_name, 'kind', b.kind)
+    ) order by b.handle)
+    from mentions n join actors b on b.id = n.actor_id
+    where n.message_id = m.id
+  ), '[]'::json) as mentions`;
+
+async function messagesById(ids: string[]): Promise<Map<string, Message>> {
+  if (!ids.length) return new Map();
+  const sql = db();
+  const rows = await sql<Message[]>`
+    select ${sql.unsafe(MESSAGE_SELECT)}
+    from messages m join actors a on a.id = m.author_id
+    where m.id in ${sql(ids)}`;
+  return new Map(rows.map((m) => [m.id, m]));
+}
+
+/** One page of the feed, oldest first. Without a cursor, the newest page. */
+export async function listMessages(q: MessageQuery): Promise<{ messages: Message[]; has_more: boolean }> {
+  const sql = db();
+  const cursor = q.before ?? q.after;
+  if (cursor) {
+    const [found] = await sql`select 1 from messages where id = ${cursor}`;
+    if (!found) throw new NotFoundError("message not found");
+  }
+  // Compare inside the database: JavaScript dates drop the microseconds.
+  const at = sql`(select c.created_at, c.id from messages c where c.id = ${cursor ?? null})`;
+  const rows = await sql<Message[]>`
+    select ${sql.unsafe(MESSAGE_SELECT)}
+    from messages m join actors a on a.id = m.author_id
+    where m.channel is null
+      ${q.before ? sql`and (m.created_at, m.id) < ${at}` : sql``}
+      ${q.after ? sql`and (m.created_at, m.id) > ${at}` : sql``}
+    order by ${q.after ? sql`m.created_at, m.id` : sql`m.created_at desc, m.id desc`}
+    limit ${q.limit + 1}`;
+  const messages = rows.slice(0, q.limit);
+  return { messages: q.after ? messages : messages.reverse(), has_more: rows.length > q.limit };
+}
+
+/** Posts to the feed, creates a mention for every active actor named, and closes the mention it answers. */
+export async function postMessage(actor: Actor, input: MessageCreate, via: Via): Promise<Message> {
+  const id = await tx(via, async (sql) => {
+    let parent: { id: string; thread_id: string | null; hop_count: number } | undefined;
+    if (input.reply_to_id) {
+      [parent] = await sql<NonNullable<typeof parent>[]>`
+        select id, thread_id, hop_count from messages where id = ${input.reply_to_id}`;
+      if (!parent) throw new NotFoundError("the message you are replying to was not found");
+    }
+    const hops = actor.kind === "human" ? 0 : (parent?.hop_count ?? 0) + 1;
+    const [row] = await sql<{ id: string }[]>`
+      insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count)
+      values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops})
+      returning id`;
+
+    // An actor naming itself is not a mention.
+    const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
+    const named = parseMentions(input.body_md, others.map((o) => o.handle));
+    if (named.length) {
+      await sql`
+        insert into mentions (message_id, actor_id, created_by, updated_by)
+        select ${row.id}, id, ${actor.id}, ${actor.id} from actors where handle in ${sql(named)}`;
+    }
+    if (parent) {
+      await sql`
+        update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}
+        where message_id = ${parent.id} and actor_id = ${actor.id} and status <> 'replied'`;
+    }
+    return row.id;
+  });
+  return (await messagesById([id])).get(id)!;
+}
+
+type MentionRow = Omit<InboxItem, "message" | "reply_to"> & { message_id: string };
+const MENTION_COLS = "id, message_id, status, attempts, last_error, created_at, delivered_at, seen_at, replied_at";
+
+async function withMessages(rows: MentionRow[]): Promise<InboxItem[]> {
+  const messages = await messagesById(rows.map((r) => r.message_id));
+  const parents = await messagesById([...messages.values()].flatMap((m) => m.reply_to_id ?? []));
+  return rows.map(({ message_id, ...mention }) => {
+    const message = messages.get(message_id)!;
+    return { ...mention, message, reply_to: message.reply_to_id ? parents.get(message.reply_to_id)! : null };
+  });
+}
+
+/** Mentions of this actor, oldest first. By default, the ones it has not replied to. */
+export async function listInbox(actor: Actor, q: InboxQuery): Promise<InboxItem[]> {
+  const sql = db();
+  const statuses = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied");
+  const rows = await sql<MentionRow[]>`
+    select ${sql.unsafe(MENTION_COLS)} from mentions
+    where actor_id = ${actor.id} and status in ${sql(statuses)}
+    order by created_at, id
+    limit ${q.limit}`;
+  return withMessages(rows);
+}
+
+/** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards. */
+export async function acknowledgeMention(actor: Actor, id: string, status: MentionAck, via: Via): Promise<InboxItem> {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new NotFoundError("mention not found");
+  const row = await tx(via, async (sql) => {
+    await sql`
+      update mentions set status = ${status}, ${status === "seen" ? sql`seen_at` : sql`replied_at`} = now(), updated_by = ${actor.id}
+      where id = ${id} and actor_id = ${actor.id}
+        and status in ${sql(status === "seen" ? ["pending", "delivered", "failed"] : ["pending", "delivered", "failed", "seen"])}`;
+    const [found] = await sql<MentionRow[]>`
+      select ${sql.unsafe(MENTION_COLS)} from mentions where id = ${id} and actor_id = ${actor.id}`;
+    return found;
+  });
+  if (!row) throw new NotFoundError("mention not found");
+  return (await withMessages([row]))[0];
+}

@@ -134,4 +134,30 @@ export const cases: Cases = {
     call: async (make) => ({ id: (await make.doc()).id, query: { limit: "5" } }),
     invalid: [{ query: { limit: "101" } }],
   },
+
+  "GET /api/v1/messages": {
+    call: async (make) => {
+      const first = await make.mention();
+      await make.mention();
+      return { query: { after: first.id, limit: "5" } };
+    },
+    invalid: [{ query: { limit: "201" } }, { query: { before: "yesterday" } }],
+  },
+  "POST /api/v1/messages": {
+    call: (make) => ({ data: { body_md: `Over to you, @${make.setup.handle}` } }),
+    invalid: [{ data: {} }, { data: { body_md: " " } }, { data: { body_md: "x", reply_to_id: "that one" } }],
+    history: ["message created", "mention created"],
+  },
+  "GET /api/v1/inbox": {
+    call: async (make) => {
+      await make.mention();
+      return { query: { status: "pending,seen", limit: "5" } };
+    },
+    invalid: [{ query: { status: "unread" } }, { query: { limit: "0" } }],
+  },
+  "PATCH /api/v1/inbox/:id": {
+    call: async (make) => ({ id: (await make.mention()).mentions[0].id, data: { status: "seen" } }),
+    invalid: [{ data: {} }, { data: { status: "pending" } }],
+    history: ["mention updated"],
+  },
 };

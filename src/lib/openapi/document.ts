@@ -126,7 +126,7 @@ export function buildDocument(operations: Operations, components: Record<string,
     info: {
       title: "Orchestra agent API",
       version: "1",
-      description: "Tasks, docs and files that Tyler and his agents share. Every change records whose key made it.",
+      description: "Tasks, docs, files and messages that Tyler and his agents share. Every change records whose key made it.",
     },
     servers: [{ url: "/" }],
     security: [{ agentKey: [] }],

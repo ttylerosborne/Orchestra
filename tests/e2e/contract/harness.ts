@@ -60,6 +60,10 @@ export class Maker {
     const multipart = { file: { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("hello") } };
     return (await this.post(`/api/v1/tasks/${id}/files`, { multipart })).file;
   }
+  /** A message to the agent under test, so it lands in that agent's inbox. */
+  async mention(): Promise<{ id: string; mentions: { id: string }[] }> {
+    return (await this.post("/api/v1/messages", { data: { body_md: `Hello @${this.caller.handle}` } })).message;
+  }
 }
 
 export const isWrite = (key: string) => !key.startsWith("GET ");

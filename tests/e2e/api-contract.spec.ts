@@ -7,7 +7,7 @@ import { operations, type OperationKey } from "@/lib/openapi";
 import type { Operation } from "@/lib/openapi/types";
 import { cases } from "./contract/cases";
 import { expectError, expectSuccess, isWrite, Maker, send, watchHistory, type Agent, type Call } from "./contract/harness";
-import { createAgent } from "./helpers";
+import { createAgent, revokeAgent } from "./helpers";
 
 const MISSING_IDS = ["00000000-0000-4000-8000-000000000000", "999999", "9".repeat(40), "not-an-id", "-".repeat(36)];
 
@@ -27,10 +27,7 @@ test.beforeAll(async ({ browser, playwright, baseURL }) => {
   const setup = await createAgent(page, "Contract Setup");
   revoked = await createAgent(page, "Contract Revoked");
   expect((await api.get("/api/v1/me", { headers: revoked.headers })).status(), "the key works before it is revoked").toBe(200);
-  await page.goto("/settings");
-  const row = page.getByTestId("agent-row").filter({ hasText: `@${revoked.handle}` });
-  await row.getByRole("button", { name: "Revoke key" }).click();
-  await expect(row).toContainText("No active key");
+  await revokeAgent(page, revoked.handle);
   await page.close();
 
   make = new Maker(api, setup, caller);
