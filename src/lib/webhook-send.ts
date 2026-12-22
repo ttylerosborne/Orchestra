@@ -1,0 +1,38 @@
+import { signWebhook } from "./webhook-signature";
+
+export const SEND_TIMEOUT_MS = 10_000;
+
+/** Seconds to wait after each failed attempt. After the attempt that follows the last one, we give up. */
+const RETRY_DELAYS = [60, 5 * 60, 30 * 60, 2 * 3600, 8 * 3600];
+
+/** Seconds until the next try, or null when that was the last one. */
+export function retryDelay(attempts: number): number | null {
+  return RETRY_DELAYS[attempts - 1] ?? null;
+}
+
+export type SendResult = { ok: boolean; status: number | null; error: string | null };
+
+function reason(e: unknown): string {
+  if (e instanceof Error && e.name === "TimeoutError") return `No answer within ${SEND_TIMEOUT_MS / 1000} seconds`;
+  const code = (e as { cause?: { code?: unknown } })?.cause?.code;
+  return typeof code === "string" ? `Could not connect (${code})` : "Could not connect";
+}
+
+/** Sends one signed request. Never throws: a dead receiver is an ordinary result. */
+export async function sendWebhook(target: { url: string; secret: string; id: string }, payload: object): Promise<SendResult> {
+  const body = JSON.stringify(payload);
+  try {
+    const res = await fetch(target.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "Orchestra-Webhooks", ...signWebhook(target.secret, target.id, body) },
+      body,
+      redirect: "manual", // the signed message only goes to the address the owner entered
+      cache: "no-store",
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    await res.body?.cancel();
+    return { ok: res.ok, status: res.status, error: res.ok ? null : `The receiver answered ${res.status}` };
+  } catch (e) {
+    return { ok: false, status: null, error: reason(e) };
+  }
+}

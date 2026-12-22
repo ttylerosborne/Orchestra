@@ -4,6 +4,7 @@ import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
 import type { Actor, InboxItem, Message, Thread } from "./types";
+import { queueWebhooks } from "./webhooks";
 
 const MESSAGE_SELECT = `
   m.id, m.body_md, m.reply_to_id, m.thread_id, m.hop_count, m.created_at,
@@ -17,7 +18,8 @@ const MESSAGE_SELECT = `
     where n.message_id = m.id
   ), '[]'::json) as mentions`;
 
-async function messagesById(ids: string[]): Promise<Map<string, Message>> {
+/** Internal, not re-exported. */
+export async function messagesById(ids: string[]): Promise<Map<string, Message>> {
   if (!ids.length) return new Map();
   const sql = db();
   const rows = await sql<Message[]>`
@@ -100,6 +102,7 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
       await sql`
         insert into mentions (message_id, actor_id, created_by, updated_by)
         select ${row.id}, id, ${actor.id}, ${actor.id} from actors where handle in ${sql(named)}`;
+      await queueWebhooks(sql, row.id);
     }
     if (parent) {
       await sql`
