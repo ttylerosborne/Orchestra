@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
-import { addTask, createAgentKey, createList, nyDate, unique } from "./helpers";
+import { addTask, createAgentKey, createList, nyDate, pickUpWithKeyboard, unique } from "./helpers";
 
 // Lists have no history on screen or in the API yet, so read it from the database.
 async function listHistory(listId: string) {
@@ -65,9 +65,7 @@ test("reorder lists with the keyboard, and the order holds after a reload", asyn
   const lastTwo = async () => (await page.getByTestId("list-row").locator("a span.truncate").allTextContents()).slice(-2);
   expect(await lastTwo()).toEqual([first, second]);
 
-  await page.getByRole("button", { name: `Reorder "${second}"` }).focus();
-  await page.keyboard.press("Space");
-  await expect(page.getByRole("status")).toContainText(`${second} is over`);
+  await pickUpWithKeyboard(page, second);
   const before = await page.getByRole("status").textContent();
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("status")).not.toHaveText(before!);
