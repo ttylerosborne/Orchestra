@@ -39,6 +39,7 @@ export const cases: Cases = {
       { query: { priority: "asap" } },
       { query: { due: "someday" } },
       { query: { sort: "random" } },
+      { query: { deleted: "maybe" } },
       { query: { due_before: NO_SUCH_DATE } },
       { query: { limit: "0" } },
       { query: { limit: "501" } },
@@ -68,6 +69,14 @@ export const cases: Cases = {
       return { id };
     },
     history: ["task deleted", "task deleted"],
+  },
+  "POST /api/v1/tasks/:id/restore": {
+    call: async (make) => {
+      const { id } = await make.task();
+      await make.request.delete(`/api/v1/tasks/${id}`, { headers: make.setup.headers });
+      return { id };
+    },
+    history: ["task updated"],
   },
   "GET /api/v1/tasks/:id/comments": {
     call: async (make) => {

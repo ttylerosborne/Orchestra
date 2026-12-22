@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createListAction, restoreListAction } from "@/app/actions";
 import { ListDot } from "@/components/ListColor";
 import { SortableLists } from "@/components/SortableLists";
@@ -40,6 +41,10 @@ export default async function ListsPage() {
           </ul>
         </details>
       )}
+      {/* The sidebar has this link too, but phones don't show the sidebar. */}
+      <Link href="/trash" className="mt-10 inline-block py-2 text-sm text-zinc-500 underline md:hidden">
+        Trash
+      </Link>
     </div>
   );
 }

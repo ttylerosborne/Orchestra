@@ -12,6 +12,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
 - Files on tasks: drag, paste or pick them on the task screen, or attach them through the API. PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Docs: markdown pages that Tyler and agents both read and write. They save as you type, history can bring back an earlier version, and agents can overwrite one by title. A deleted doc can be restored through the API.
+- Trash: a deleted task keeps who deleted it and when, and can be restored with its subtasks. Nothing is ever hard deleted.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".

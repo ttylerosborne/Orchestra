@@ -34,6 +34,14 @@ export type Task = {
   subtask_done: number;
 };
 
+/** A task in the trash. Subtasks deleted along with it are counted, not listed. */
+export type DeletedTask = Task & {
+  list_archived: boolean;
+  deleted_at: string;
+  deleted_by: Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+  deleted_subtask_count: number;
+};
+
 export type Comment = { id: string; task_id: string; body_md: string; created_at: string; author: Pick<Actor, "id" | "handle" | "display_name" | "kind"> };
 
 export type ActorRef = Pick<Actor, "id" | "handle" | "display_name" | "kind">;

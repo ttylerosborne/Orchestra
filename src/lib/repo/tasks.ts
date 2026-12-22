@@ -4,7 +4,7 @@ import type { TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
 import { defaultListId, requireOpenList } from "./lists";
 import { positionAfter } from "./position";
-import type { Actor, Task, TaskFilter } from "./types";
+import type { Actor, DeletedTask, Task, TaskFilter } from "./types";
 
 const TASK_SELECT = `
   t.id, t.number::int as number, t.list_id, l.name as list_name, t.parent_id, t.title, t.notes_md, t.status, t.priority,
@@ -12,16 +12,12 @@ const TASK_SELECT = `
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null) as subtask_count,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null and s.status = 'done') as subtask_done`;
 
-export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
+function filterSql(f: TaskFilter) {
   const sql = db();
-  const limit = Math.min(Math.max(f.limit ?? 200, 1), 500);
   const today = todayInOwnerTz();
   const priorities = f.priorities?.filter((p) => p !== "none") ?? [];
   const noPriority = f.priorities?.includes("none") ?? false;
-  return sql<Task[]>`
-    select ${sql.unsafe(TASK_SELECT)}
-    from tasks t join lists l on l.id = t.list_id
-    where t.deleted_at is null and not l.archived
+  return sql`
       ${f.listId ? sql`and t.list_id = ${f.listId}` : sql``}
       ${f.parentId === null ? sql`and t.parent_id is null` : f.parentId ? sql`and t.parent_id = ${f.parentId}` : sql``}
       ${f.statuses?.length ? sql`and t.status in ${sql(f.statuses)}` : sql``}
@@ -33,13 +29,41 @@ export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
       ${f.due === "week" ? sql`and t.due_date between ${today} and ${endOfWeek(today)}` : sql``}
       ${f.due === "none" ? sql`and t.due_date is null` : sql``}
       ${f.dueOnOrBefore ? sql`and t.due_date <= ${f.dueOnOrBefore}` : sql``}
-      ${f.q ? sql`and t.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}
+      ${f.q ? sql`and t.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}`;
+}
+
+const limitOf = (f: TaskFilter) => Math.min(Math.max(f.limit ?? 200, 1), 500);
+
+export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
+  const sql = db();
+  return sql<Task[]>`
+    select ${sql.unsafe(TASK_SELECT)}
+    from tasks t join lists l on l.id = t.list_id
+    where t.deleted_at is null and not l.archived ${filterSql(f)}
     order by
       ${f.sort === "manual"
         ? sql``
         : sql`case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 when 'low' then 3 else 4 end, t.due_date nulls last,`}
       t.position, t.number
-    limit ${limit}`;
+    limit ${limitOf(f)}`;
+}
+
+/** The trash, last deleted first. A subtask deleted along with its parent comes back with it, so it isn't listed. */
+export async function listDeletedTasks(f: TaskFilter = {}): Promise<DeletedTask[]> {
+  const sql = db();
+  return sql<DeletedTask[]>`
+    select ${sql.unsafe(TASK_SELECT)}, l.archived as list_archived, t.deleted_at,
+      (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at = t.deleted_at) as deleted_subtask_count,
+      (select json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind)
+        from activity_log g join actors a on a.id = g.actor_id
+        where g.entity_type = 'task' and g.entity_id = t.id and g.action = 'deleted'
+        order by g.id desc limit 1) as deleted_by
+    from tasks t join lists l on l.id = t.list_id
+    where t.deleted_at is not null
+      and not exists (select 1 from tasks p where p.id = t.parent_id and p.deleted_at = t.deleted_at)
+      ${filterSql(f)}
+    order by t.deleted_at desc, t.number desc
+    limit ${limitOf(f)}`;
 }
 
 /** Open tasks first, matched on part of the title or the start of the number, for a picker. */
@@ -55,7 +79,7 @@ export async function suggestTasks(q: string, limit = 8): Promise<Pick<Task, "id
 }
 
 /** Accepts a uuid or a task number ("42" or "#42"). */
-export async function getTask(ref: string): Promise<Task> {
+export async function getTask(ref: string, opts: { includeDeleted?: boolean } = {}): Promise<Task> {
   const sql = db();
   const num = /^#?\d{1,15}$/.test(ref) ? Number(ref.replace("#", "")) : null;
   const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref) ? ref : null;
@@ -63,7 +87,7 @@ export async function getTask(ref: string): Promise<Task> {
   const [t] = await sql<Task[]>`
     select ${sql.unsafe(TASK_SELECT)}
     from tasks t join lists l on l.id = t.list_id
-    where t.deleted_at is null and ${num !== null ? sql`t.number = ${num}` : sql`t.id = ${uuid}`}`;
+    where ${opts.includeDeleted ? sql`true` : sql`t.deleted_at is null`} and ${num !== null ? sql`t.number = ${num}` : sql`t.id = ${uuid}`}`;
   if (!t) throw new NotFoundError("task not found");
   return t;
 }
@@ -135,8 +159,31 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
 export async function deleteTask(actor: Actor, ref: string, via: Via) {
   const task = await getTask(ref);
   await tx(via, async (sql) => {
-    await sql`update tasks set deleted_at = now(), updated_by = ${actor.id} where id = ${task.id} or parent_id = ${task.id}`;
+    await sql`update tasks set deleted_at = now(), updated_by = ${actor.id} where (id = ${task.id} or parent_id = ${task.id}) and deleted_at is null`;
   });
+}
+
+/** Brings back a deleted task and the subtasks deleted along with it. Does nothing to one that isn't deleted. */
+export async function restoreTask(actor: Actor, ref: string, via: Via): Promise<Task> {
+  const task = await getTask(ref, { includeDeleted: true });
+  await tx(via, async (sql) => {
+    const [row] = await sql<{ deleted_at: Date | null }[]>`select deleted_at from tasks where id = ${task.id} for update`;
+    if (!row.deleted_at) return;
+    const values: Record<string, unknown> = { deleted_at: null, updated_by: actor.id };
+    if (task.parent_id) {
+      const [parent] = await sql<{ title: string; parent_id: string | null; deleted_at: Date | null }[]>`
+        select title, parent_id, deleted_at from tasks where id = ${task.parent_id}`;
+      if (parent.deleted_at) throw new ValidationError(`Restore "${parent.title}" first. This is one of its subtasks.`);
+      // The parent became a subtask itself in the meantime, so this comes back as a normal task.
+      if (parent.parent_id) values.parent_id = null;
+    }
+    // Compared inside the database, because a JS Date drops the microseconds.
+    await sql`
+      update tasks set deleted_at = null, updated_by = ${actor.id}
+      where parent_id = ${task.id} and deleted_at = (select deleted_at from tasks where id = ${task.id})`;
+    await sql`update tasks set ${sql(values)} where id = ${task.id}`;
+  });
+  return getTask(task.id);
 }
 
 export async function todayView(today: string) {

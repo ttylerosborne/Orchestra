@@ -6,7 +6,18 @@ export * from "./errors";
 export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
 export { createList, getList, listLists, updateList } from "./lists";
-export { createTask, deleteTask, getTask, listTasks, shiftDate, suggestTasks, todayView, updateTask } from "./tasks";
+export {
+  createTask,
+  deleteTask,
+  getTask,
+  listDeletedTasks,
+  listTasks,
+  restoreTask,
+  shiftDate,
+  suggestTasks,
+  todayView,
+  updateTask,
+} from "./tasks";
 export { addComment, listComments } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, startUpload, uploadFile } from "./files";

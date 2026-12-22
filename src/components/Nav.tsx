@@ -41,7 +41,10 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
         </Link>
       </div>
       {lists.map((l) => item(`/lists/${l.id}`, l.name, l))}
-      <div className="mt-auto">{item("/settings", "Agents & settings")}</div>
+      <div className="mt-auto flex flex-col gap-1 pt-4">
+        {item("/trash", "Trash")}
+        {item("/settings", "Agents & settings")}
+      </div>
     </nav>
   );
 }
@@ -61,7 +64,7 @@ export function TabBar() {
       className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-zinc-800 dark:bg-zinc-950/95"
     >
       {tabs.map((t) => {
-        const active = t.href === "/lists" ? path.startsWith("/lists") || path.startsWith("/tasks") : isActive(path, t.href);
+        const active = t.href === "/lists" ? path.startsWith("/lists") || path.startsWith("/tasks") || path.startsWith("/trash") : isActive(path, t.href);
         return (
           <Link
             key={t.href}
