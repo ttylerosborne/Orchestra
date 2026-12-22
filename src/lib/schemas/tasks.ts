@@ -37,14 +37,3 @@ export const taskUpdateSchema = z
   .partial()
   .refine((v) => Object.keys(v).length > 0, "nothing to update");
 export type TaskUpdate = z.infer<typeof taskUpdateSchema>;
-
-export const commentCreateSchema = z.object({ body_md: z.string().trim().min(1).max(20_000) });
-export const listCreateSchema = z.object({ name: z.string().trim().min(1).max(120) });
-export const agentCreateSchema = z.object({
-  handle: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, "lowercase letters, numbers, - or _"),
-  display_name: z.string().trim().min(1).max(60),
-});

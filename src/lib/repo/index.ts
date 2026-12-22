@@ -1,0 +1,11 @@
+// The one data layer. The web UI, the REST API and (later) the MCP server all call these,
+// so every write is attributed to an actor the same way.
+// One file per area. Import from "@/lib/repo", not from the files inside it.
+export * from "./types";
+export * from "./errors";
+export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey } from "./actors";
+export { actorForApiKey, recentFailedLogins, recordLogin } from "./auth";
+export { archiveList, createList, getList, listLists, renameList } from "./lists";
+export { createTask, deleteTask, getTask, listTasks, shiftDate, todayView, updateTask } from "./tasks";
+export { addComment, listComments } from "./comments";
+export { listActivity } from "./activity";
