@@ -16,6 +16,19 @@ export const messageQuerySchema = z
   .refine((q) => !(q.before && q.after), "use before or after, not both");
 export type MessageQuery = z.infer<typeof messageQuerySchema>;
 
+// The cursor is the last_activity_at and id of a thread: opaque to callers, sortable to us.
+const threadCursor = z.tuple([z.iso.datetime({ precision: 6 }), z.guid()]);
+
+export const threadQuerySchema = z.object({
+  before: z
+    .string()
+    .refine((s) => threadCursor.safeParse(s.split("_")).success, "use next_cursor from the previous page")
+    .optional()
+    .describe("next_cursor from the previous page"),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type ThreadQuery = z.infer<typeof threadQuerySchema>;
+
 export const inboxQuerySchema = z.object({
   status: z
     .string()

@@ -1,11 +1,11 @@
 import { db, tx, type Via } from "../db";
-import type { DocCreate, DocUpdate, DocUpsert } from "../schemas";
-import { NotFoundError, ValidationError } from "./errors";
+import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { requireOpenList } from "./lists";
-import type { Actor, Doc, DocFilter, DocSummary } from "./types";
+import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
 
 const DOC_SUMMARY = `
-  d.id, d.number::int as number, d.title, d.list_id, l.name as list_name, length(d.body_md) as body_length,
+  d.id, d.number::int as number, d.title, d.list_id, l.name as list_name, length(d.body_md) as body_length, md5(d.body_md) as body_hash,
   d.created_at, d.updated_at, d.deleted_at, d.created_by, d.updated_by,
   json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as updated_by_actor`;
 
@@ -58,6 +58,69 @@ export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];
   await tx(via, (sql) => sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`);
   return getDoc(doc.id);
+}
+
+/**
+ * Saves the body for an editor that saves as you type.
+ * - base_hash is the body_hash the editor started from. If the body has changed since, nothing is saved.
+ * - edit_id comes from the previous save. Passing it folds this save into that history entry, so one sitting
+ *   is one entry that goes from the text before it to the text after it. It is ignored once anything else has
+ *   happened to the doc.
+ */
+export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via: Via): Promise<{ doc: Doc; edit_id: number | null }> {
+  const { id } = await getDoc(ref);
+  const edit_id = await tx(via, async (sql) => {
+    const [now] = await sql<{ hash: string; same: boolean }[]>`
+      select md5(body_md) as hash, body_md = ${input.body_md} as same from docs where id = ${id} and deleted_at is null for update`;
+    if (!now) throw new NotFoundError("doc not found");
+    if (now.same) return input.edit_id ?? null;
+    if (input.base_hash && input.base_hash !== now.hash) throw new ConflictError("the doc changed since you read it. Read it again, then save");
+
+    const newest = () => sql<{ id: number }[]>`
+      select id::int as id from activity_log where entity_type = 'doc' and entity_id = ${id} order by id desc limit 1`;
+    const [before] = await newest();
+    await sql`update docs set body_md = ${input.body_md}, updated_by = ${actor.id} where id = ${id}`;
+    const [after] = await newest();
+    if (!input.edit_id || before.id !== input.edit_id) return after.id;
+
+    // Keep the newer row, so anyone reading history by id still sees the change.
+    const [merged] = await sql<{ undone: boolean }[]>`
+      update activity_log n set changes = jsonb_set(n.changes, '{body_md,from}', o.changes->'body_md'->'from')
+      from activity_log o
+      where n.id = ${after.id} and o.id = ${before.id} and o.actor_id = n.actor_id and o.via = n.via
+        and o.action = 'updated' and o.changes->'body_md' is not null and o.changes - 'body_md' = '{}'::jsonb
+      returning n.changes->'body_md'->'from' = n.changes->'body_md'->'to' as undone`;
+    if (!merged) return after.id;
+    await sql`delete from activity_log where id = ${before.id}`;
+    if (!merged.undone) return after.id;
+    // Typed something, then took it back out. Nothing changed, so nothing to keep.
+    await sql`delete from activity_log where id = ${after.id}`;
+    return null;
+  });
+  return { doc: await getDoc(id), edit_id };
+}
+
+/** History for the screen. The bodies stay in the database, because every entry can hold two long ones. */
+export async function listDocHistory(docId: string, limit = 50): Promise<DocHistoryEntry[]> {
+  return db()<DocHistoryEntry[]>`
+    select g.id::int as id, g.action, g.entity_type, g.entity_id, g.changes - 'body_md' as changes, g.via, g.created_at,
+      g.changes->'body_md' is not null as edited_body,
+      json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
+    from activity_log g join actors a on a.id = g.actor_id
+    where g.entity_type = 'doc' and g.entity_id = ${docId}
+    order by g.id desc
+    limit ${limit}`;
+}
+
+/** The body as it was just before one history entry changed it. */
+export async function getDocVersion(docId: string, entryId: number): Promise<DocVersion> {
+  const [v] = await db()<DocVersion[]>`
+    select g.id::int as entry_id, g.changes->'body_md'->>'from' as body_md, g.created_at as replaced_at,
+      json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as replaced_by
+    from activity_log g join actors a on a.id = g.actor_id
+    where g.id = ${entryId} and g.entity_type = 'doc' and g.entity_id = ${docId} and g.changes->'body_md' is not null`;
+  if (!v) throw new NotFoundError("version not found");
+  return v;
 }
 
 type UpsertMatch = Pick<Doc, "id" | "number" | "body_md" | "list_id">;

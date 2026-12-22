@@ -1,13 +1,14 @@
 import { notFound } from "next/navigation";
 import { archiveListAction, renameListAction, restoreListAction } from "@/app/actions";
 import { AutoSubmitText } from "@/components/AutoSubmit";
-import { TaskFilters } from "@/components/TaskFilters";
+import { DocRow } from "@/components/DocRow";
 import { ListColorPicker } from "@/components/ListColor";
 import { SortableTasks } from "@/components/SortableTasks";
 import { QuickAdd } from "@/components/QuickAdd";
+import { TaskFilters } from "@/components/TaskFilters";
 import { TaskRow } from "@/components/TaskRow";
 import { todayInOwnerTz } from "@/lib/dates";
-import { getList, listTasks, NotFoundError } from "@/lib/repo";
+import { getList, listDocs, listTasks, NotFoundError } from "@/lib/repo";
 import { STATUS_LABEL, type Status } from "@/lib/schemas";
 import { parseTaskFilters, quickAddDefaults } from "@/lib/task-filters";
 
@@ -48,7 +49,11 @@ export default async function ListPage({
   };
   const groups: Status[] = ["doing", "todo", "waiting"];
   // Done is fetched on its own so a long history can't push open tasks past the limit.
-  const [open, done] = await Promise.all([listTasks({ ...query, statuses: groups }), listTasks({ ...query, statuses: ["done"] })]);
+  const [open, done, docs] = await Promise.all([
+    listTasks({ ...query, statuses: groups }),
+    listTasks({ ...query, statuses: ["done"] }),
+    listDocs({ listId: list.id }),
+  ]);
   const add = quickAddDefaults(filters, today);
   return (
     <div>
@@ -91,6 +96,16 @@ export default async function ListPage({
             ))}
           </ul>
         </details>
+      )}
+      {docs.length > 0 && (
+        <section className="mt-8" data-testid="list-docs">
+          <h2 className="section-title">Docs</h2>
+          <ul>
+            {docs.map((d) => (
+              <DocRow key={d.id} doc={d} />
+            ))}
+          </ul>
+        </section>
       )}
       <details className="mt-12 text-sm text-zinc-500">
         <summary className="cursor-pointer">List options</summary>
