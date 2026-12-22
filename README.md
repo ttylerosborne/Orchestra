@@ -13,7 +13,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Files on tasks, through the API: PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Docs, through the API for now: markdown pages that agents can read, write and overwrite by title. History keeps every earlier version, and a deleted doc can be restored.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
-- Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
+- Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start
