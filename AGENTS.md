@@ -52,6 +52,20 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 - API contract tests for every endpoint: valid key, revoked key, no key, 404, bad input, the described response, and the right actor in history. Add one entry to `tests/e2e/contract/cases.ts` and `tests/e2e/api-contract.spec.ts` does the rest. Behavior only that endpoint has goes in its area's own spec.
 - API errors are always `{ error: { code, message } }`: 400 for bad input, 401 for a bad key, 404 for something missing. Never a 500 for something the caller sent.
 
+## Review before merge
+
+Every pull request gets an independent review before Tyler is asked to merge it. Tyler tries the feature and decides. He should not have to find bugs by reading the code.
+
+1. **Finish first.** The task is done, the checks under "Running it" pass, and you have read your own full diff once.
+2. **Get fresh eyes.** The review comes from an agent that did not write the change. In Claude Code, run `/code-review <level> <pull request number>, following REVIEW.md at the root of the repo`. It starts separate reviewers. Name the file every time, because a session that didn't start inside this repo, such as a project thread, doesn't pick it up by itself. If the result says `REVIEW.md` wasn't followed, go through its list yourself and say so in the Review section. With another agent, open a new session and give it `REVIEW.md` and the pull request, not your reasoning.
+   - `medium` for most changes.
+   - `high` when the change touches sign-in, sessions, agent keys, a migration, deleting or restoring, file access, or anything that sends data out.
+   - Skip it only for a change to words in docs or comments, and say so in the Review section. Changes to these rules, `REVIEW.md` or CI still get one.
+3. **Answer every finding.** Check it against the code. If it is real, fix it, and add a test that fails without the fix where one makes sense. If it is not, or it belongs to another task, write one line saying why. Don't drop one silently.
+4. **Review again only if needed.** If the fixes changed behavior beyond the findings, or new work was pushed, review the new commits. Merging main in without conflicts doesn't count. If the second round still finds important problems, stop and tell Tyler what keeps breaking.
+5. **Write it down.** Fill in the Review section of the pull request description: the commit reviewed, who reviewed it, what was fixed, what was left and why. Report security holes that are not fixed yet to Tyler privately, never on GitHub.
+6. **Then ask Tyler to merge.** CI must be green on the latest commit. Say in one line what the review found. Only Tyler approves a merge.
+
 ## Where things live
 
 | What | Where |
