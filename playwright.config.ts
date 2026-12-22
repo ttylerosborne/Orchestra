@@ -45,6 +45,7 @@ export default defineConfig({
       SESSION_SECRET: "e2e-session-secret",
       OWNER_NAME: "Tyler",
       E2E: "1",
+      LOCAL_FILES_DIR: "test-results/files", // no Supabase in tests, so files go to disk
     },
   },
 });
