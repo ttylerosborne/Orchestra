@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { passwordMatches, requireOwner } from "@/lib/auth";
 import { safeNextPath } from "@/lib/next-path";
 import * as repo from "@/lib/repo";
-import { agentCreateSchema, commentCreateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema, uploadFinishSchema, uploadStartSchema } from "@/lib/schemas";
+import { agentCreateSchema, commentCreateSchema, listCreateSchema, messageCreateSchema, taskCreateSchema, taskUpdateSchema, uploadFinishSchema, uploadStartSchema } from "@/lib/schemas";
 import { SESSION_COOKIE, SESSION_DAYS, createSessionToken } from "@/lib/session";
 
 const str = (fd: FormData, k: string) => {
@@ -121,6 +121,17 @@ export async function addCommentAction(fd: FormData) {
   const { body_md } = commentCreateSchema.parse({ body_md: str(fd, "body_md") });
   await repo.addComment(me, str(fd, "task_id")!, body_md, "web");
   revalidatePath("/", "layout");
+}
+
+// ---------- feed ----------
+
+/** Called by the feed's composer, which reloads the feed itself. */
+export async function postMessageAction(input: { body_md: string; reply_to_id?: string }): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  const parsed = messageCreateSchema.safeParse(input);
+  if (!parsed.success) return { error: "A message needs some text, up to 20,000 characters." };
+  await repo.postMessage(me, parsed.data, "web");
+  return {};
 }
 
 // ---------- files ----------
