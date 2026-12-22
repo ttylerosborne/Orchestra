@@ -6,6 +6,7 @@ import { fileComponents, fileOperations } from "./files";
 import { listComponents, listOperations } from "./lists";
 import { messageComponents, messageOperations } from "./messages";
 import { metaOperations } from "./meta";
+import { searchComponents, searchOperations } from "./search";
 import { sharedComponents } from "./shared";
 import { taskComponents, taskOperations } from "./tasks";
 import { usageComponents, usageOperations } from "./usage";
@@ -17,6 +18,7 @@ export const operations = {
   ...fileOperations,
   ...docOperations,
   ...messageOperations,
+  ...searchOperations,
   ...usageOperations,
 };
 export type OperationKey = keyof typeof operations;
@@ -28,6 +30,7 @@ const components = {
   ...fileComponents,
   ...docComponents,
   ...messageComponents,
+  ...searchComponents,
   ...usageComponents,
 };
 

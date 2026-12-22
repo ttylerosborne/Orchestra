@@ -29,7 +29,7 @@ export default defineConfig({
           {
             name: "iphone-webkit",
             dependencies: ["setup"],
-            testMatch: /(docs|feed|files|lists|mobile|tasks|usage)\.spec\.ts/,
+            testMatch: /(docs|feed|files|filters|lists|mobile|reorder|subtasks|tasks|trash|usage)\.spec\.ts/,
             use: { ...devices["iPhone 15"], storageState: "tests/e2e/.auth/owner.json" },
           },
         ]),

@@ -1,15 +1,18 @@
 import { json, readJson, withAgent } from "@/lib/api";
-import { createTask, listTasks } from "@/lib/repo";
+import { createTask, listDeletedTasks, listTasks } from "@/lib/repo";
 import { taskCreateSchema, taskQuerySchema } from "@/lib/schemas";
 
 export const GET = withAgent(async (req) => {
   const params = Object.fromEntries(new URL(req.url).searchParams);
   const q = taskQuerySchema.parse(params);
-  const tasks = await listTasks({
+  const tasks = await (q.deleted === "true" ? listDeletedTasks : listTasks)({
     listId: q.list_id,
     parentId: q.parent_id ?? (q.top_level === "true" ? null : undefined),
     statuses: q.status,
+    priorities: q.priority,
+    due: q.due,
     dueOnOrBefore: q.due_before,
+    sort: q.sort,
     q: q.q,
     limit: q.limit,
   });
