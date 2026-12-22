@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { createAgentKey, createList, nyDate, unique } from "./helpers";
+import { createAgentKey, createList, nyDate, pickUpWithKeyboard, unique } from "./helpers";
 
 async function setup(page: Page, request: APIRequestContext) {
   const { headers, handle } = await createAgentKey(page);
@@ -27,9 +27,7 @@ test("add, tick and reorder subtasks, and the parent shows its progress", async 
   await expect(section(page).getByRole("heading")).toHaveText("Subtasks 1 of 3");
   expect(await titles(page)).toEqual(["Sand", "Prime", "Paint"]); // ticking doesn't move it
 
-  await page.getByRole("button", { name: 'Reorder "Paint"' }).focus();
-  await page.keyboard.press("Space");
-  await expect(page.getByRole("status")).toContainText("Paint is over position 3 of 3.");
+  await pickUpWithKeyboard(page, "Paint");
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("status")).toContainText("Paint is over position 2 of 3.");
   const save = page.waitForResponse((r) => r.request().method() === "POST" && r.ok());
