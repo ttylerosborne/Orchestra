@@ -137,7 +137,7 @@ export async function listInbox(actor: Actor, q: InboxQuery): Promise<InboxItem[
 
 /** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards. */
 export async function acknowledgeMention(actor: Actor, id: string, status: MentionAck, via: Via): Promise<InboxItem> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundError("mention not found");
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new NotFoundError("mention not found");
   const row = await tx(via, async (sql) => {
     await sql`
       update mentions set status = ${status}, ${status === "seen" ? sql`seen_at` : sql`replied_at`} = now(), updated_by = ${actor.id}

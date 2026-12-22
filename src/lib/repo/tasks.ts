@@ -43,8 +43,8 @@ export async function suggestTasks(q: string, limit = 8): Promise<Pick<Task, "id
 /** Accepts a uuid or a task number ("42" or "#42"). */
 export async function getTask(ref: string): Promise<Task> {
   const sql = db();
-  const num = /^#?\d+$/.test(ref) ? Number(ref.replace("#", "")) : null;
-  const uuid = /^[0-9a-f-]{36}$/i.test(ref) ? ref : null;
+  const num = /^#?\d{1,15}$/.test(ref) ? Number(ref.replace("#", "")) : null;
+  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref) ? ref : null;
   if (num === null && !uuid) throw new NotFoundError("task not found");
   const [t] = await sql<Task[]>`
     select ${sql.unsafe(TASK_SELECT)}
