@@ -9,6 +9,8 @@ export const GET = withAgent(async (req) => {
     listId: q.list_id,
     parentId: q.parent_id ?? (q.top_level === "true" ? null : undefined),
     statuses: q.status,
+    priorities: q.priority,
+    due: q.due,
     dueOnOrBefore: q.due_before,
     q: q.q,
     limit: q.limit,

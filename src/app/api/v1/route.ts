@@ -13,7 +13,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/search": "One search across tasks, docs, comments and messages, best match first. All words must match, \"quoted words\" must be next to each other, -word leaves results out, and the last word also matches as the start of a word. A task number (12 or #12) puts that task first. Leaves out done tasks and archived lists unless asked, and always leaves out deleted items. Query: q (required), type (comma separated: task,doc,comment,message), list_id, status (comma separated, tasks and their comments only), include_done=true, include_archived=true, limit (default 20, max 50), offset. Returns results (type, id, title, snippet, snippet_marks, url, rank and more), counts for each type, has_more and loosened_to",
       "GET /api/v1/lists": "All lists",
       "POST /api/v1/lists": "Create a list. Body: { name }",
-      "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, due_before=YYYY-MM-DD, q (full-text), limit",
+      "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, priority (comma separated: urgent,high,normal,low,none), due (overdue, today, week = today through Sunday, none = no date), due_before=YYYY-MM-DD, q (full-text), limit",
       "POST /api/v1/tasks": "Create a task. Body: { title, list_id?, parent_id?, notes_md?, status?, priority?, due_date? }",
       "GET /api/v1/tasks/:id": "One task with its subtasks. :id is the uuid or the task number",
       "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id }",

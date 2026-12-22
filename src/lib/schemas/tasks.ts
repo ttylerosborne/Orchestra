@@ -12,6 +12,13 @@ export const STATUS_LABEL: Record<Status, string> = {
   done: "Done",
 };
 
+// Filters for task lists, shared by the list screen's URL and GET /api/v1/tasks.
+// "week" is today through Sunday. "overdue" never includes done tasks.
+export const DUE_FILTERS = ["overdue", "today", "week", "none"] as const;
+export const PRIORITY_FILTERS = [...PRIORITIES, "none"] as const;
+export type DueFilter = (typeof DUE_FILTERS)[number];
+export type PriorityFilter = (typeof PRIORITY_FILTERS)[number];
+
 const dateStr = z.iso.date("use a real date, as YYYY-MM-DD");
 
 /** A comma separated query value, such as "todo,doing". */
@@ -26,6 +33,8 @@ export const taskQuerySchema = z.object({
   parent_id: z.string().uuid().optional().describe("Only the subtasks of this task"),
   top_level: z.enum(["true", "false"]).optional().describe("true leaves out subtasks. Ignored when parent_id is set"),
   status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
+  priority: csv(PRIORITY_FILTERS).optional().describe(`One or more of ${PRIORITY_FILTERS.join(", ")}, comma separated. none means no priority`),
+  due: z.enum(DUE_FILTERS).optional().describe("week is today through Sunday. overdue leaves out done tasks. none means no due date"),
   due_before: dateStr.optional().describe("Due on or before this date"),
   q: z.string().max(200).optional().describe("Full-text search"),
   limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),

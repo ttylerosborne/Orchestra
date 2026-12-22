@@ -90,6 +90,7 @@ export async function createTaskAction(fd: FormData) {
     parent_id: str(fd, "parent_id") || null,
     title: str(fd, "title"),
     status: str(fd, "status") || undefined,
+    priority: str(fd, "priority") || null,
     due_date: str(fd, "due_date") || null,
   });
   await repo.createTask(me, input, "web");

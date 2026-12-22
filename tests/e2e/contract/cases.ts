@@ -24,11 +24,13 @@ export const cases: Cases = {
     call: async (make) => {
       const { id } = await make.list();
       await make.task({ list_id: id, status: "doing", priority: "high", due_date: "2026-12-24" });
-      return { query: { list_id: id, status: "doing,waiting", due_before: "2026-12-24", top_level: "true", limit: "5" } };
+      return { query: { list_id: id, status: "doing,waiting", priority: "high,none", due_before: "2026-12-24", top_level: "true", limit: "5" } };
     },
     invalid: [
       { query: { status: "someday" } },
       { query: { list_id: "inbox" } },
+      { query: { priority: "asap" } },
+      { query: { due: "someday" } },
       { query: { due_before: NO_SUCH_DATE } },
       { query: { limit: "0" } },
       { query: { limit: "501" } },

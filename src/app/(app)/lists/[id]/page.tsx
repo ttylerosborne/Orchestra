@@ -3,21 +3,43 @@ import { archiveListAction, renameListAction } from "@/app/actions";
 import { AutoSubmitText } from "@/components/AutoSubmit";
 import { DocRow } from "@/components/DocRow";
 import { QuickAdd } from "@/components/QuickAdd";
+import { TaskFilters } from "@/components/TaskFilters";
 import { TaskRow } from "@/components/TaskRow";
 import { todayInOwnerTz } from "@/lib/dates";
 import { getList, listDocs, listTasks, NotFoundError } from "@/lib/repo";
 import { STATUS_LABEL, type Status } from "@/lib/schemas";
+import { parseTaskFilters, quickAddDefaults } from "@/lib/task-filters";
 
-export default async function ListPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ListPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
   const list = await getList(id).catch((e) => {
     if (e instanceof NotFoundError || /invalid input syntax/.test(String(e))) notFound();
     throw e;
   });
   const today = todayInOwnerTz();
-  const [tasks, docs] = await Promise.all([listTasks({ listId: list.id, parentId: null }), listDocs({ listId: list.id })]);
+  const filters = parseTaskFilters(await searchParams);
+  const filtered = Boolean(filters.priority || filters.due);
+  const query = {
+    listId: list.id,
+    parentId: null,
+    priorities: filters.priority ? [filters.priority] : undefined,
+    due: filters.due,
+    limit: 500,
+  };
   const groups: Status[] = ["doing", "todo", "waiting"];
-  const done = tasks.filter((t) => t.status === "done");
+  // Done is fetched on its own so a long history can't push open tasks past the limit.
+  const [open, done, docs] = await Promise.all([
+    listTasks({ ...query, statuses: groups }),
+    listTasks({ ...query, statuses: ["done"] }),
+    listDocs({ listId: list.id }),
+  ]);
+  const add = quickAddDefaults(filters, today);
   return (
     <div>
       <form action={renameListAction}>
@@ -31,10 +53,12 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
         />
       </form>
       <div className="mt-4">
-        <QuickAdd listId={list.id} />
+        <QuickAdd listId={list.id} priority={add.priority} dueDate={add.dueDate} placeholder={add.placeholder} />
+        {add.hint && <p className="mt-1.5 text-xs text-zinc-500">{add.hint}</p>}
       </div>
+      <TaskFilters path={`/lists/${list.id}`} filters={filters} />
       {groups.map((s) => {
-        const group = tasks.filter((t) => t.status === s);
+        const group = open.filter((t) => t.status === s);
         if (!group.length) return null;
         return (
           <section key={s} className="mt-6" data-testid={`group-${s}`}>
@@ -49,7 +73,9 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
           </section>
         );
       })}
-      {!tasks.length && <p className="mt-10 text-center text-sm text-zinc-500">No tasks yet.</p>}
+      {!open.length && !done.length && (
+        <p className="mt-10 text-center text-sm text-zinc-500">{filtered ? "No tasks match these filters." : "No tasks yet."}</p>
+      )}
       {done.length > 0 && (
         <details className="mt-6" data-testid="group-done">
           <summary className="section-title cursor-pointer">Done {done.length}</summary>
