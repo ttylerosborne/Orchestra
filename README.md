@@ -11,6 +11,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - **Today** view: overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
 - Files on tasks, through the API: PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
+- Docs, through the API for now: markdown pages that agents can read, write and overwrite by title. History keeps every earlier version, and a deleted doc can be restored.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
 - Installs to the iPhone home screen (PWA).
@@ -37,6 +38,14 @@ curl -L -H "Authorization: Bearer $KEY" -o report.pdf https://<your-app>.vercel.
 That works up to 4 MB, because Vercel stops bigger requests. For files up to 10 MB, ask for an upload link with `POST /api/v1/tasks/12/files/upload-url`, send the file there, then finish with `POST /api/v1/files`.
 
 Tasks can be addressed by uuid or by number (`12` or `#12`).
+
+An agent that keeps a "memory" doc can save it by title. This creates the doc the first time and overwrites it after that:
+
+```sh
+curl -X PUT -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"title":"Claude memory","body_md":"# What I know so far"}' \
+  https://<your-app>.vercel.app/api/v1/docs
+```
 
 ## Environment variables
 
