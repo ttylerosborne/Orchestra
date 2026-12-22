@@ -24,13 +24,14 @@ export const cases: Cases = {
     call: async (make) => {
       const { id } = await make.list();
       await make.task({ list_id: id, status: "doing", priority: "high", due_date: "2026-12-24" });
-      return { query: { list_id: id, status: "doing,waiting", priority: "high,none", due_before: "2026-12-24", top_level: "true", limit: "5" } };
+      return { query: { list_id: id, status: "doing,waiting", priority: "high,none", due_before: "2026-12-24", top_level: "true", sort: "manual", limit: "5" } };
     },
     invalid: [
       { query: { status: "someday" } },
       { query: { list_id: "inbox" } },
       { query: { priority: "asap" } },
       { query: { due: "someday" } },
+      { query: { sort: "random" } },
       { query: { due_before: NO_SUCH_DATE } },
       { query: { limit: "0" } },
       { query: { limit: "501" } },
@@ -50,7 +51,7 @@ export const cases: Cases = {
   },
   "PATCH /api/v1/tasks/:id": {
     call: async (make) => ({ id: (await make.task()).id, data: { status: "done", due_date: "2026-12-24" } }),
-    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }],
+    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }, { data: { position: 1, after_id: null } }],
     history: ["task updated"],
   },
   "DELETE /api/v1/tasks/:id": {

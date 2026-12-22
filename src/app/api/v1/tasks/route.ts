@@ -12,6 +12,7 @@ export const GET = withAgent(async (req) => {
     priorities: q.priority,
     due: q.due,
     dueOnOrBefore: q.due_before,
+    sort: q.sort,
     q: q.q,
     limit: q.limit,
   });

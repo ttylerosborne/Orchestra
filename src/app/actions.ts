@@ -112,6 +112,13 @@ export async function updateTaskAction(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** Puts a task right after another one, or first when afterId is null. */
+export async function reorderTaskAction(id: string, afterId: string | null) {
+  const me = await requireOwner();
+  await repo.updateTask(me, id, taskUpdateSchema.parse({ after_id: afterId }), "web");
+  revalidatePath("/", "layout");
+}
+
 export async function toggleDoneAction(fd: FormData) {
   const me = await requireOwner();
   const id = str(fd, "id")!;

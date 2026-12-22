@@ -15,6 +15,7 @@ const taskSchema = z.strictObject({
   status: z.enum(STATUSES),
   priority: z.enum(PRIORITIES).nullable(),
   due_date: z.iso.date().nullable(),
+  position: z.number().describe("Order within its list, lowest first"),
   completed_at: timestamp.nullable(),
   created_at: timestamp,
   updated_at: timestamp,

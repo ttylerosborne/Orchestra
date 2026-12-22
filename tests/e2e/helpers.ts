@@ -45,6 +45,16 @@ export async function createAgent(page: Page, name: string) {
   return { handle, headers: { authorization: `Bearer ${key}` } };
 }
 
+/** Picks up a sortable row with the keyboard, ready for an arrow key. */
+export async function pickUpWithKeyboard(page: Page, title: string) {
+  await page.getByRole("button", { name: `Reorder "${title}"` }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("status")).toContainText(`${title} is over position`);
+  // dnd-kit announces the pickup just before a setTimeout that starts listening for arrow keys.
+  // A person can't press inside that gap but a test can, so let timers queued before now run first.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
+}
+
 /** Revokes an agent's key in Settings. */
 export async function revokeAgent(page: Page, handle: string) {
   await page.goto("/settings");

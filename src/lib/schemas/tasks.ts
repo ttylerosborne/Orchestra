@@ -35,6 +35,7 @@ export const taskQuerySchema = z.object({
   status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
   priority: csv(PRIORITY_FILTERS).optional().describe(`One or more of ${PRIORITY_FILTERS.join(", ")}, comma separated. none means no priority`),
   due: z.enum(DUE_FILTERS).optional().describe("week is today through Sunday. overdue leaves out done tasks. none means no due date"),
+  sort: z.enum(["priority", "manual"]).optional().describe("priority if left out. manual is the order tasks were dragged into"),
   due_before: dateStr.optional().describe("Due on or before this date"),
   q: z.string().max(200).optional().describe("Full-text search"),
   limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),
@@ -59,7 +60,10 @@ export const taskUpdateSchema = z
     status: z.enum(STATUSES),
     priority: z.enum(PRIORITIES).nullable(),
     due_date: dateStr.nullable(),
+    position: z.number(),
+    after_id: z.string().uuid().nullable().describe("Puts the task right after this one in the same list, or first when null. Easier than working out a position"),
   })
   .partial()
+  .refine((v) => v.position === undefined || v.after_id === undefined, "send position or after_id, not both")
   .refine((v) => Object.keys(v).length > 0, "nothing to update");
 export type TaskUpdate = z.infer<typeof taskUpdateSchema>;
