@@ -1,3 +1,4 @@
+import type { CSSProperties, ReactNode, Ref } from "react";
 import Link from "next/link";
 import { toggleDoneAction } from "@/app/actions";
 import { formatDue } from "@/lib/dates";
@@ -10,11 +11,26 @@ const PRIORITY_STYLE: Record<string, string> = {
   low: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
 };
 
-export function TaskRow({ task, today, showList = false }: { task: Task; today: string; showList?: boolean }) {
+export function TaskRow({
+  task,
+  today,
+  showList = false,
+  handle,
+  rowRef,
+  style,
+}: {
+  task: Task;
+  today: string;
+  showList?: boolean;
+  /** The drag handle and what it needs, in lists that can be reordered. */
+  handle?: ReactNode;
+  rowRef?: Ref<HTMLLIElement>;
+  style?: CSSProperties;
+}) {
   const done = task.status === "done";
   const overdue = !done && task.due_date !== null && task.due_date < today;
   return (
-    <li className="flex items-center gap-3 border-b border-zinc-100 py-2.5 last:border-0 dark:border-zinc-800" data-testid="task-row">
+    <li ref={rowRef} style={style} className="flex items-center gap-3 border-b border-zinc-100 py-2.5 last:border-0 dark:border-zinc-800" data-testid="task-row">
       <form action={toggleDoneAction}>
         <input type="hidden" name="id" value={task.id} />
         <input type="hidden" name="done" value={done ? "0" : "1"} />
@@ -50,6 +66,7 @@ export function TaskRow({ task, today, showList = false }: { task: Task; today: 
           <span className="text-zinc-300 dark:text-zinc-600">#{task.number}</span>
         </div>
       </div>
+      {handle}
     </li>
   );
 }

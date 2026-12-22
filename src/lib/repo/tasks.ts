@@ -1,4 +1,5 @@
 import { endOfWeek, todayInOwnerTz } from "../dates";
+import type { TransactionSql } from "postgres";
 import { db, tx, type Via } from "../db";
 import type { TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
@@ -7,7 +8,7 @@ import type { Actor, Task, TaskFilter } from "./types";
 
 const TASK_SELECT = `
   t.id, t.number::int as number, t.list_id, l.name as list_name, t.parent_id, t.title, t.notes_md, t.status, t.priority,
-  to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.completed_at, t.created_at, t.updated_at, t.created_by, t.updated_by,
+  to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.position, t.completed_at, t.created_at, t.updated_at, t.created_by, t.updated_by,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null) as subtask_count,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null and s.status = 'done') as subtask_done`;
 
@@ -34,8 +35,10 @@ export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
       ${f.dueOnOrBefore ? sql`and t.due_date <= ${f.dueOnOrBefore}` : sql``}
       ${f.q ? sql`and t.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}
     order by
-      case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 when 'low' then 3 else 4 end,
-      t.due_date nulls last, t.position, t.number
+      ${f.sort === "manual"
+        ? sql``
+        : sql`case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 when 'low' then 3 else 4 end, t.due_date nulls last,`}
+      t.position, t.number
     limit ${limit}`;
 }
 
@@ -81,16 +84,50 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
     if (task.parent_id) throw new ValidationError("move the parent task instead");
     await getList(patch.list_id);
   }
-  const allowed = ["list_id", "title", "notes_md", "status", "priority", "due_date"] as const;
+  const allowed = ["list_id", "title", "notes_md", "status", "priority", "due_date", "position"] as const;
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of allowed) if (k in patch) values[k] = patch[k as keyof TaskUpdate] ?? null;
+  const listId = patch.list_id ?? task.list_id;
   await tx(via, async (sql) => {
+    if (patch.after_id !== undefined) {
+      values.position = await positionAfter(sql, { id: task.id, list_id: listId, parent_id: task.parent_id }, patch.after_id);
+    } else if (listId !== task.list_id && patch.position === undefined) {
+      const [end] = await sql<{ position: number }[]>`
+        select coalesce(max(position) + 1, 0) as position from tasks where list_id = ${listId} and deleted_at is null`;
+      values.position = end.position; // a moved task goes to the end of its new list
+    }
     await sql`update tasks set ${sql(values)} where id = ${task.id}`;
     if (values.list_id) {
       await sql`update tasks set list_id = ${values.list_id as string}, updated_by = ${actor.id} where parent_id = ${task.id}`;
     }
   });
   return getTask(task.id);
+}
+
+/** The position that puts a task right after a sibling (or first, for null). Spreads the siblings out if they are too close. */
+async function positionAfter(
+  sql: TransactionSql,
+  task: Pick<Task, "id" | "list_id" | "parent_id">,
+  afterId: string | null,
+): Promise<number> {
+  const siblings = await sql<{ id: string; position: number }[]>`
+    select id, position from tasks
+    where list_id = ${task.list_id} and parent_id is not distinct from ${task.parent_id} and deleted_at is null and id <> ${task.id}
+    order by position, number
+    for update`;
+  const index = afterId === null ? -1 : siblings.findIndex((s) => s.id === afterId);
+  if (afterId !== null && index === -1) throw new ValidationError("after_id must be another task in the same list, at the same level");
+  const prev = siblings[index];
+  const next = siblings[index + 1];
+  if (!prev) return next ? next.position - 1 : 0;
+  if (!next) return prev.position + 1;
+  const middle = (prev.position + next.position) / 2;
+  if (prev.position < middle && middle < next.position) return middle;
+  await sql`
+    update tasks t set position = s.i
+    from (select id, row_number() over (order by position, number) as i from tasks where id in ${sql(siblings.map((s) => s.id))}) s
+    where t.id = s.id`;
+  return index + 1.5; // row numbers start at 1
 }
 
 export async function deleteTask(actor: Actor, ref: string, via: Via) {

@@ -24,6 +24,7 @@ export type Task = {
   status: Status;
   priority: Priority | null;
   due_date: string | null;
+  position: number;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -53,6 +54,8 @@ export type TaskFilter = {
   priorities?: PriorityFilter[];
   due?: DueFilter;
   dueOnOrBefore?: string;
+  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. */
+  sort?: "priority" | "manual";
   q?: string;
   limit?: number;
 };

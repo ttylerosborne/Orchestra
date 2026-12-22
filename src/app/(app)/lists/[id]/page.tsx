@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { archiveListAction, renameListAction } from "@/app/actions";
 import { AutoSubmitText } from "@/components/AutoSubmit";
 import { TaskFilters } from "@/components/TaskFilters";
+import { SortableTasks } from "@/components/SortableTasks";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
 import { todayInOwnerTz } from "@/lib/dates";
@@ -29,6 +30,7 @@ export default async function ListPage({
     parentId: null,
     priorities: filters.priority ? [filters.priority] : undefined,
     due: filters.due,
+    sort: "manual" as const,
     limit: 500,
   };
   const groups: Status[] = ["doing", "todo", "waiting"];
@@ -60,11 +62,7 @@ export default async function ListPage({
             <h2 className="section-title">
               {STATUS_LABEL[s]} <span className="font-normal text-zinc-400">{group.length}</span>
             </h2>
-            <ul>
-              {group.map((t) => (
-                <TaskRow key={t.id} task={t} today={today} />
-              ))}
-            </ul>
+            <SortableTasks id={`sort-${s}`} tasks={group} today={today} />
           </section>
         );
       })}

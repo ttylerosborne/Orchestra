@@ -33,6 +33,7 @@ export const taskQuerySchema = z.object({
   status: csv(STATUSES).optional(),
   priority: csv(PRIORITY_FILTERS).optional(),
   due: z.enum(DUE_FILTERS).optional(),
+  sort: z.enum(["priority", "manual"]).optional(),
   due_before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   q: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -59,7 +60,11 @@ export const taskUpdateSchema = z
     status: z.enum(STATUSES),
     priority: z.enum(PRIORITIES).nullable(),
     due_date: dateStr.nullable(),
+    position: z.number(),
+    /** Put the task right after this one, or first when null. Easier than working out a position. */
+    after_id: z.string().uuid().nullable(),
   })
   .partial()
+  .refine((v) => v.position === undefined || v.after_id === undefined, "send position or after_id, not both")
   .refine((v) => Object.keys(v).length > 0, "nothing to update");
 export type TaskUpdate = z.infer<typeof taskUpdateSchema>;
