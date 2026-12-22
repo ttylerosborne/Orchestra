@@ -15,3 +15,93 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+# Orchestra rules
+
+Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share tasks, and every change records who made it. The build plan is the "Orchestra" list in Tyler's ClickUp. If you can reach it, read its "START HERE" task first. These rules match it, and they are enough on their own if you can't.
+
+## Picking up work
+
+- Claim the task first: comment "Claiming, <agent name>", then set it to working. One agent per task. If it is already working, pick another. Don't start a task whose "Needs" are not merged.
+- Branch `task/<code>-<short-name>`, for example `task/p3-1-docs-api`. If your environment only lets you push to a branch it gave you, use that one and put the task code in the pull request title.
+- One task, one pull request. Keep it small and stay inside the task. If you find more work, add it to the plan as a new subtask instead of widening your pull request.
+- Tasks under "PX Ideas" are not approved. Don't build them.
+- End the pull request body with a "Try this" checklist that Tyler can run on the Mac and on the iPhone.
+- When the pull request is open, put its link at the top of the task description and set the task to in review. Close the task when it merges.
+
+## Writing code
+
+- **Data layer only.** All database access goes through `src/lib/repo`. Pages, server actions and API routes never run SQL. Import from `@/lib/repo`, not from the files inside it.
+- **One file per area.** A new area (docs, files, messages) gets its own file in `src/lib/repo` and in `src/lib/schemas`, plus a line in each `index.ts`. Don't add it to an existing area's file.
+- **Actor and `via` on every write.** A function that writes user data takes the `Actor` and a `Via` (`web`, `api`, `mcp` or `system`), sets `updated_by` (or `author_id`), and runs inside `tx(via, ...)`.
+- **History comes from database triggers.** Every new table that holds user data needs a `log_activity('<entity>')` trigger in its migration. See the end of `db/migrations/001_init.sql`. Test updates as well as inserts.
+- **Lock new tables down.** Supabase exposes the public schema, so every new table also needs `enable row level security`.
+- **Migrations** are new files in `db/migrations` with the next free number (`002_docs.sql`). Never edit a merged one. If another migration merged first, renumber yours when you rebase. They run by themselves in every Vercel build, so they must be safe on live data.
+- **API parity.** Anything the web can do, the API must do too. If you add a screen action, add or extend the endpoint under `/api/v1` and its line in `src/app/api/v1/route.ts` (and the OpenAPI description, once there is one). Tyler will ship an iPhone app on this API.
+- **No hard deletes** of user data. Soft delete, cancel or archive.
+- **No secrets** in the repo, tests, logs or pull requests. This repo is public.
+- **No Setlan data.** Setlan payroll, employee and customer data is out of scope.
+- **No em dashes** in anything you write: UI text, docs, comments, commits, pull requests. Use commas, parentheses or a new sentence. (The generated Next.js blocks above are the exception. Leave them as they are.)
+
+## Tests are part of the task
+
+Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to get green.
+
+- Unit tests (Vitest) for logic, in `tests/unit`.
+- Playwright e2e for anything on screen, in `tests/e2e`, on desktop Chromium and iPhone WebKit. The iPhone project only runs the files matched by `testMatch` in `playwright.config.ts`, so add yours there.
+- API contract tests for every endpoint: valid key, revoked key, no key, and the right actor in history. `tests/e2e/agents.spec.ts` shows how.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Screens (server components) | `src/app/(app)`, sign-in in `src/app/login` |
+| Server actions, used by the screens | `src/app/actions.ts` |
+| Agent REST API | `src/app/api/v1`, wrapped by `withAgent` in `src/lib/api.ts` |
+| Data layer, one file per area | `src/lib/repo` |
+| Input validation (Zod), one file per area | `src/lib/schemas` |
+| Database connection, `tx` and `Via` | `src/lib/db.ts` |
+| Owner sign-in and sessions | `src/lib/auth.ts`, `src/lib/session.ts`, `src/proxy.ts` |
+| Shared UI | `src/components` |
+| Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
+| Tests | `tests/unit`, `tests/e2e` |
+
+## Running it
+
+You need Node 22 and a plain Postgres (16 or newer) on port 5432, user and password both `postgres`. No Docker or Supabase CLI.
+
+In a Claude cloud container, Postgres is installed but stopped. As root:
+
+```sh
+pg_ctlcluster 16 main start
+su postgres -c "psql -c \"alter user postgres password 'postgres'\""
+```
+
+Then, anywhere:
+
+```sh
+export PGPASSWORD=postgres
+createdb -h localhost -U postgres orchestra_dev    # for npm run dev
+createdb -h localhost -U postgres orchestra_test   # for e2e, WIPED on every run
+
+npm ci
+cp .env.example .env.local
+set -a; . ./.env.local; set +a   # the migrate script doesn't read .env.local itself
+npm run migrate
+npm run dev                      # http://localhost:3000, password is in .env.local
+```
+
+Before you push, run what CI runs:
+
+```sh
+npm run typecheck
+npm run lint
+npm run test:unit
+npx next build        # e2e tests the last build, so rebuild after every change
+npx playwright test
+```
+
+- `npm run build` also runs migrations on whatever database is configured. Use `npx next build` for tests.
+- First time on your own machine: `npx playwright install chromium webkit`.
+- In a Claude cloud container, don't install browsers. Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium E2E_SKIP_WEBKIT=1 npx playwright test`. WebKit isn't available there, so CI covers the iPhone tests. Check that CI is green before you call the task done.
+- `E2E_DATABASE_URL` and `E2E_PORT` change the test database and port (default 3100). Never point `E2E_DATABASE_URL` at a database you want to keep. Outside CI, Playwright reuses a server already on that port, so stop old ones first.
