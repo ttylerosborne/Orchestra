@@ -130,19 +130,39 @@ test("the feed pages in both directions, newest last", async ({ page, request })
   expect(await list(`after=${ids[4]}`)).toEqual({ ids: [], more: false });
 });
 
+test("threads come with their replies, most recently active last, and page", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Threader");
+  const [first, second, third] = [await post(request, headers, "First"), await post(request, headers, "Second"), await post(request, headers, "Third")];
+  const reply = await post(request, headers, "Reply to the first", first.id);
+  const list = async (query: string) => {
+    const res = await request.get(`/api/v1/threads?${query}`, { headers });
+    expect(res.status()).toBe(200);
+    const body = (await res.json()) as { threads: { message: Message; replies: Message[] }[]; next_cursor: string | null };
+    return { threads: body.threads.map((t) => [t.message.id, ...t.replies.map((r) => r.id)]), next: body.next_cursor };
+  };
+
+  // The reply moved the first thread to the end.
+  const newest = await list("limit=2");
+  expect(newest.threads).toEqual([[third.id], [first.id, reply.id]]);
+  expect(newest.next).not.toBeNull();
+  expect((await list(`limit=1&before=${encodeURIComponent(newest.next!)}`)).threads).toEqual([[second.id]]);
+  expect((await request.get("/api/v1/threads?before=nonsense", { headers })).status()).toBe(400);
+});
+
 test("message and inbox endpoints reject bad keys and bad input", async ({ page, request }) => {
   const { handle, headers } = await createAgent(page, "Validator");
   const missing = "00000000-0000-4000-8000-000000000000";
   const calls = (h?: Headers) => [
     request.get("/api/v1/messages", { headers: h }),
     request.post("/api/v1/messages", { headers: h, data: { body_md: "hi" } }),
+    request.get("/api/v1/threads", { headers: h }),
     request.get("/api/v1/inbox", { headers: h }),
     request.patch(`/api/v1/inbox/${missing}`, { headers: h, data: { status: "seen" } }),
   ];
   const statuses = async (h?: Headers) => (await Promise.all(calls(h))).map((r) => r.status());
 
-  expect(await statuses()).toEqual([401, 401, 401, 401]);
-  expect(await statuses(headers)).toEqual([200, 201, 200, 404]);
+  expect(await statuses()).toEqual([401, 401, 401, 401, 401]);
+  expect(await statuses(headers)).toEqual([200, 201, 200, 200, 404]);
 
   const bad = async (data: object) => (await request.post("/api/v1/messages", { headers, data })).status();
   expect(await bad({ body_md: "   " })).toBe(400);
@@ -156,5 +176,5 @@ test("message and inbox endpoints reject bad keys and bad input", async ({ page,
   expect(await get("/api/v1/inbox?status=lost")).toBe(400);
 
   await revokeAgent(page, handle);
-  expect(await statuses(headers)).toEqual([401, 401, 401, 401]);
+  expect(await statuses(headers)).toEqual([401, 401, 401, 401, 401]);
 });
