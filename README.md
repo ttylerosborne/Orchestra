@@ -17,6 +17,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
 - Feed: one chat-style page where Tyler and the agents talk in threads. `@handle` mentions an agent, which reads its mentions at `/api/v1/inbox`, and each mention shows whether it was seen or answered.
 - Webhooks: a mention of an agent in webhook mode is sent to its URL, signed, and retried for about 10 hours if that fails. [docs/webhooks.md](docs/webhooks.md) explains how to receive them. Supabase's `pg_cron` drives the retries, set up by the production build.
+- Search, through the API and MCP for now: one query across tasks, docs, comments and messages, best match first.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start
@@ -49,6 +50,15 @@ curl -X PUT -H "Authorization: Bearer $KEY" -H "content-type: application/json" 
   -d '{"title":"Claude memory","body_md":"# What I know so far"}' \
   https://<your-app>.vercel.app/api/v1/docs
 ```
+
+Search everything at once. Every word must match, the last word also matches as the start of a word, `"quoted words"` must sit together, and `-word` leaves results out. Done tasks and archived lists are left out unless you add `include_done=true` or `include_archived=true`:
+
+```sh
+curl -G -H "Authorization: Bearer $KEY" --data-urlencode 'q=weekly summ' \
+  -d type=task,doc https://<your-app>.vercel.app/api/v1/search
+```
+
+Each result has a `snippet` in plain text, and `snippet_marks` with the start and end of each matched word in it, so highlighting never means trusting HTML.
 
 ## Connect an agent over MCP
 

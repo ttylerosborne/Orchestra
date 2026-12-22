@@ -389,27 +389,48 @@ for (const kind of ERAS) {
       await callError(client, "list_tasks", { status: ["finished"] });
     });
 
-    test("search finds tasks and docs by their words", async ({ page, baseURL }) => {
-      const { client } = await setup(page, baseURL);
+    test("search finds tasks, docs, comments and messages by their words", async ({ page, baseURL }) => {
+      const { agent, client } = await setup(page, baseURL);
       const word = `zebra${Date.now().toString(36)}`;
       const { task } = await call(client, "create_task", { title: `Feed the ${word}`, notes_md: "At the zoo" });
       const inNotes = (await call(client, "create_task", { title: "Something else", notes_md: `Mentions the ${word} once` })).task;
       const { doc } = await call(client, "upsert_doc", { title: `All about the ${word}`, body_md: "Stripes." });
+      const { comment } = await call(client, "add_comment", { task: String(inNotes.number), body_md: `The ${word} ate` });
+      const { message } = await call(client, "post_message", { body_md: `Who has the ${word}?` });
       await call(client, "create_task", { title: "Unrelated" });
 
-      const { results } = await call(client, "search", { query: word });
-      expect(results).toHaveLength(3);
-      expect(results).toEqual(
+      const found = await call(client, "search", { query: word });
+      expect(found).toMatchObject({ query: word, loosened_to: null, has_more: false, counts: { task: 2, doc: 1, comment: 1, message: 1 } });
+      expect(found.results).toHaveLength(5);
+      expect(found.results).toEqual(
         expect.arrayContaining([
-          { type: "task", number: task.number, id: task.id, title: task.title, status: "todo", list_name: task.list_name },
-          expect.objectContaining({ type: "task", id: inNotes.id }),
-          { type: "doc", number: doc.number, id: doc.id, title: doc.title, list_name: null },
+          expect.objectContaining({ type: "task", number: task.number, id: task.id, title: task.title, status: "todo", snippet: "At the zoo", exact: false }),
+          expect.objectContaining({ type: "task", id: inNotes.id, snippet: `Mentions the ${word} once` }),
+          expect.objectContaining({ type: "doc", number: doc.number, id: doc.id, title: doc.title, list: null }),
+          expect.objectContaining({
+            type: "comment", id: comment.id, snippet: `The ${word} ate`,
+            task: { id: inNotes.id, number: inNotes.number, title: "Something else" }, author: expect.objectContaining({ handle: agent.handle }),
+          }),
+          expect.objectContaining({ type: "message", id: message.id, snippet: `Who has the ${word}?`, author: expect.objectContaining({ handle: agent.handle }) }),
         ]),
       );
+      // Positions and web links are for screens, not for agents.
+      for (const key of ["snippet_marks", "url", "rank"]) expect(found.results[0]).not.toHaveProperty(key);
 
-      expect((await call(client, "search", { query: `${word} -zoo` })).results.map((r: Json) => r.id).sort()).toEqual([inNotes.id, doc.id].sort());
+      // The same filters as the REST endpoint.
+      expect((await call(client, "search", { query: word, type: ["doc", "message"] })).results.map((r: Json) => r.id).sort()).toEqual([doc.id, message.id].sort());
+      expect((await call(client, "search", { query: `${word} -zoo`, type: ["task", "doc"] })).results.map((r: Json) => r.id).sort()).toEqual([inNotes.id, doc.id].sort());
+      await call(client, "update_task", { task: String(task.number), status: "done" });
+      expect((await call(client, "search", { query: word, type: ["task"] })).results.map((r: Json) => r.id)).toEqual([inNotes.id]);
+      expect((await call(client, "search", { query: word, type: ["task"], include_done: true })).results).toHaveLength(2);
+      expect((await call(client, "search", { query: `#${task.number}` })).results[0]).toMatchObject({ id: task.id, exact: true });
+      const paged = await call(client, "search", { query: word, limit: 2, offset: 2 });
+      expect(paged.results).toHaveLength(2);
+      expect(paged.has_more).toBe(false);
+
       expect((await call(client, "search", { query: `nothing${word}here` })).results).toEqual([]);
       await callError(client, "search", { query: "" });
+      await callError(client, "search", { query: word, type: ["file"] });
     });
 
     test("upsert_doc creates a doc, then overwrites it by title, under the agent's name", async ({ page, baseURL }) => {

@@ -23,4 +23,5 @@ export {
   updateDoc,
   upsertDoc,
 } from "./docs";
+export { search } from "./search";
 export { listActivity } from "./activity";

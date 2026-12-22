@@ -10,6 +10,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1": "This list",
       "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
+      "GET /api/v1/search": "One search across tasks, docs, comments and messages, best match first. All words must match, \"quoted words\" must be next to each other, -word leaves results out, and the last word also matches as the start of a word. A task number (12 or #12) puts that task first. Leaves out done tasks and archived lists unless asked, and always leaves out deleted items. Query: q (required), type (comma separated: task,doc,comment,message), list_id, status (comma separated, tasks and their comments only), include_done=true, include_archived=true, limit (default 20, max 50), offset. Returns results (type, id, title, snippet, snippet_marks, url, rank and more), counts for each type, has_more and loosened_to",
       "GET /api/v1/lists": "All lists",
       "POST /api/v1/lists": "Create a list. Body: { name }",
       "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, due_before=YYYY-MM-DD, q (full-text), limit",
@@ -44,6 +45,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/docs/:id/activity": "Change history, newest first. An edit has the old body in changes.body_md.from, so PATCH that back to undo it. Query: limit (default 20, max 100)",
     },
     values: {
+      search_type: ["task", "doc", "comment", "message"],
       status: ["todo", "doing", "waiting", "done"],
       priority: ["urgent", "high", "normal", "low", null],
       mention_status: ["pending", "delivered", "seen", "replied", "failed"],
