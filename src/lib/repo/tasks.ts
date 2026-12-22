@@ -92,30 +92,41 @@ export async function createTask(actor: Actor, input: TaskCreate, via: Via): Pro
 
 export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, via: Via): Promise<Task> {
   const task = await getTask(ref);
-  if (patch.list_id && patch.list_id !== task.list_id) {
-    if (task.parent_id) throw new ValidationError("move the parent task instead");
-    await requireOpenList(patch.list_id);
+  const parentId = patch.parent_id === undefined ? task.parent_id : patch.parent_id;
+  let listId = patch.list_id ?? task.list_id;
+  if (parentId && parentId !== task.parent_id) {
+    if (parentId === task.id) throw new ValidationError("A task can't be its own subtask.");
+    const parent = await getTask(parentId);
+    if (parent.parent_id) throw new ValidationError(`"${parent.title}" is a subtask itself, and subtasks only go one level deep. Pick a normal task.`);
+    if (task.subtask_count > 0) {
+      throw new ValidationError(`"${task.title}" has subtasks of its own, and subtasks only go one level deep. Make those normal tasks first.`);
+    }
+    if (patch.list_id && patch.list_id !== parent.list_id) throw new ValidationError("a subtask lives in its parent's list");
+    listId = parent.list_id;
+  } else if (parentId && listId !== task.list_id) {
+    throw new ValidationError("move the parent task instead");
   }
-  const allowed = ["list_id", "title", "notes_md", "status", "priority", "due_date", "position"] as const;
+  if (listId !== task.list_id) await requireOpenList(listId);
+  const allowed = ["parent_id", "title", "notes_md", "status", "priority", "due_date", "position"] as const;
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of allowed) if (k in patch) values[k] = patch[k as keyof TaskUpdate] ?? null;
-  const listId = patch.list_id ?? task.list_id;
+  if (listId !== task.list_id) values.list_id = listId;
   await tx(via, async (sql) => {
     if (patch.after_id !== undefined) {
       const siblings = await sql<{ id: string; position: number }[]>`
         select id, position from tasks
-        where list_id = ${listId} and parent_id is not distinct from ${task.parent_id} and deleted_at is null and id <> ${task.id}
+        where list_id = ${listId} and parent_id is not distinct from ${parentId} and deleted_at is null and id <> ${task.id}
         order by position, number
         for update`;
       values.position = await positionAfter(sql, "tasks", siblings, patch.after_id, "after_id must be another task in the same list, at the same level");
-    } else if (listId !== task.list_id && patch.position === undefined) {
+    } else if ((listId !== task.list_id || parentId !== task.parent_id) && patch.position === undefined) {
       const [end] = await sql<{ position: number }[]>`
         select coalesce(max(position) + 1, 0) as position from tasks where list_id = ${listId} and deleted_at is null`;
-      values.position = end.position; // a moved task goes to the end of its new list
+      values.position = end.position; // a moved task goes to the end of where it landed
     }
     await sql`update tasks set ${sql(values)} where id = ${task.id}`;
     if (values.list_id) {
-      await sql`update tasks set list_id = ${values.list_id as string}, updated_by = ${actor.id} where parent_id = ${task.id}`;
+      await sql`update tasks set list_id = ${listId}, updated_by = ${actor.id} where parent_id = ${task.id}`;
     }
   });
   return getTask(task.id);

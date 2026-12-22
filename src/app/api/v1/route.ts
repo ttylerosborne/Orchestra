@@ -20,7 +20,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, priority (comma separated: urgent,high,normal,low,none), due (overdue, today, week = today through Sunday, none = no date), due_before=YYYY-MM-DD, sort (priority by default, or manual = the order tasks were dragged into), q (full-text), limit",
       "POST /api/v1/tasks": "Create a task. Body: { title, list_id?, parent_id?, notes_md?, status?, priority?, due_date? }",
       "GET /api/v1/tasks/:id": "One task with its subtasks. :id is the uuid or the task number",
-      "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id, position, after_id }. after_id puts the task right after another in the same list, or first when null. Moving a task to another list_id takes its subtasks along",
+      "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id, parent_id, position, after_id }. parent_id makes it a subtask, or a normal task when null. after_id puts the task right after another in the same list, or first when null. Moving a task to another list_id takes its subtasks along",
       "DELETE /api/v1/tasks/:id": "Delete a task and its subtasks",
       "GET /api/v1/tasks/:id/comments": "Comments on a task",
       "POST /api/v1/tasks/:id/comments": "Add a comment. Body: { body_md }",

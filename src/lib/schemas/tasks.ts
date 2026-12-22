@@ -55,6 +55,7 @@ export type TaskCreate = z.infer<typeof taskCreateSchema>;
 export const taskUpdateSchema = z
   .object({
     list_id: z.string().uuid(),
+    parent_id: z.string().uuid().nullable().describe("Makes the task a subtask of this one, or a normal task when null"),
     title: z.string().trim().min(1).max(500),
     notes_md: z.string().max(100_000),
     status: z.enum(STATUSES),

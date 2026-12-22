@@ -149,10 +149,12 @@ export const MCP_TOOLS = [
     name: "update_task",
     title: "Update a task",
     description:
-      "Change a task: its status, title, notes, priority, due date or list. Send only the fields that change. " +
+      "Change a task: its status, title, notes, priority, due date, list, parent or place in the list. Send only the fields that change. " +
       "notes_md replaces the whole notes, so read the task first if you mean to add to them, or use add_comment for progress and questions. " +
       'Set status to "doing" when you start and "done" when you finish. "waiting" means it is blocked on someone else. ' +
-      "priority and due_date can be null to clear them. Returns the task as it now is. The change is recorded under your name.",
+      "priority and due_date can be null to clear them. " +
+      "parent_id (a task's id) makes it a subtask of that task, and null makes it a task of its own again. " +
+      "after_id (a task's id) puts it right after that task in the same list, and null puts it first. Returns the task as it now is. The change is recorded under your name.",
     input: z.object({ task: taskRef, ...taskUpdateSchema.shape }),
     readOnly: false,
     rest: ["PATCH /api/v1/tasks/:id"],

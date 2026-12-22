@@ -137,6 +137,19 @@ export async function reorderTaskAction(id: string, afterId: string | null) {
   revalidatePath("/", "layout");
 }
 
+/** Makes a task a subtask of another, or a normal task when parent_id is empty. */
+export async function setParentAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  try {
+    await repo.updateTask(me, str(fd, "id")!, taskUpdateSchema.parse({ parent_id: str(fd, "parent_id") || null }), "web");
+  } catch (e) {
+    if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  return {};
+}
+
 export async function toggleDoneAction(fd: FormData) {
   const me = await requireOwner();
   const id = str(fd, "id")!;
