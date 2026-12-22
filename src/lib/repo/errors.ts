@@ -12,3 +12,5 @@ export class FileRefusedError extends ValidationError {
 }
 /** File storage has no settings yet, or they are wrong. */
 export class StorageNotReadyError extends Error {}
+/** Someone else changed the row since the caller read it. */
+export class ConflictError extends Error {}

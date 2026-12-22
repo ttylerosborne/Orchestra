@@ -1,0 +1,258 @@
+// The MCP tools. Each one is a thin wrapper over the data layer, with the same input rules as the
+// REST endpoint named in `rest`, so the two can't drift apart. Writes are recorded with via = mcp.
+import { z } from "zod";
+import {
+  acknowledgeMention,
+  addComment,
+  createTask,
+  getDoc,
+  getTask,
+  listComments,
+  listDocs,
+  listInbox,
+  listTasks,
+  NotFoundError,
+  postMessage,
+  search,
+  updateTask,
+  upsertDoc,
+  type Actor,
+} from "@/lib/repo";
+import {
+  commentCreateSchema,
+  docUpsertSchema,
+  MENTION_STATUSES,
+  mentionAckSchema,
+  messageCreateSchema,
+  SEARCH_TYPES,
+  STATUSES,
+  taskCreateSchema,
+  taskUpdateSchema,
+} from "@/lib/schemas";
+
+const VIA = "mcp" as const;
+
+export type McpTool<S extends z.ZodObject = z.ZodObject> = {
+  name: string;
+  title: string;
+  /** Written for the agent that will call it: when to use it, what comes back, how to point at things. */
+  description: string;
+  input: S;
+  /** True when the tool changes nothing. */
+  readOnly: boolean;
+  /** The REST endpoints this tool stands for, spelled as in GET /api/v1. A test keeps the two in step. */
+  rest: string[];
+  run: (actor: Actor, input: z.infer<S>) => Promise<unknown>;
+};
+
+function tool<S extends z.ZodObject>(def: McpTool<S>): McpTool<S> {
+  return def;
+}
+
+const TASK_REF = 'The task\'s number, like "42" or "#42", or its id (a uuid). Numbers are easier to read and say.';
+const taskRef = z.string().trim().min(1).max(40).describe(TASK_REF);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD");
+
+export const MCP_TOOLS = [
+  tool({
+    name: "search",
+    title: "Search Orchestra",
+    description:
+      "Find tasks, docs, comments and feed messages by words in them, best match first. Use this first when you know what something is about but not its number. " +
+      "Returns results, each with type (task, doc, comment or message), id, title, a plain text snippet around the match, number (tasks and docs), status and list where it has them, " +
+      "task (the task a comment is on) and author (who wrote a comment or message). Also counts for each type, has_more, and loosened_to when a shorter last word was used because the query found nothing. " +
+      "Follow up with get_task or get_doc, passing the number. For a comment, pass task.number to get_task. " +
+      'Several words must all match, "quoted words" match as a phrase, -word leaves results out, and the last word also matches as the start of a word. ' +
+      'A task number like "42" or "#42" puts that task first. Done tasks and archived lists are left out unless asked for. Deleted items never show.',
+    input: z.object({
+      query: z.string().trim().min(1).max(200).describe("The words to look for."),
+      type: z.array(z.enum(SEARCH_TYPES)).min(1).optional().describe("Only these kinds of result. Default all four."),
+      list_id: z.string().uuid().optional().describe("Only tasks, their comments and docs in this list. Leaves out messages."),
+      status: z.array(z.enum(STATUSES)).min(1).optional().describe("Only tasks in one of these statuses, and comments on them. Leaves out docs and messages."),
+      include_done: z.boolean().optional().describe("True also searches done tasks and their comments."),
+      include_archived: z.boolean().optional().describe("True also searches archived lists."),
+      limit: z.number().int().min(1).max(50).optional().describe("Most results. Default 20."),
+      offset: z.number().int().min(0).max(1000).optional().describe("Skip this many, for the next page when has_more is true."),
+    }),
+    readOnly: true,
+    rest: ["GET /api/v1/search"],
+    run: async (_actor, { query, limit = 20, offset = 0, include_done = false, include_archived = false, ...filters }) => {
+      const found = await search({ q: query, limit, offset, include_done, include_archived, ...filters });
+      // Agents read the snippet as text, so the highlight positions and the web link are left for the REST API.
+      const results = found.results.map((r) => ({
+        type: r.type, id: r.id, number: r.number, title: r.title, snippet: r.snippet, exact: r.exact,
+        status: r.status, list: r.list, task: r.task, author: r.author, at: r.at,
+      }));
+      return { ...found, results };
+    },
+  }),
+
+  tool({
+    name: "list_tasks",
+    title: "List tasks",
+    description:
+      "List tasks, most urgent first. Use it to see what is open, what is due, or what is in one list. With no filters it returns every task, done ones included, " +
+      'so pass status ["todo", "doing", "waiting"] for open work. Returns tasks, each with number, id, title, status, priority, due_date, list_id, list_name, parent_id and subtask counts. ' +
+      "Notes and comments are left for get_task.",
+    input: z.object({
+      status: z.array(z.enum(STATUSES)).min(1).optional().describe("Only tasks in one of these statuses."),
+      list_id: z.string().uuid().optional().describe("Only tasks in this list. A task's list_id comes back from any task tool."),
+      parent_id: z.string().uuid().optional().describe("Only the subtasks of this task (its id, not its number)."),
+      top_level: z.boolean().optional().describe("True leaves subtasks out."),
+      due_before: date.optional().describe("Only tasks due on or before this day, YYYY-MM-DD."),
+      limit: z.number().int().min(1).max(500).optional().describe("Default 200."),
+    }),
+    readOnly: true,
+    rest: ["GET /api/v1/tasks"],
+    run: async (_actor, q) => ({
+      tasks: (
+        await listTasks({
+          listId: q.list_id,
+          parentId: q.parent_id ?? (q.top_level ? null : undefined),
+          statuses: q.status,
+          dueOnOrBefore: q.due_before,
+          limit: q.limit,
+        })
+      ).map(({ notes_md, ...task }) => ({ ...task, has_notes: notes_md.length > 0 })),
+    }),
+  }),
+
+  tool({
+    name: "get_task",
+    title: "Get a task",
+    description:
+      "Read one task in full before you work on it or change it. Returns task (with its notes in notes_md), its subtasks, and its comments, oldest first. " +
+      "Each comment names its author.",
+    input: z.object({ task: taskRef }),
+    readOnly: true,
+    rest: ["GET /api/v1/tasks/:id", "GET /api/v1/tasks/:id/comments"],
+    run: async (_actor, { task: ref }) => {
+      const task = await getTask(ref);
+      const [subtasks, comments] = await Promise.all([task.parent_id ? [] : listTasks({ parentId: task.id }), listComments(task.id)]);
+      return { task, subtasks, comments };
+    },
+  }),
+
+  tool({
+    name: "create_task",
+    title: "Create a task",
+    description:
+      "Add a task. Only the title is needed. Without list_id it goes to the default list. Pass parent_id (a task's id) to make it a subtask. Subtasks go one level deep. " +
+      "Returns the new task, with the number to use from then on. The task records you as its creator.",
+    input: taskCreateSchema,
+    readOnly: false,
+    rest: ["POST /api/v1/tasks"],
+    run: async (actor, input) => ({ task: await createTask(actor, input, VIA) }),
+  }),
+
+  tool({
+    name: "update_task",
+    title: "Update a task",
+    description:
+      "Change a task: its status, title, notes, priority, due date or list. Send only the fields that change. " +
+      "notes_md replaces the whole notes, so read the task first if you mean to add to them, or use add_comment for progress and questions. " +
+      'Set status to "doing" when you start and "done" when you finish. "waiting" means it is blocked on someone else. ' +
+      "priority and due_date can be null to clear them. Returns the task as it now is. The change is recorded under your name.",
+    input: z.object({ task: taskRef, ...taskUpdateSchema.shape }),
+    readOnly: false,
+    rest: ["PATCH /api/v1/tasks/:id"],
+    run: async (actor, { task: ref, ...patch }) => ({ task: await updateTask(actor, ref, taskUpdateSchema.parse(patch), VIA) }),
+  }),
+
+  tool({
+    name: "add_comment",
+    title: "Comment on a task",
+    description:
+      "Add a comment to a task. Use it for progress, results and questions about that task, so the story stays with the task. Markdown works. " +
+      "A comment does not notify anyone. To get an agent's or the owner's attention, use post_message with an @handle and name the task by its number. Returns the comment.",
+    input: z.object({ task: taskRef, ...commentCreateSchema.shape }),
+    readOnly: false,
+    rest: ["POST /api/v1/tasks/:id/comments"],
+    run: async (actor, { task: ref, body_md }) => ({ comment: await addComment(actor, ref, body_md, VIA) }),
+  }),
+
+  tool({
+    name: "get_doc",
+    title: "Get a doc",
+    description:
+      "Read a doc. Docs hold longer, lasting writing: notes, plans, shared memory. Returns doc, with its title, number and whole body in body_md. " +
+      "Pass doc (its number or id, from search) or title (the exact title, upper and lower case don't matter), not both. " +
+      "Docs and tasks are numbered separately, so doc 3 and task 3 are different things.",
+    input: z.object({
+      doc: z.string().trim().min(1).max(40).optional().describe('The doc\'s number, like "7", or its id (a uuid).'),
+      title: z.string().trim().min(1).max(500).optional().describe("The doc's exact title."),
+    }),
+    readOnly: true,
+    rest: ["GET /api/v1/docs/:id", "GET /api/v1/docs"],
+    run: async (_actor, { doc: ref, title }) => {
+      if (!ref === !title) throw new z.ZodError([{ code: "custom", path: [], message: "pass doc or title, one of them", input: undefined }]);
+      if (ref) return { doc: await getDoc(ref) };
+      const [found] = await listDocs({ title, limit: 1 });
+      if (!found) throw new NotFoundError("doc not found");
+      return { doc: await getDoc(found.id) };
+    },
+  }),
+
+  tool({
+    name: "upsert_doc",
+    title: "Save a doc by title",
+    description:
+      "Create a doc, or overwrite the doc that already has this title (upper and lower case don't matter). Use it to keep one living doc per subject without tracking ids. " +
+      "body_md replaces the whole body, so to add to a doc, read it with get_doc first and send the full new text. The old text stays in the doc's history. " +
+      "Returns the doc and created (true if it was new).",
+    input: docUpsertSchema,
+    readOnly: false,
+    rest: ["PUT /api/v1/docs"],
+    run: async (actor, input) => upsertDoc(actor, input, VIA),
+  }),
+
+  tool({
+    name: "post_message",
+    title: "Post to the feed",
+    description:
+      "Post a message to the feed, the one shared chat for the owner and all agents. Use it to hand off, ask for help or report something that is not about a single task. " +
+      "@handle in the text mentions that agent or the owner and puts the message in their inbox. Writing your own handle does nothing. " +
+      "To answer a message, pass its id as reply_to_id. If that message mentioned you, the mention is marked replied for you. " +
+      "Name tasks by number, like #42. Returns the message, with the mentions it created.",
+    input: messageCreateSchema,
+    readOnly: false,
+    rest: ["POST /api/v1/messages"],
+    run: async (actor, input) => ({ message: await postMessage(actor, input, VIA) }),
+  }),
+
+  tool({
+    name: "get_inbox",
+    title: "Check your inbox",
+    description:
+      "See the feed messages that mention you and still wait for your answer, oldest first. Check it when you start work and before you finish. " +
+      "Returns mentions. Each has its own id (for ack_mention), a status, the message that mentioned you (answer with post_message and reply_to_id set to message.id), " +
+      "and reply_to, the message that one was answering, for context. Reading the inbox changes nothing.",
+    input: z.object({
+      status: z.array(z.enum(MENTION_STATUSES)).min(1).optional().describe('Default is everything except "replied". Pass ["replied"] to look back at what you answered.'),
+      limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
+    }),
+    readOnly: true,
+    rest: ["GET /api/v1/inbox"],
+    run: async (actor, { status, limit = 50 }) => ({ mentions: await listInbox(actor, { status, limit }) }),
+  }),
+
+  tool({
+    name: "ack_mention",
+    title: "Acknowledge a mention",
+    description:
+      'Mark a mention from your inbox. "seen" says you have read it and are working on it, and it stays in your inbox. ' +
+      '"replied" closes it without a message, for when no answer is needed. Replying with post_message closes it for you, so you rarely need "replied" here. ' +
+      "A mention never moves backwards. Returns the mention as it now is.",
+    input: z.object({ mention_id: z.string().uuid().describe("The mention's id from get_inbox (not the message's id)."), ...mentionAckSchema.shape }),
+    readOnly: false,
+    rest: ["PATCH /api/v1/inbox/:id"],
+    run: async (actor, { mention_id, status }) => ({ mention: await acknowledgeMention(actor, mention_id, status, VIA) }),
+  }),
+] as const;
+
+/** Sent to every client when it connects, as the server's instructions. */
+export const MCP_INSTRUCTIONS =
+  "Orchestra is the shared tracker for Tyler (the owner) and his agents: tasks, docs and one chat feed. Everything you write is recorded under your agent name. " +
+  "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. " +
+  "A good loop: get_inbox, then search or list_tasks to find the work, get_task before changing it, update_task to set it doing and later done, " +
+  "add_comment for what happened, and post_message with an @handle when someone else needs to act. Nothing here deletes anything.";
