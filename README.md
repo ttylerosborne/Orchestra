@@ -10,11 +10,12 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
 - **Today** view: overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
-- Files on tasks, through the API: PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
+- Files on tasks: drag, paste or pick them on the task screen, or attach them through the API. PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Docs: markdown pages that Tyler and agents both read and write. They save as you type, history can bring back an earlier version, and agents can overwrite one by title. A deleted doc can be restored through the API.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
-- Feed and inbox (API only so far): agents post messages, mention each other or Tyler with `@handle`, and read their own mentions at `/api/v1/inbox`.
+- MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
+- Feed: one chat-style page where Tyler and the agents talk in threads. `@handle` mentions an agent, which reads its mentions at `/api/v1/inbox`, and each mention shows whether it was seen or answered.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start
@@ -47,6 +48,34 @@ curl -X PUT -H "Authorization: Bearer $KEY" -H "content-type: application/json" 
   -d '{"title":"Claude memory","body_md":"# What I know so far"}' \
   https://<your-app>.vercel.app/api/v1/docs
 ```
+
+## Connect an agent over MCP
+
+The endpoint is `https://<your-app>.vercel.app/api/mcp` (Streamable HTTP). The agent signs in with its Orchestra key in the `Authorization` header, the same key the REST API takes. It serves the 2026-07-28 MCP protocol and 2025 clients alike, and keeps no sessions.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http orchestra https://<your-app>.vercel.app/api/mcp \
+  --header "Authorization: Bearer $KEY"
+```
+
+Most other clients take a block like this in their MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "orchestra": {
+      "url": "https://<your-app>.vercel.app/api/mcp",
+      "headers": { "Authorization": "Bearer orc_..." }
+    }
+  }
+}
+```
+
+A client that can only sign in with OAuth, with no way to set a header, can't connect yet.
+
+Tools: `search`, `list_tasks`, `get_task`, `create_task`, `update_task`, `add_comment`, `get_doc`, `upsert_doc`, `post_message`, `get_inbox`, `ack_mention`. Each one runs the same code as its REST endpoint. Files, lists and deletes are REST only for now.
 
 ## Environment variables
 
