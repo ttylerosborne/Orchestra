@@ -1,5 +1,6 @@
 // Input validation, one file per area. Import from "@/lib/schemas".
 export * from "./agents";
 export * from "./comments";
+export * from "./docs";
 export * from "./lists";
 export * from "./tasks";

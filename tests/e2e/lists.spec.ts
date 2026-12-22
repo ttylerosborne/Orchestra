@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
-import { addTask, createAgentKey, createList, nyDate, pickUpWithKeyboard, unique } from "./helpers";
+import { addTask, createAgent, createList, nyDate, pickUpWithKeyboard, unique } from "./helpers";
 
 // Lists have no history on screen or in the API yet, so read it from the database.
 async function listHistory(listId: string) {
@@ -79,7 +79,7 @@ test("reorder lists with the keyboard, and the order holds after a reload", asyn
 });
 
 test("archiving hides a list and its tasks from Today and search, and restore brings them back", async ({ page, request }) => {
-  const { headers } = await createAgentKey(page);
+  const { headers } = await createAgent(page, "Test Bot");
   const name = unique("Seasonal");
   const title = unique("Rake");
   const id = await createList(page, name);
@@ -114,7 +114,7 @@ test("archiving hides a list and its tasks from Today and search, and restore br
 });
 
 test("the API manages lists: create, edit, reorder, archive and restore", async ({ page, request }) => {
-  const { headers, handle } = await createAgentKey(page);
+  const { headers, handle } = await createAgent(page, "Test Bot");
   const create = async (name: string, color?: string) =>
     (await (await request.post("/api/v1/lists", { headers, data: { name, color } })).json()).list;
   const patch = (id: string, data: object) => request.patch(`/api/v1/lists/${id}`, { headers, data });
@@ -140,8 +140,9 @@ test("the API manages lists: create, edit, reorder, archive and restore", async 
   expect(await ids("?archived=true")).toContain(b.id);
   expect(await ids("?archived=all")).toEqual(expect.arrayContaining([a.id, b.id]));
   expect((await request.get(`/api/v1/lists/${b.id}`, { headers })).status()).toBe(200);
-  // An archived list takes no new tasks and can't be a place to move to.
+  // An archived list takes no new tasks or docs, and can't be a place to move to.
   expect((await request.post("/api/v1/tasks", { headers, data: { title: "Nope", list_id: b.id } })).status()).toBe(404);
+  expect((await request.post("/api/v1/docs", { headers, data: { title: "Nope", list_id: b.id } })).status()).toBe(404);
   expect((await patch(a.id, { after_id: b.id })).status()).toBe(400);
   await patch(b.id, { archived: false });
   expect(await ids()).toContain(b.id);

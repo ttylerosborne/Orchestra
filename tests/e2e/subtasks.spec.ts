@@ -1,8 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { createAgentKey, createList, nyDate, pickUpWithKeyboard, unique } from "./helpers";
+import { createAgent, createList, nyDate, pickUpWithKeyboard, unique } from "./helpers";
 
 async function setup(page: Page, request: APIRequestContext) {
-  const { headers, handle } = await createAgentKey(page);
+  const { headers, handle } = await createAgent(page, "Test Bot");
   const listId = await createList(page, unique("Projects"));
   const add = async (title: string, parentId?: string, list = listId) =>
     (await (await request.post("/api/v1/tasks", { headers, data: { title, list_id: list, parent_id: parentId } })).json()).task;
