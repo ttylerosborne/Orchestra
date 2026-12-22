@@ -12,6 +12,7 @@ const RESPONSE_TEXT: Record<number, string> = {
   400: "Something in the request is wrong",
   401: "Missing, invalid or revoked key",
   404: "Not found, or deleted",
+  409: "It changed since you read it",
   413: "The file is too big",
   415: "Not a file type Orchestra takes",
   500: "Something went wrong",

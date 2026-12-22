@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { DueChip } from "@/components/DueChip";
+import { Files } from "@/components/Files";
 import { Markdown } from "@/components/Markdown";
 import { NotesEditor } from "@/components/NotesEditor";
 import { ParentForm } from "@/components/ParentForm";
@@ -10,7 +11,7 @@ import { QuickAdd } from "@/components/QuickAdd";
 import { SortableTasks } from "@/components/SortableTasks";
 import { CHIP_EMPTY, PRIORITY_STYLE, STATUS_STYLE } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
-import { attachmentIds, getTask, listActivity, listComments, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
+import { attachmentIds, getTask, listActivity, listComments, listFiles, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
 
 function describe(a: Activity): string {
@@ -50,7 +51,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const today = todayInOwnerTz();
-  const [subtasks, comments, lists, parent, siblings, files] = await Promise.all([
+  const [subtasks, comments, lists, parent, siblings, files, fileIds] = await Promise.all([
     task.parent_id ? Promise.resolve([]) : listTasks({ parentId: task.id, sort: "manual", limit: 500 }),
     listComments(task.id),
     listLists(),
@@ -58,10 +59,11 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     task.parent_id
       ? Promise.resolve([])
       : listTasks({ listId: task.list_id, parentId: null, statuses: ["todo", "doing", "waiting"], sort: "manual", limit: 500 }),
+    listFiles({ type: "task", id: task.id }),
     attachmentIds({ type: "task", id: task.id }),
   ]);
   const candidates = siblings.filter((t) => t.id !== task.id).map((t) => ({ id: t.id, title: t.title }));
-  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...files]);
+  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]);
 
   return (
     <article>
@@ -152,6 +154,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         <h2 className="section-title">Notes</h2>
         <NotesEditor key={task.updated_at} taskId={task.id} initial={task.notes_md} />
       </section>
+
+      <Files owner={{ type: "task", id: task.id }} files={files} />
 
       {!task.parent_id && (
         <section className="mt-8" data-testid="subtasks">

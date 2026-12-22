@@ -1,0 +1,76 @@
+// The MCP endpoint: Orchestra as tools for any agent that speaks MCP, signed in with its API key.
+// Stateless Streamable HTTP, for the 2026-07-28 protocol and for 2025 clients (mcp-handler serves both).
+import { createMcpHandler } from "mcp-handler";
+import { originValidationResponse } from "@modelcontextprotocol/server";
+import { ZodError } from "zod";
+import { actorForApiKey, NotFoundError, ValidationError, type Actor } from "@/lib/repo";
+import { MCP_INSTRUCTIONS, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
+
+function result(data: unknown, isError = false) {
+  // Through JSON once, so dates become strings in both forms of the answer.
+  const plain = JSON.parse(JSON.stringify(data));
+  return { content: [{ type: "text" as const, text: JSON.stringify(plain, null, 2) }], structuredContent: plain, isError };
+}
+
+/** A mistake the agent can fix comes back as a tool error it can read. Anything else is logged and kept vague. */
+function failure(e: unknown) {
+  if (e instanceof ZodError) return result({ error: { code: "invalid_request", message: "The input failed validation", details: e.issues } }, true);
+  if (e instanceof ValidationError) return result({ error: { code: "invalid_request", message: e.message } }, true);
+  if (e instanceof NotFoundError) return result({ error: { code: "not_found", message: e.message } }, true);
+  console.error(e);
+  return result({ error: { code: "internal", message: "Something went wrong" } }, true);
+}
+
+const handler = createMcpHandler(
+  (server) => {
+    for (const tool of MCP_TOOLS as readonly McpTool[]) {
+      server.registerTool(
+        tool.name,
+        {
+          title: tool.title,
+          description: tool.description,
+          inputSchema: tool.input,
+          annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false },
+          _meta: { "orchestra/rest": tool.rest },
+        },
+        async (input, ctx) => {
+          const actor = ctx.http?.authInfo?.extra?.actor as Actor | undefined;
+          if (!actor) return failure(new Error("MCP tool called without an actor"));
+          try {
+            return result(await tool.run(actor, input));
+          } catch (e) {
+            return failure(e);
+          }
+        },
+      );
+    }
+  },
+  { serverInfo: { name: "orchestra", version: "1.0.0" }, instructions: MCP_INSTRUCTIONS, telemetry: false },
+);
+
+function unauthorized() {
+  return Response.json(
+    { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Missing, invalid or revoked API key. Send Authorization: Bearer <key>." } },
+    { status: 401, headers: { "www-authenticate": 'Bearer realm="orchestra"', "cache-control": "no-store" } },
+  );
+}
+
+/** Same key check as the REST API. Cookies are never read here, so a browser session can't be borrowed. */
+async function mcp(req: Request): Promise<Response> {
+  // A browser page on another site must not reach this endpoint (the spec's DNS rebinding rule).
+  // Agents are not browsers and send no Origin, so they pass.
+  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").replace(/:\d+$/, "");
+  const rejected = originValidationResponse(req, [host]);
+  if (rejected) return rejected;
+
+  const auth = req.headers.get("authorization") ?? "";
+  const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
+  const actor = await actorForApiKey(key);
+  if (!actor) return unauthorized();
+
+  // The key itself is not passed on, only who it belongs to.
+  req.auth = { token: "", clientId: actor.handle, scopes: [], extra: { actor } };
+  return handler(req);
+}
+
+export { mcp as GET, mcp as POST, mcp as DELETE };
