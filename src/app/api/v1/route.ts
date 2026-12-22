@@ -3,8 +3,11 @@ import { json, publicActor, withAgent } from "@/lib/api";
 export const GET = withAgent(async (_req, actor) =>
   json({
     name: "Orchestra agent API",
+    openapi: "/api/v1/openapi.json",
     you: publicActor(actor),
     endpoints: {
+      "GET /api/v1": "This list",
+      "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/search": "One search across tasks, docs, comments and messages, best match first. All words must match, \"quoted words\" must be next to each other, and the last word also matches as the start of a word. A task number (12 or #12) puts that task first. Leaves out done tasks and archived lists unless asked, and always leaves out deleted items. Query: q (required), type (comma separated: task,doc,comment,message), list_id, status (comma separated, tasks and their comments only), include_done=true, include_archived=true, limit (default 20, max 50), offset. Returns results (type, id, title, snippet, snippet_marks, url, rank and more), counts for each type, has_more and loosened_to",
       "GET /api/v1/lists": "All lists",
