@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { createAgentKey, createList, nyDate, unique } from "./helpers";
+import { createAgent, createList, nyDate, unique } from "./helpers";
 
 type Seed = { title: string; status?: string; priority?: string; due_date?: string };
 
@@ -23,7 +23,7 @@ const TASKS: Seed[] = [
 ];
 
 async function seed(page: Page, request: APIRequestContext) {
-  const { headers, handle } = await createAgentKey(page);
+  const { headers, handle } = await createAgent(page, "Test Bot");
   const listId = await createList(page, unique("Filters"));
   for (const t of TASKS) {
     const res = await request.post("/api/v1/tasks", { headers, data: { ...t, list_id: listId } });
