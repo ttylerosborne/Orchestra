@@ -9,4 +9,5 @@ export { archiveList, createList, getList, listLists, renameList } from "./lists
 export { createTask, deleteTask, getTask, listTasks, shiftDate, todayView, updateTask } from "./tasks";
 export { addComment, listComments } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, postMessage } from "./messages";
+export { createDoc, deleteDoc, getDoc, listDocs, restoreDoc, updateDoc, upsertDoc } from "./docs";
 export { listActivity } from "./activity";

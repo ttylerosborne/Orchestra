@@ -61,6 +61,31 @@ export type InboxItem = {
   reply_to: Message | null; // what the message answers, for context
 };
 
+export type DocSummary = {
+  id: string;
+  number: number;
+  title: string;
+  list_id: string | null;
+  list_name: string | null;
+  body_length: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  created_by: string;
+  updated_by: string;
+  updated_by_actor: Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+};
+
+export type Doc = DocSummary & { body_md: string };
+
+export type DocFilter = {
+  listId?: string;
+  title?: string; // exact, ignoring case
+  q?: string;
+  deleted?: boolean; // true = only deleted docs
+  limit?: number;
+};
+
 export type Activity = {
   id: number;
   action: string;
