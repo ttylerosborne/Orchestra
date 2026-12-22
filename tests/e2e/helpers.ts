@@ -54,3 +54,11 @@ export async function pickUpWithKeyboard(page: Page, title: string) {
   // A person can't press inside that gap but a test can, so let timers queued before now run first.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)));
 }
+
+/** Revokes an agent's key in Settings. */
+export async function revokeAgent(page: Page, handle: string) {
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${handle}` });
+  await row.getByRole("button", { name: "Revoke key" }).click();
+  await expect(row).toContainText("No active key");
+}
