@@ -159,7 +159,12 @@ export async function finishUploadAction(token: string): Promise<{ error?: strin
 
 export async function deleteFileAction(fd: FormData) {
   const me = await requireOwner();
-  await repo.deleteFile(me, str(fd, "id")!, "web");
+  try {
+    await repo.deleteFile(me, str(fd, "id")!, "web");
+  } catch (e) {
+    // Already removed, by an agent or in another tab. The refresh below takes it off the page.
+    if (!(e instanceof repo.NotFoundError)) throw e;
+  }
   revalidatePath("/", "layout");
 }
 

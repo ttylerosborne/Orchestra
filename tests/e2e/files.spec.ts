@@ -94,8 +94,67 @@ test("drop a file on the page, and paste a picture", async ({ page, isMobile }) 
   await expect(files(page).getByTestId("file")).toContainText("dropped.png");
   // A paste that also carries text belongs in the notes, not in the files.
   await fire("paste", "table.png", "copied cells");
-  await fire("paste", "pasted.png");
+  // Finder puts the file's name on the clipboard as text next to the file.
+  await fire("paste", "pasted.png", "pasted.png");
   await expect(files(page).getByTestId("file").filter({ hasText: "pasted.png" })).toBeVisible();
+  await expect(files(page).getByTestId("file")).toHaveCount(2);
+});
+
+test("removing a file that is already gone just takes it off the page", async ({ page, context }) => {
+  await choose(page, "porch.png", PNG);
+  await expect(files(page).getByTestId("file")).toHaveCount(1);
+  const stale = await context.newPage();
+  await stale.goto(page.url());
+  await expect(files(stale).getByTestId("file")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Remove porch.png" }).click();
+  await expect(files(page).getByTestId("file")).toHaveCount(0);
+  await stale.getByRole("button", { name: "Remove porch.png" }).click();
+  await expect(files(stale).getByTestId("file")).toHaveCount(0);
+  await expect(files(stale).getByRole("button", { name: "Add files" })).toBeVisible();
+});
+
+test("a lost answer to the last upload step is retried, and attaches the file once", async ({ page }) => {
+  let actions = 0;
+  await page.route(page.url(), async (route) => {
+    // Server actions in order: start, then finish. The server saves the file, but its answer never arrives.
+    if (route.request().method() === "POST" && ++actions === 2) {
+      await route.fetch();
+      return route.abort();
+    }
+    return route.fallback();
+  });
+  await choose(page, "porch.png", PNG);
+  await expect(files(page).getByTestId("file")).toHaveCount(1);
+  await expect(files(page).getByTestId("upload")).toHaveCount(0);
+  expect(actions).toBe(3);
+  await page.reload();
+  await expect(files(page).getByTestId("file")).toHaveCount(1);
+});
+
+// Chrome puts a File on the drag when you drag a picture that is already on the page. The automated
+// browser removes it before the drop, so this sends the same events by hand.
+test("dragging a preview around the page doesn't attach a copy", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Mac only");
+  await choose(page, "porch.png", PNG);
+  const img = files(page).getByRole("img", { name: "porch.png" });
+  await expect(img).toBeAttached();
+  const drag = (events: string[], name: string) =>
+    img.evaluate(
+      (el, { events, name, base64 }) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type: "image/png" }));
+        const init = { bubbles: true, cancelable: true, dataTransfer };
+        for (const type of events) el.dispatchEvent(type === "pointerdown" ? new PointerEvent(type, init) : new DragEvent(type, init));
+      },
+      { events, name, base64: PNG_BASE64 },
+    );
+
+  await drag(["pointerdown", "dragstart", "dragover", "drop", "dragend"], "copy.png");
+  // A file from outside still lands afterwards, and it is the only new one.
+  await drag(["dragover", "drop"], "outside.png");
+  await expect(files(page).getByTestId("file").filter({ hasText: "outside.png" })).toBeVisible();
+  await expect(files(page).getByTestId("upload")).toHaveCount(0);
   await expect(files(page).getByTestId("file")).toHaveCount(2);
 });
 
