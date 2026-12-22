@@ -66,6 +66,18 @@ export async function listDeletedTasks(f: TaskFilter = {}): Promise<DeletedTask[
     limit ${limitOf(f)}`;
 }
 
+/** Open tasks first, matched on part of the title or the start of the number, for a picker. */
+export async function suggestTasks(q: string, limit = 8): Promise<Pick<Task, "id" | "number" | "title" | "status">[]> {
+  const like = q.replace(/[\\%_]/g, "\\$&");
+  return db()<Pick<Task, "id" | "number" | "title" | "status">[]>`
+    select t.id, t.number::int as number, t.title, t.status
+    from tasks t join lists l on l.id = t.list_id
+    where t.deleted_at is null and not l.archived
+      and (t.title ilike ${`%${like}%`} or t.number::text like ${`${like}%`})
+    order by t.number::text = ${q} desc, t.status = 'done', t.updated_at desc
+    limit ${limit}`;
+}
+
 /** Accepts a uuid or a task number ("42" or "#42"). */
 export async function getTask(ref: string, opts: { includeDeleted?: boolean } = {}): Promise<Task> {
   const sql = db();
