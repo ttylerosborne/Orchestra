@@ -11,4 +11,5 @@ export { addComment, listComments } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, postMessage } from "./messages";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, startUpload, uploadFile } from "./files";
 export { createDoc, deleteDoc, getDoc, listDocs, restoreDoc, updateDoc, upsertDoc } from "./docs";
+export { search } from "./search";
 export { listActivity } from "./activity";

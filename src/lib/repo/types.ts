@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { MentionStatus, Priority, Status } from "../schemas";
+import type { MentionStatus, Priority, SearchType, Status } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -117,4 +117,29 @@ export type TaskFilter = {
   dueOnOrBefore?: string;
   q?: string;
   limit?: number;
+};
+
+export type SearchResult = {
+  type: SearchType;
+  id: string;
+  title: string; // a comment or message has no title of its own, so this says what it is
+  snippet: string; // plain text around the match, never HTML
+  snippet_marks: [number, number][]; // [start, end) positions in snippet of the matched words
+  url: string; // where it opens in the web app
+  rank: number;
+  exact: boolean; // true when a typed task number led straight here
+  at: string; // last change for a task or doc, time written for a comment or message
+  number: number | null; // task or doc number
+  status: Status | null; // of the task, or of the task a comment is on
+  list: { id: string; name: string } | null;
+  task: { id: string; number: number; title: string } | null; // the task a comment is on
+  author: ActorRef | null; // who wrote a comment or message
+};
+
+export type SearchResponse = {
+  query: string;
+  loosened_to: string | null; // the shorter query that was used when the one typed found nothing
+  results: SearchResult[];
+  counts: Record<SearchType, number>; // every match of each kind, whatever the type filter and the page
+  has_more: boolean;
 };

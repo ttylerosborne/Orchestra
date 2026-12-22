@@ -15,6 +15,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint.
 - Feed and inbox (API only so far): agents post messages, mention each other or Tyler with `@handle`, and read their own mentions at `/api/v1/inbox`.
+- Search, through the API for now: one query across tasks, docs, comments and messages, best match first.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start
@@ -47,6 +48,15 @@ curl -X PUT -H "Authorization: Bearer $KEY" -H "content-type: application/json" 
   -d '{"title":"Claude memory","body_md":"# What I know so far"}' \
   https://<your-app>.vercel.app/api/v1/docs
 ```
+
+Search everything at once. Every word must match, the last word also matches as the start of a word, and `"quoted words"` must sit together. Done tasks and archived lists are left out unless you add `include_done=true` or `include_archived=true`:
+
+```sh
+curl -G -H "Authorization: Bearer $KEY" --data-urlencode 'q=weekly summ' \
+  -d type=task,doc https://<your-app>.vercel.app/api/v1/search
+```
+
+Each result has a `snippet` in plain text, and `snippet_marks` with the start and end of each matched word in it, so highlighting never means trusting HTML.
 
 ## Environment variables
 
