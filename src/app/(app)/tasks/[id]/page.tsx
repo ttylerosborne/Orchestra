@@ -2,12 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
 import { AutoSubmitDate, AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { Files } from "@/components/Files";
 import { Markdown } from "@/components/Markdown";
 import { NotesEditor } from "@/components/NotesEditor";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
-import { attachmentIds, getTask, listActivity, listComments, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
+import { attachmentIds, getTask, listActivity, listComments, listFiles, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
 
 function describe(a: Activity): string {
@@ -45,14 +46,15 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const today = todayInOwnerTz();
-  const [subtasks, comments, lists, parent, files] = await Promise.all([
+  const [subtasks, comments, lists, parent, files, fileIds] = await Promise.all([
     task.parent_id ? Promise.resolve([]) : listTasks({ parentId: task.id }),
     listComments(task.id),
     listLists(),
     task.parent_id ? getTask(task.parent_id) : Promise.resolve(null),
+    listFiles({ type: "task", id: task.id }),
     attachmentIds({ type: "task", id: task.id }),
   ]);
-  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...files]);
+  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]);
 
   return (
     <article>
@@ -125,6 +127,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         <h2 className="section-title">Notes</h2>
         <NotesEditor key={task.updated_at} taskId={task.id} initial={task.notes_md} />
       </section>
+
+      <Files owner={{ type: "task", id: task.id }} files={files} />
 
       {!task.parent_id && (
         <section className="mt-8" data-testid="subtasks">

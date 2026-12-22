@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { passwordMatches, requireOwner } from "@/lib/auth";
 import { safeNextPath } from "@/lib/next-path";
 import * as repo from "@/lib/repo";
-import { agentCreateSchema, commentCreateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema } from "@/lib/schemas";
+import { agentCreateSchema, commentCreateSchema, listCreateSchema, taskCreateSchema, taskUpdateSchema, uploadFinishSchema, uploadStartSchema } from "@/lib/schemas";
 import { SESSION_COOKIE, SESSION_DAYS, createSessionToken } from "@/lib/session";
 
 const str = (fd: FormData, k: string) => {
@@ -120,6 +120,46 @@ export async function addCommentAction(fd: FormData) {
   const me = await requireOwner();
   const { body_md } = commentCreateSchema.parse({ body_md: str(fd, "body_md") });
   await repo.addComment(me, str(fd, "task_id")!, body_md, "web");
+  revalidatePath("/", "layout");
+}
+
+// ---------- files ----------
+
+/** The reason to show when a file can't be added. Anything unexpected is still thrown. */
+function fileProblem(e: unknown): { error: string } {
+  if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError || e instanceof repo.StorageNotReadyError) {
+    return { error: e.message };
+  }
+  throw e;
+}
+
+/** Step one: where the browser sends the bytes. They can't come through here, because Vercel caps request bodies. */
+export async function startUploadAction(owner: repo.FileOwner, input: { filename: string; size_bytes: number }) {
+  const me = await requireOwner();
+  // The schema can't take a size of 0, so an empty file is named here.
+  if (input.size_bytes === 0) return { error: "That file is empty." };
+  try {
+    return await repo.startUpload(me, owner, uploadStartSchema.parse(input));
+  } catch (e) {
+    return fileProblem(e);
+  }
+}
+
+/** Step two: check what arrived and attach it. */
+export async function finishUploadAction(token: string): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  try {
+    await repo.finishUpload(me, uploadFinishSchema.parse({ upload_token: token }).upload_token, "web");
+  } catch (e) {
+    return fileProblem(e);
+  }
+  revalidatePath("/", "layout");
+  return {};
+}
+
+export async function deleteFileAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.deleteFile(me, str(fd, "id")!, "web");
   revalidatePath("/", "layout");
 }
 
