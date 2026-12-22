@@ -167,3 +167,23 @@ test("file links need a sign-in", async ({ page, playwright, baseURL }) => {
   expect(res.headers()["location"]).toContain("/login");
   await anon.dispose();
 });
+
+test("add a picture to a doc while writing, without losing what's typed", async ({ page }) => {
+  await page.goto("/docs");
+  await page.getByLabel("New doc title").fill(unique("Has files"));
+  await page.getByRole("button", { name: "Create doc" }).click();
+  const body = page.getByLabel("Doc body");
+  await body.fill("Before the picture");
+  await choose(page, "porch.png", PNG);
+  await body.pressSequentially(", and during it");
+  await expect(files(page).getByTestId("file")).toContainText("porch.png");
+  await expect(body).toHaveValue("Before the picture, and during it");
+  await expect(page.getByTestId("save-status")).toHaveText("Saved");
+  await expect(page.getByTestId("history")).toContainText("Tyler attached a file");
+
+  await page.reload();
+  await expect(page.getByTestId("doc-view")).toContainText("Before the picture, and during it");
+  await page.getByRole("button", { name: "Remove porch.png" }).click();
+  await expect(files(page).getByTestId("file")).toHaveCount(0);
+  await expect(page.getByTestId("history")).toContainText("Tyler removed a file");
+});

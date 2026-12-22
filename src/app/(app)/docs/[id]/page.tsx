@@ -4,10 +4,12 @@ import { deleteDocAction, updateDocAction } from "@/app/actions";
 import { ActorName } from "@/components/ActorName";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { DocEditor } from "@/components/DocEditor";
+import { Files } from "@/components/Files";
 import { formatTimestamp } from "@/lib/dates";
-import { getDoc, listDocHistory, listLists, NotFoundError, type DocHistoryEntry } from "@/lib/repo";
+import { getDoc, listDocHistory, listFiles, listLists, NotFoundError, type DocHistoryEntry } from "@/lib/repo";
 
 function describe(h: DocHistoryEntry): string {
+  if (h.entity_type === "attachment") return h.action === "created" ? "attached a file" : h.action === "deleted" ? "removed a file" : "updated a file";
   if (h.action === "created") return "created this doc";
   if (h.action === "deleted") return "deleted this doc";
   const parts: string[] = [];
@@ -24,7 +26,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     if (e instanceof NotFoundError) notFound();
     throw e;
   });
-  const [lists, history] = await Promise.all([listLists(), listDocHistory(doc.id)]);
+  const [lists, history, files] = await Promise.all([listLists(), listDocHistory(doc.id), listFiles({ type: "doc", id: doc.id })]);
 
   return (
     <article>
@@ -52,6 +54,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       <div className="mt-4">
         <DocEditor key={doc.id} docId={doc.id} body={doc.body_md} bodyHash={doc.body_hash} />
       </div>
+
+      <Files owner={{ type: "doc", id: doc.id }} files={files} />
 
       <form action={updateDocAction} className="mt-8 max-w-xs">
         <input type="hidden" name="id" value={doc.id} />

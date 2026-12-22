@@ -100,14 +100,15 @@ export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via
   return { doc: await getDoc(id), edit_id };
 }
 
-/** History for the screen. The bodies stay in the database, because every entry can hold two long ones. */
+/** History for the screen, with the doc's files. The bodies stay in the database, because every entry can hold two long ones. */
 export async function listDocHistory(docId: string, limit = 50): Promise<DocHistoryEntry[]> {
   return db()<DocHistoryEntry[]>`
     select g.id::int as id, g.action, g.entity_type, g.entity_id, g.changes - 'body_md' as changes, g.via, g.created_at,
       g.changes->'body_md' is not null as edited_body,
       json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
     from activity_log g join actors a on a.id = g.actor_id
-    where g.entity_type = 'doc' and g.entity_id = ${docId}
+    where (g.entity_type = 'doc' and g.entity_id = ${docId})
+      or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId}))
     order by g.id desc
     limit ${limit}`;
 }

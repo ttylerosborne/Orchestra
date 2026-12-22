@@ -44,7 +44,7 @@ function RemoveButton({ filename }: { filename: string }) {
 
 const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
 
-/** The files on a task: pick, drag onto the page, or paste a picture to add one. */
+/** The files on a task or a doc: pick, drag onto the page, or paste a picture to add one. */
 export function Files({ owner: { type, id }, files }: { owner: FileOwner; files: Attachment[] }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);

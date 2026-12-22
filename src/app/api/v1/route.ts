@@ -42,6 +42,9 @@ export const GET = withAgent(async (_req, actor) =>
         "Save the body from an editor that saves as you type. Body: { body_md, base_hash?, edit_id? }. base_hash is the doc's body_hash when you read it, and you get a 409 if the body changed since. The reply has an edit_id. Send it with the next save to keep one sitting as one history entry",
       "DELETE /api/v1/docs/:id": "Delete a doc. It can be restored",
       "POST /api/v1/docs/:id/restore": "Bring back a deleted doc",
+      "GET /api/v1/docs/:id/files": "Files on a doc",
+      "POST /api/v1/docs/:id/files": "Attach a file up to 4 MB. Body: multipart form with one field, file",
+      "POST /api/v1/docs/:id/files/upload-url": "Attach a file up to 10 MB, step 1. Works like the one for tasks",
       "GET /api/v1/docs/:id/activity": "Change history, newest first. An edit has the old body in changes.body_md.from, so PATCH that back to undo it. Query: limit (default 20, max 100)",
     },
     values: {

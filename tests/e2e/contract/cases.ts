@@ -136,6 +136,17 @@ export const cases: Cases = {
     },
     history: ["doc updated"],
   },
+  "GET /api/v1/docs/:id/files": { call: async (make) => ({ id: (await make.file("doc")).owner_id }) },
+  "POST /api/v1/docs/:id/files": {
+    call: async (make) => ({ id: (await make.doc()).id, file: { name: "note.txt", buffer: Buffer.from("hello") } }),
+    invalid: [{ file: undefined }, { file: { name: "empty.txt", buffer: Buffer.alloc(0) } }],
+    history: ["attachment created"],
+  },
+  "POST /api/v1/docs/:id/files/upload-url": {
+    call: async (make) => ({ id: (await make.doc()).id, data: { filename: "note.txt", size_bytes: 5 } }),
+    invalid: [{ data: {} }, { data: { filename: "note.txt", size_bytes: 0 } }],
+    history: [], // Nothing is attached until step 2.
+  },
   "GET /api/v1/docs/:id/activity": {
     call: async (make) => ({ id: (await make.doc()).id, query: { limit: "5" } }),
     invalid: [{ query: { limit: "101" } }],
