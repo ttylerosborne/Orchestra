@@ -7,6 +7,7 @@ export const cases: Cases = {
   "GET /api/v1": { call: () => ({}) },
   "GET /api/v1/openapi.json": { call: () => ({}) },
   "GET /api/v1/me": { call: () => ({}) },
+  "GET /api/v1/usage": { call: () => ({}) },
 
   "GET /api/v1/lists": {
     call: async (make) => {
@@ -153,6 +154,17 @@ export const cases: Cases = {
       return { id };
     },
     history: ["doc updated"],
+  },
+  "GET /api/v1/docs/:id/files": { call: async (make) => ({ id: (await make.file("doc")).owner_id }) },
+  "POST /api/v1/docs/:id/files": {
+    call: async (make) => ({ id: (await make.doc()).id, file: { name: "note.txt", buffer: Buffer.from("hello") } }),
+    invalid: [{ file: undefined }, { file: { name: "empty.txt", buffer: Buffer.alloc(0) } }],
+    history: ["attachment created"],
+  },
+  "POST /api/v1/docs/:id/files/upload-url": {
+    call: async (make) => ({ id: (await make.doc()).id, data: { filename: "note.txt", size_bytes: 5 } }),
+    invalid: [{ data: {} }, { data: { filename: "note.txt", size_bytes: 0 } }],
+    history: [], // Nothing is attached until step 2.
   },
   "GET /api/v1/docs/:id/activity": {
     call: async (make) => ({ id: (await make.doc()).id, query: { limit: "5" } }),
