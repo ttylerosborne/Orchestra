@@ -31,7 +31,10 @@ const REST_ONLY = [
   "GET /api/v1/me",
   "GET /api/v1/lists",
   "POST /api/v1/lists",
+  "GET /api/v1/lists/:id",
+  "PATCH /api/v1/lists/:id",
   "DELETE /api/v1/tasks/:id",
+  "POST /api/v1/tasks/:id/restore",
   "GET /api/v1/tasks/:id/files",
   "POST /api/v1/tasks/:id/files",
   "POST /api/v1/tasks/:id/files/upload-url",
@@ -48,6 +51,10 @@ const REST_ONLY = [
   "DELETE /api/v1/docs/:id",
   "POST /api/v1/docs/:id/restore",
   "GET /api/v1/docs/:id/activity",
+  "GET /api/v1/docs/:id/files",
+  "POST /api/v1/docs/:id/files",
+  "POST /api/v1/docs/:id/files/upload-url",
+  "GET /api/v1/usage",
 ];
 
 function mcpUrl(baseURL: string | undefined) {

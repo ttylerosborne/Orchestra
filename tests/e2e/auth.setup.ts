@@ -6,6 +6,6 @@ setup("sign in as the owner", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
   await page.getByLabel("Password").fill(TEST_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
   await page.context().storageState({ path: "tests/e2e/.auth/owner.json" });
 });

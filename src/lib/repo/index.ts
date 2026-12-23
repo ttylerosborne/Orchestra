@@ -5,8 +5,19 @@ export * from "./types";
 export * from "./errors";
 export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
-export { archiveList, createList, getList, listLists, renameList } from "./lists";
-export { createTask, deleteTask, getTask, listTasks, shiftDate, suggestTasks, todayView, updateTask } from "./tasks";
+export { createList, getList, listLists, updateList } from "./lists";
+export {
+  createTask,
+  deleteTask,
+  getTask,
+  listDeletedTasks,
+  listTasks,
+  restoreTask,
+  shiftDate,
+  suggestTasks,
+  todayView,
+  updateTask,
+} from "./tasks";
 export { addComment, listComments } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
 export { deliverDueWebhooks, isCronKey } from "./webhooks";
@@ -24,4 +35,5 @@ export {
   upsertDoc,
 } from "./docs";
 export { search } from "./search";
+export { getUsage } from "./usage";
 export { listActivity } from "./activity";

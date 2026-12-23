@@ -12,6 +12,13 @@ export const STATUS_LABEL: Record<Status, string> = {
   done: "Done",
 };
 
+// Filters for task lists, shared by the list screen's URL and GET /api/v1/tasks.
+// "week" is today through Sunday. "overdue" never includes done tasks.
+export const DUE_FILTERS = ["overdue", "today", "week", "none"] as const;
+export const PRIORITY_FILTERS = [...PRIORITIES, "none"] as const;
+export type DueFilter = (typeof DUE_FILTERS)[number];
+export type PriorityFilter = (typeof PRIORITY_FILTERS)[number];
+
 const dateStr = z.iso.date("use a real date, as YYYY-MM-DD");
 
 /** A comma separated query value, such as "todo,doing". */
@@ -26,6 +33,10 @@ export const taskQuerySchema = z.object({
   parent_id: z.string().uuid().optional().describe("Only the subtasks of this task"),
   top_level: z.enum(["true", "false"]).optional().describe("true leaves out subtasks. Ignored when parent_id is set"),
   status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
+  priority: csv(PRIORITY_FILTERS).optional().describe(`One or more of ${PRIORITY_FILTERS.join(", ")}, comma separated. none means no priority`),
+  due: z.enum(DUE_FILTERS).optional().describe("week is today through Sunday. overdue leaves out done tasks. none means no due date"),
+  sort: z.enum(["priority", "manual"]).optional().describe("priority if left out. manual is the order tasks were dragged into"),
+  deleted: z.enum(["true", "false"]).optional().describe("true finds only deleted tasks, last deleted first, and ignores sort"),
   due_before: dateStr.optional().describe("Due on or before this date"),
   q: z.string().max(200).optional().describe("Full-text search"),
   limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),
@@ -45,12 +56,16 @@ export type TaskCreate = z.infer<typeof taskCreateSchema>;
 export const taskUpdateSchema = z
   .object({
     list_id: z.string().uuid(),
+    parent_id: z.string().uuid().nullable().describe("Makes the task a subtask of this one, or a normal task when null"),
     title: z.string().trim().min(1).max(500),
     notes_md: z.string().max(100_000),
     status: z.enum(STATUSES),
     priority: z.enum(PRIORITIES).nullable(),
     due_date: dateStr.nullable(),
+    position: z.number(),
+    after_id: z.string().uuid().nullable().describe("Puts the task right after this one in the same list, or first when null. Easier than working out a position"),
   })
   .partial()
+  .refine((v) => v.position === undefined || v.after_id === undefined, "send position or after_id, not both")
   .refine((v) => Object.keys(v).length > 0, "nothing to update");
 export type TaskUpdate = z.infer<typeof taskUpdateSchema>;

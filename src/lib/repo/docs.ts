@@ -1,7 +1,7 @@
 import { db, tx, type Via } from "../db";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
-import { getList } from "./lists";
+import { requireOpenList } from "./lists";
 import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
 
 const DOC_SUMMARY = `
@@ -40,7 +40,7 @@ export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {
 }
 
 export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promise<Doc> {
-  if (input.list_id) await getList(input.list_id);
+  if (input.list_id) await requireOpenList(input.list_id);
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into docs (title, body_md, list_id, created_by, updated_by)
@@ -53,7 +53,7 @@ export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promi
 
 export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via: Via): Promise<Doc> {
   const doc = await getDoc(ref);
-  if (patch.list_id && patch.list_id !== doc.list_id) await getList(patch.list_id);
+  if (patch.list_id && patch.list_id !== doc.list_id) await requireOpenList(patch.list_id);
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];
   await tx(via, (sql) => sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`);
@@ -100,14 +100,15 @@ export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via
   return { doc: await getDoc(id), edit_id };
 }
 
-/** History for the screen. The bodies stay in the database, because every entry can hold two long ones. */
+/** History for the screen, with the doc's files. The bodies stay in the database, because every entry can hold two long ones. */
 export async function listDocHistory(docId: string, limit = 50): Promise<DocHistoryEntry[]> {
   return db()<DocHistoryEntry[]>`
     select g.id::int as id, g.action, g.entity_type, g.entity_id, g.changes - 'body_md' as changes, g.via, g.created_at,
       g.changes->'body_md' is not null as edited_body,
       json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
     from activity_log g join actors a on a.id = g.actor_id
-    where g.entity_type = 'doc' and g.entity_id = ${docId}
+    where ((g.entity_type = 'doc' and g.entity_id = ${docId})
+      or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId})))
     order by g.id desc
     limit ${limit}`;
 }
@@ -141,7 +142,7 @@ export function planDocUpsert(matches: UpsertMatch[], input: DocUpsert): UpsertP
 
 /** Creates a doc, or overwrites the one with the same title. For agents that keep "memory" docs. */
 export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promise<{ doc: Doc; created: boolean }> {
-  if (input.list_id) await getList(input.list_id);
+  if (input.list_id) await requireOpenList(input.list_id);
   const { id, created } = await tx(via, async (sql) => {
     // Two agents saving the same new title at once must not make two docs.
     await sql`select pg_advisory_xact_lock(hashtextextended('doc-title:' || lower(${input.title}), 0))`;

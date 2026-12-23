@@ -7,11 +7,6 @@ export function AutoSubmitSelect(props: ComponentProps<"select">) {
   return <select {...props} onChange={(e) => e.currentTarget.form?.requestSubmit()} />;
 }
 
-/** A date input that saves as soon as it changes. */
-export function AutoSubmitDate(props: ComponentProps<"input">) {
-  return <input type="date" {...props} onChange={(e) => e.currentTarget.form?.requestSubmit()} />;
-}
-
 /** A text input that saves on blur or Enter, only when the value changed. */
 export function AutoSubmitText({ defaultValue, ...props }: ComponentProps<"input"> & { defaultValue: string }) {
   return (

@@ -55,10 +55,10 @@ export class Maker {
   async doc(): Promise<{ id: string; number: number; title: string }> {
     return (await this.post("/api/v1/docs", { data: { title: unique("Contract doc"), body_md: "Before" } })).doc;
   }
-  async file(): Promise<{ id: string; owner_id: string }> {
-    const { id } = await this.task();
+  async file(on: "task" | "doc" = "task"): Promise<{ id: string; owner_id: string }> {
+    const { id } = await this[on]();
     const multipart = { file: { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("hello") } };
-    return (await this.post(`/api/v1/tasks/${id}/files`, { multipart })).file;
+    return (await this.post(`/api/v1/${on}s/${id}/files`, { multipart })).file;
   }
   /** A message to the agent under test, so it lands in that agent's inbox. */
   async mention(): Promise<{ id: string; mentions: { id: string }[] }> {

@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { MentionStatus, Priority, SearchType, Status } from "../schemas";
+import type { DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, SearchType, Status } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -11,7 +11,7 @@ export type Actor = {
   active: boolean;
 };
 
-export type List = { id: string; name: string; color: string | null; position: number; open_count: number };
+export type List = { id: string; name: string; color: ListColor | null; position: number; archived: boolean; open_count: number };
 
 export type Task = {
   id: string;
@@ -24,6 +24,7 @@ export type Task = {
   status: Status;
   priority: Priority | null;
   due_date: string | null;
+  position: number;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -31,6 +32,14 @@ export type Task = {
   updated_by: string;
   subtask_count: number;
   subtask_done: number;
+};
+
+/** A task in the trash. Subtasks deleted along with it are counted, not listed. */
+export type DeletedTask = Task & {
+  list_archived: boolean;
+  deleted_at: string;
+  deleted_by: Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+  deleted_subtask_count: number;
 };
 
 export type Comment = { id: string; task_id: string; body_md: string; created_at: string; author: Pick<Actor, "id" | "handle" | "display_name" | "kind"> };
@@ -63,7 +72,7 @@ export type InboxItem = {
   reply_to: Message | null; // what the message answers, for context
 };
 
-export type FileOwner = { type: "task"; id: string };
+export type FileOwner = { type: "task" | "doc"; id: string };
 
 export type Attachment = {
   id: string;
@@ -121,7 +130,11 @@ export type TaskFilter = {
   listId?: string;
   parentId?: string | null; // null = top-level only; undefined = any
   statuses?: Status[];
+  priorities?: PriorityFilter[];
+  due?: DueFilter;
   dueOnOrBefore?: string;
+  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. */
+  sort?: "priority" | "manual";
   q?: string;
   limit?: number;
 };

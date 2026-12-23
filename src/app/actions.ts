@@ -13,6 +13,7 @@ import {
   docCreateSchema,
   docUpdateSchema,
   listCreateSchema,
+  listUpdateSchema,
   messageCreateSchema,
   taskCreateSchema,
   taskUpdateSchema,
@@ -61,24 +62,41 @@ export async function logout() {
 export async function createListAction(fd: FormData) {
   const me = await requireOwner();
   const { name } = listCreateSchema.parse({ name: str(fd, "name") });
-  const list = await repo.createList(me, name, "web");
+  const list = await repo.createList(me, { name }, "web");
   revalidatePath("/", "layout");
   redirect(`/lists/${list.id}`);
 }
 
 export async function renameListAction(fd: FormData) {
   const me = await requireOwner();
-  const id = str(fd, "id")!;
-  const { name } = listCreateSchema.parse({ name: str(fd, "name") });
-  await repo.renameList(me, id, name, "web");
+  await repo.updateList(me, str(fd, "id")!, listUpdateSchema.parse({ name: str(fd, "name") }), "web");
+  revalidatePath("/", "layout");
+}
+
+export async function colorListAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.updateList(me, str(fd, "id")!, listUpdateSchema.parse({ color: str(fd, "color") || null }), "web");
+  revalidatePath("/", "layout");
+}
+
+/** Puts a list right after another one, or first when afterId is null. */
+export async function reorderListAction(id: string, afterId: string | null) {
+  const me = await requireOwner();
+  await repo.updateList(me, id, listUpdateSchema.parse({ after_id: afterId }), "web");
   revalidatePath("/", "layout");
 }
 
 export async function archiveListAction(fd: FormData) {
   const me = await requireOwner();
-  await repo.archiveList(me, str(fd, "id")!, "web");
+  await repo.updateList(me, str(fd, "id")!, { archived: true }, "web");
   revalidatePath("/", "layout");
   redirect("/lists");
+}
+
+export async function restoreListAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.updateList(me, str(fd, "id")!, { archived: false }, "web");
+  revalidatePath("/", "layout");
 }
 
 // ---------- tasks ----------
@@ -90,6 +108,7 @@ export async function createTaskAction(fd: FormData) {
     parent_id: str(fd, "parent_id") || null,
     title: str(fd, "title"),
     status: str(fd, "status") || undefined,
+    priority: str(fd, "priority") || null,
     due_date: str(fd, "due_date") || null,
   });
   await repo.createTask(me, input, "web");
@@ -111,6 +130,26 @@ export async function updateTaskAction(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** Puts a task right after another one, or first when afterId is null. */
+export async function reorderTaskAction(id: string, afterId: string | null) {
+  const me = await requireOwner();
+  await repo.updateTask(me, id, taskUpdateSchema.parse({ after_id: afterId }), "web");
+  revalidatePath("/", "layout");
+}
+
+/** Makes a task a subtask of another, or a normal task when parent_id is empty. */
+export async function setParentAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  try {
+    await repo.updateTask(me, str(fd, "id")!, taskUpdateSchema.parse({ parent_id: str(fd, "parent_id") || null }), "web");
+  } catch (e) {
+    if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  return {};
+}
+
 export async function toggleDoneAction(fd: FormData) {
   const me = await requireOwner();
   const id = str(fd, "id")!;
@@ -126,6 +165,18 @@ export async function deleteTaskAction(fd: FormData) {
   await repo.deleteTask(me, id, "web");
   revalidatePath("/", "layout");
   redirect(task.parent_id ? `/tasks/${task.parent_id}` : `/lists/${task.list_id}`);
+}
+
+export async function restoreTaskAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  try {
+    await repo.restoreTask(me, str(fd, "id")!, "web");
+  } catch (e) {
+    if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  return {};
 }
 
 export async function addCommentAction(fd: FormData) {
@@ -202,6 +253,8 @@ export async function postMessageAction(input: { body_md: string; reply_to_id?: 
 
 /** The reason to show when a file can't be added. Anything unexpected is still thrown. */
 function fileProblem(e: unknown): { error: string } {
+  // The page only finishes an upload that arrived, so the bytes were refused and the answer saying why got lost.
+  if (e instanceof repo.UploadMissingError) return { error: "That file was refused. Its contents don't match its name, or it's too big." };
   if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError || e instanceof repo.StorageNotReadyError) {
     return { error: e.message };
   }
@@ -234,7 +287,12 @@ export async function finishUploadAction(token: string): Promise<{ error?: strin
 
 export async function deleteFileAction(fd: FormData) {
   const me = await requireOwner();
-  await repo.deleteFile(me, str(fd, "id")!, "web");
+  try {
+    await repo.deleteFile(me, str(fd, "id")!, "web");
+  } catch (e) {
+    // Already removed, by an agent or in another tab. The refresh below takes it off the page.
+    if (!(e instanceof repo.NotFoundError)) throw e;
+  }
   revalidatePath("/", "layout");
 }
 
