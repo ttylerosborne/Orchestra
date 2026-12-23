@@ -1,4 +1,5 @@
 import { db, tx, type Via } from "../db";
+import { parseRefs } from "../refs";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { saveLinks } from "./links";
@@ -58,12 +59,13 @@ export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {
 
 export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promise<Doc> {
   if (input.list_id) await requireOpenList(input.list_id);
+  const refs = parseRefs(input.body_md ?? "");
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into docs (title, body_md, list_id, created_by, updated_by)
       values (${input.title}, ${input.body_md ?? ""}, ${input.list_id ?? null}, ${actor.id}, ${actor.id})
       returning id`;
-    await saveLinks(sql, { type: "doc", id: row.id }, input.body_md ?? "");
+    await saveLinks(sql, { type: "doc", id: row.id }, refs);
     return row.id;
   });
   return getDoc(id);
@@ -74,9 +76,10 @@ export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via
   if (patch.list_id && patch.list_id !== doc.list_id) await requireOpenList(patch.list_id);
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];
+  const refs = patch.body_md === undefined ? null : parseRefs(patch.body_md);
   await tx(via, async (sql) => {
     const { count } = await sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`;
-    if (count && patch.body_md !== undefined) await saveLinks(sql, { type: "doc", id: doc.id }, patch.body_md);
+    if (count && refs) await saveLinks(sql, { type: "doc", id: doc.id }, refs);
   });
   return getDoc(doc.id);
 }
@@ -90,6 +93,7 @@ export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via
  */
 export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via: Via): Promise<{ doc: Doc; edit_id: number | null }> {
   const { id } = await getDoc(ref);
+  const refs = parseRefs(input.body_md);
   const edit_id = await tx(via, async (sql) => {
     const [now] = await sql<{ hash: string; same: boolean }[]>`
       select md5(body_md) as hash, body_md = ${input.body_md} as same from docs where id = ${id} and deleted_at is null for update`;
@@ -101,7 +105,7 @@ export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via
       select id::int as id from activity_log where entity_type = 'doc' and entity_id = ${id} order by id desc limit 1`;
     const [before] = await newest();
     await sql`update docs set body_md = ${input.body_md}, updated_by = ${actor.id} where id = ${id}`;
-    await saveLinks(sql, { type: "doc", id }, input.body_md);
+    await saveLinks(sql, { type: "doc", id }, refs);
     const [after] = await newest();
     if (!input.edit_id || before.id !== input.edit_id) return after.id;
 
@@ -167,6 +171,7 @@ export function planDocUpsert(matches: UpsertMatch[], input: DocUpsert): UpsertP
 /** Creates a doc, or overwrites the one with the same title. For agents that keep "memory" docs. */
 export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promise<{ doc: Doc; created: boolean }> {
   if (input.list_id) await requireOpenList(input.list_id);
+  const refs = parseRefs(input.body_md);
   const { id, created } = await tx(via, async (sql) => {
     // Two agents saving the same new title at once must not make two docs.
     await sql`select pg_advisory_xact_lock(hashtextextended('doc-title:' || lower(${input.title}), 0))`;
@@ -181,14 +186,14 @@ export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promi
         insert into docs (title, body_md, list_id, created_by, updated_by)
         values (${input.title}, ${input.body_md}, ${input.list_id ?? null}, ${actor.id}, ${actor.id})
         returning id`;
-      await saveLinks(sql, { type: "doc", id: row.id }, input.body_md);
+      await saveLinks(sql, { type: "doc", id: row.id }, refs);
       return { id: row.id, created: true };
     }
     if (plan.action === "update") {
       const values: Record<string, unknown> = { body_md: input.body_md, updated_by: actor.id };
       if (input.list_id !== undefined) values.list_id = input.list_id;
       await sql`update docs set ${sql(values)} where id = ${plan.id}`;
-      await saveLinks(sql, { type: "doc", id: plan.id }, input.body_md);
+      await saveLinks(sql, { type: "doc", id: plan.id }, refs);
     }
     return { id: plan.id, created: false };
   });

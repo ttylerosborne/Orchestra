@@ -1,4 +1,5 @@
 import { db, tx, type Via } from "../db";
+import { parseRefs } from "../refs";
 import { saveLinks } from "./links";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
@@ -28,10 +29,11 @@ export const commentsById = async (ids: string[]): Promise<Comment[]> => (await 
 
 export async function addComment(actor: Actor, taskRef: string, body: string, via: Via): Promise<Comment> {
   const task = await getTask(taskRef);
+  const refs = parseRefs(body);
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into comments (task_id, author_id, body_md) values (${task.id}, ${actor.id}, ${body}) returning id`;
-    await saveLinks(sql, { type: "comment", id: row.id }, body);
+    await saveLinks(sql, { type: "comment", id: row.id }, refs);
     return row.id;
   });
   const all = await listComments(task.id);

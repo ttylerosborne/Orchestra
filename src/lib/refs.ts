@@ -41,9 +41,34 @@ function findRefs(text: string): Found[] {
 // Code, raw HTML and link targets are not text nodes. Links are skipped because a link can't hold another one.
 const isLink = (node: Nodes) => node.type === "link" || node.type === "linkReference";
 
+/**
+ * Whether the parser would take seconds. Its time grows with the square of a few things that ordinary text
+ * never has thousands of in one place: nested lists and quotes, and *, _, ~, ] or === lines in one paragraph.
+ * The weights are measured, in milliseconds. This itself takes one pass over the text.
+ */
+function isTooSlow(markdown: string): boolean {
+  let cost = 0;
+  let marks = 0;
+  let underlines = 0;
+  const endParagraph = () => {
+    cost += marks ** 2 * 3e-5 + underlines ** 2 * 6e-5;
+    marks = underlines = 0;
+  };
+  for (const line of markdown.split("\n")) {
+    const [nesting] = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*/.exec(line)!;
+    cost += nesting.replace(/[\s\d]/g, "").length ** 2 * 5e-4;
+    if (!line.trim() || /^\s*(?:[-*+|]|\d+[.)]|#{1,6}\s)/.test(line)) endParagraph();
+    if (/^[\s>]*=+\s*$/.test(line)) underlines++;
+    marks += line.match(/\*+|_+|~+|\]/g)?.length ?? 0;
+  }
+  endParagraph();
+  return cost > 300;
+}
+
 /** Every reference in some markdown, once each, in order. Reads it the way <Markdown> does, so both agree. */
 export function parseRefs(markdown: string): Ref[] {
   if (!markdown.includes("#") && !markdown.includes("[[")) return [];
+  if (isTooSlow(markdown)) return [];
   let tree: Root;
   try {
     tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
@@ -78,6 +103,8 @@ export function remarkRefs(targets: RefMap) {
     if (at < text.length) out.push({ type: "text", value: text.slice(at) });
     return out;
   };
+  // Without targets there is nothing to do, which also leaves text alone that is nested too deep for parseRefs.
+  if (!Object.keys(targets).length) return () => () => {};
   const visit = (node: Parent) => {
     node.children = node.children.flatMap((child): RootContent[] => {
       if (child.type === "text") return link(child.value);

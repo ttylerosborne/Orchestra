@@ -1,5 +1,6 @@
 import { endOfWeek, todayInOwnerTz } from "../dates";
 import { db, tx, type Via } from "../db";
+import { parseRefs } from "../refs";
 import type { Status, TaskCreate, TaskUpdate } from "../schemas";
 import { NotFoundError, ValidationError } from "./errors";
 import { saveLinks } from "./links";
@@ -121,6 +122,7 @@ export async function createTask(actor: Actor, input: TaskCreate, via: Via): Pro
   }
   if (!listId) listId = await defaultListId(actor, via);
   else await requireOpenList(listId);
+  const refs = parseRefs(input.notes_md ?? "");
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into tasks (list_id, parent_id, title, notes_md, status, priority, due_date, position, created_by, updated_by)
@@ -129,7 +131,7 @@ export async function createTask(actor: Actor, input: TaskCreate, via: Via): Pro
         coalesce((select max(position) + 1 from tasks where list_id = ${listId!}), 0),
         ${actor.id}, ${actor.id})
       returning id`;
-    await saveLinks(sql, { type: "task", id: row.id }, input.notes_md ?? "");
+    await saveLinks(sql, { type: "task", id: row.id }, refs);
     return row.id;
   });
   return getTask(id);
@@ -156,6 +158,7 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of allowed) if (k in patch) values[k] = patch[k as keyof TaskUpdate] ?? null;
   if (listId !== task.list_id) values.list_id = listId;
+  const refs = patch.notes_md === undefined ? null : parseRefs(patch.notes_md);
   await tx(via, async (sql) => {
     if (patch.after_id !== undefined) {
       const siblings = await sql<{ id: string; position: number }[]>`
@@ -170,7 +173,7 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
       values.position = end.position; // a moved task goes to the end of where it landed
     }
     await sql`update tasks set ${sql(values)} where id = ${task.id}`;
-    if (patch.notes_md !== undefined) await saveLinks(sql, { type: "task", id: task.id }, patch.notes_md);
+    if (refs) await saveLinks(sql, { type: "task", id: task.id }, refs);
     if (values.list_id) {
       await sql`update tasks set list_id = ${listId}, updated_by = ${actor.id} where parent_id = ${task.id}`;
     }

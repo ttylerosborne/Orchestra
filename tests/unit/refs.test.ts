@@ -46,4 +46,26 @@ describe("parseRefs", () => {
   it("survives markdown nested too deep to read", () => {
     expect(parse(`${">".repeat(20_000)} #1`)).toEqual([]);
   });
+
+  it.each([
+    ["prose", "Some **bold** and _quiet_ words, a [link](https://example.com) and more of the same.\n\n"],
+    ["a checklist", "- [ ] **Call** the _plumber_ about [[doc:Leaks]] and #3\n"],
+    ["numbered steps", "1. Do **this**, then `that`, see #3\n"],
+    ["a table", "| **a** | _b_ | #3 |\n"],
+    ["nested lists", "- one\n  - two\n    - three\n      > a *quote*\n\n"],
+  ])("reads 100 KB of %s to the end", (_name, line) => {
+    expect(parse(`${line.repeat(Math.ceil(100_000 / line.length))}\n\nLast #12`)).toContain("task:12");
+  });
+
+  it.each([
+    ["emphasis marks", "*a_"],
+    ["nested bullets", "- "],
+    ["nested numbers", "1. "],
+    ["nested quotes", ">"],
+    ["underlines", "a\n=\n"],
+  ])("gives up quickly on 100 KB of %s, which would take the parser minutes", (_name, unit) => {
+    const start = performance.now();
+    expect(parse(`${unit.repeat(100_000 / unit.length)} #1`)).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });

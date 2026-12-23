@@ -167,6 +167,7 @@ test("the migration finds the links in text written before it", async ({ page, r
     "[[doc: ]] [[task:soon]] [[12]] [[doc:12345678901234567890]]",
     "```\nnever closed #12",
     `[[doc:${"y".repeat(500)}]] [[doc:${"z".repeat(501)}]] #19`,
+    "#١٢ #１２ [[task:٣]] [[doc:٣]] é#4 then #5",
     "nothing here",
   ];
   const ids: string[] = [];

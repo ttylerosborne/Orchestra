@@ -1,6 +1,6 @@
 // Links between tasks and docs, worked out from what the text mentions.
 import { db, type tx } from "../db";
-import { parseRefs, refKey, type RefMap, type RefTarget } from "../refs";
+import { parseRefs, refKey, type Ref, type RefMap, type RefTarget } from "../refs";
 import type { Backlink } from "./types";
 
 type Tx = Parameters<Parameters<typeof tx>[1]>[0];
@@ -37,9 +37,11 @@ export async function resolveRefs(texts: string[]): Promise<RefMap> {
   return map;
 }
 
-/** Call this in the same transaction as every save of text that can mention things. Internal to the repo folder. */
-export async function saveLinks(sql: Tx, from: Source, text: string) {
-  const refs = parseRefs(text);
+/**
+ * Call this in the same transaction as every save of text that can mention things, with parseRefs(text).
+ * Run parseRefs before the transaction: long text takes a moment, and other writes would wait. Internal to the repo folder.
+ */
+export async function saveLinks(sql: Tx, from: Source, refs: Ref[]) {
   await sql`delete from links where from_type = ${from.type} and from_id = ${from.id}`;
   if (!refs.length) return;
   await sql`
