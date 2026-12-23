@@ -1,4 +1,5 @@
 // One entry per endpoint. api-contract.spec.ts runs the same checks on each of them.
+import { nyDate } from "../helpers";
 import type { Cases } from "./harness";
 
 const NO_SUCH_DATE = "2026-02-31";
@@ -7,6 +8,15 @@ export const cases: Cases = {
   "GET /api/v1": { call: () => ({}) },
   "GET /api/v1/openapi.json": { call: () => ({}) },
   "GET /api/v1/me": { call: () => ({}) },
+  "GET /api/v1/actors": { call: () => ({}) },
+  "GET /api/v1/today": {
+    call: async (make) => {
+      for (const extra of [{ due_date: nyDate(-1) }, { due_date: nyDate() }, { status: "doing" }, { status: "waiting" }]) {
+        await make.task({ ...extra, priority: "urgent" });
+      }
+      return {};
+    },
+  },
   "GET /api/v1/usage": { call: () => ({}) },
 
   "GET /api/v1/lists": {
@@ -14,7 +24,7 @@ export const cases: Cases = {
       await make.list();
       return { query: { archived: "all" } };
     },
-    invalid: [{ query: { archived: "maybe" } }],
+    invalid: [{ query: { archived: "maybe" } }, { query: { cursor: "page 2" } }],
   },
   "POST /api/v1/lists": {
     call: () => ({ data: { name: "Contract list", color: "teal" } }),
@@ -44,6 +54,7 @@ export const cases: Cases = {
       { query: { due_before: NO_SUCH_DATE } },
       { query: { limit: "0" } },
       { query: { limit: "501" } },
+      { query: { cursor: "page 2" } },
     ],
   },
   "POST /api/v1/tasks": {
@@ -84,17 +95,24 @@ export const cases: Cases = {
     call: async (make) => {
       const { id } = await make.task();
       await make.post(`/api/v1/tasks/${id}/comments`, { data: { body_md: "Hello" } });
-      return { id };
+      return { id, query: { limit: "5" } };
     },
+    invalid: [{ query: { limit: "0" } }, { query: { cursor: "page 2" } }],
   },
   "POST /api/v1/tasks/:id/comments": {
     call: async (make) => ({ id: (await make.task()).number, data: { body_md: "Hello" } }),
     invalid: [{ data: {} }, { data: { body_md: " " } }],
     history: ["comment created"],
   },
-  "GET /api/v1/tasks/:id/activity": { call: async (make) => ({ id: (await make.task()).id }) },
+  "GET /api/v1/tasks/:id/activity": {
+    call: async (make) => ({ id: (await make.task()).id, query: { limit: "5" } }),
+    invalid: [{ query: { limit: "201" } }, { query: { cursor: "page 2" } }],
+  },
 
-  "GET /api/v1/tasks/:id/files": { call: async (make) => ({ id: (await make.file()).owner_id }) },
+  "GET /api/v1/tasks/:id/files": {
+    call: async (make) => ({ id: (await make.file()).owner_id, query: { limit: "5" } }),
+    invalid: [{ query: { limit: "501" } }, { query: { cursor: "page 2" } }],
+  },
   "POST /api/v1/tasks/:id/files": {
     call: async (make) => ({ id: (await make.task()).id, file: { name: "note.txt", buffer: Buffer.from("hello") } }),
     invalid: [{ file: undefined }, { file: { name: "empty.txt", buffer: Buffer.alloc(0) } }],
@@ -123,7 +141,7 @@ export const cases: Cases = {
 
   "GET /api/v1/docs": {
     call: async (make) => ({ query: { title: (await make.doc()).title, limit: "5" } }),
-    invalid: [{ query: { limit: "0" } }, { query: { deleted: "maybe" } }, { query: { list_id: "shelf" } }],
+    invalid: [{ query: { limit: "0" } }, { query: { deleted: "maybe" } }, { query: { list_id: "shelf" } }, { query: { cursor: "page 2" } }],
   },
   "POST /api/v1/docs": {
     call: () => ({ data: { title: "Contract", body_md: "# Hi" } }),
@@ -162,7 +180,10 @@ export const cases: Cases = {
     },
     history: ["doc updated"],
   },
-  "GET /api/v1/docs/:id/files": { call: async (make) => ({ id: (await make.file("doc")).owner_id }) },
+  "GET /api/v1/docs/:id/files": {
+    call: async (make) => ({ id: (await make.file("doc")).owner_id, query: { limit: "5" } }),
+    invalid: [{ query: { limit: "501" } }, { query: { cursor: "page 2" } }],
+  },
   "POST /api/v1/docs/:id/files": {
     call: async (make) => ({ id: (await make.doc()).id, file: { name: "note.txt", buffer: Buffer.from("hello") } }),
     invalid: [{ file: undefined }, { file: { name: "empty.txt", buffer: Buffer.alloc(0) } }],
@@ -175,7 +196,24 @@ export const cases: Cases = {
   },
   "GET /api/v1/docs/:id/activity": {
     call: async (make) => ({ id: (await make.doc()).id, query: { limit: "5" } }),
-    invalid: [{ query: { limit: "101" } }],
+    invalid: [{ query: { limit: "101" } }, { query: { cursor: "page 2" } }],
+  },
+
+  "GET /api/v1/changes": {
+    call: async (make) => {
+      const res = await make.request.get("/api/v1/changes?since=latest", { headers: make.setup.headers });
+      const { cursor } = await res.json();
+      const { id } = await make.task();
+      await make.post(`/api/v1/tasks/${id}/comments`, { data: { body_md: "Hello" } });
+      const gone = await make.task();
+      await make.request.delete(`/api/v1/tasks/${gone.id}`, { headers: make.setup.headers });
+      await make.list();
+      await make.file();
+      await make.doc();
+      await make.mention();
+      return { query: { since: cursor, types: "list,task,comment,attachment,doc,message", limit: "50" } };
+    },
+    invalid: [{ query: { since: "yesterday" } }, { query: { types: "task,person" } }, { query: { limit: "501" } }],
   },
 
   "GET /api/v1/messages": {
@@ -209,7 +247,7 @@ export const cases: Cases = {
       await make.mention();
       return { query: { status: "pending,seen", limit: "5" } };
     },
-    invalid: [{ query: { status: "unread" } }, { query: { limit: "0" } }],
+    invalid: [{ query: { status: "unread" } }, { query: { cursor: "page 2" } }, { query: { limit: "0" } }],
   },
   "PATCH /api/v1/inbox/:id": {
     call: async (make) => ({ id: (await make.mention()).mentions[0].id, data: { status: "seen" } }),

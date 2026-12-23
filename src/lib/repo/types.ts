@@ -109,6 +109,7 @@ export type DocFilter = {
   q?: string;
   deleted?: boolean; // true = only deleted docs
   limit?: number;
+  cursor?: string;
 };
 
 export type Activity = {
@@ -122,11 +123,36 @@ export type Activity = {
   actor: Pick<Actor, "handle" | "display_name" | "kind">;
 };
 
+/** What a change feed entry carries for each type, as it is now. */
+export type ChangeItems = {
+  list: Omit<List, "open_count">;
+  task: Omit<Task, "list_name" | "subtask_count" | "subtask_done">;
+  comment: Comment;
+  attachment: Attachment;
+  doc: Omit<DocSummary, "list_name">;
+  message: Message;
+};
+
+/** One thing that changed. Item is null when it was deleted. */
+export type Change = {
+  [T in keyof ChangeItems]: {
+    type: T;
+    id: string;
+    action: "created" | "updated" | "deleted";
+    item: ChangeItems[T] | null;
+    via: Via;
+    changed_at: string;
+    actor: ActorRef;
+  };
+}[keyof ChangeItems];
+
 export type DocHistoryEntry = Activity & { edited_body: boolean };
 
 export type DocVersion = { entry_id: number; body_md: string; replaced_at: string; replaced_by: Activity["actor"] };
 
 export type Backlink = { type: "task" | "doc"; id: string; number: number; title: string };
+
+export type TodayView = { date: string; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
 
 export type TaskFilter = {
   listId?: string;
@@ -139,6 +165,7 @@ export type TaskFilter = {
   sort?: "priority" | "manual";
   q?: string;
   limit?: number;
+  cursor?: string;
 };
 
 export type SearchResult = {

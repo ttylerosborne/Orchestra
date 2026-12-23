@@ -222,6 +222,10 @@ test("partial words, phrases and several words", async ({ page, request }) => {
   // "meeti" is past the stem "meet", so the search retries one letter shorter and says so.
   const loose = await search(request, headers, { q: `${w} meeti` });
   expect(loose).toMatchObject({ query: `${w} meeti`, loosened_to: `${w} meet`, counts: { task: 2 } });
+  // A type filter with nothing in it doesn't change which query was used.
+  expect(await search(request, headers, { q: `${w} meeti`, type: "doc" })).toMatchObject({
+    loosened_to: `${w} meet`, results: [], counts: { task: 2, doc: 0 },
+  });
   // When the shorter tries find nothing either, the answer is plainly empty.
   expect(await search(request, headers, { q: `${w} giraffes` })).toMatchObject({
     loosened_to: null, results: [], has_more: false, counts: { task: 0, doc: 0, comment: 0, message: 0 },

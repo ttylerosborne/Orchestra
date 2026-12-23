@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { InboxItem, Message, Thread } from "../repo/types";
 import { inboxQuerySchema, MENTION_STATUSES, mentionAckSchema, messageCreateSchema, messageQuerySchema, threadQuerySchema } from "../schemas";
-import { actorSchema, timestamp, uuid } from "./shared";
+import { actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
-const messageSchema = z.strictObject({
+export const messageSchema = z.strictObject({
   id: uuid,
   body_md: z.string(),
   reply_to_id: uuid.nullable(),
@@ -71,7 +71,7 @@ export const messageOperations = {
     summary: "Messages that mention you, oldest first",
     description: "Leaves out the ones you replied to, unless status asks for them.",
     query: inboxQuerySchema,
-    success: { 200: z.strictObject({ mentions: z.array(mentionSchema) }) },
+    success: { 200: z.strictObject({ mentions: z.array(mentionSchema), next_cursor: nextCursor }) },
   },
   "PATCH /api/v1/inbox/:id": {
     id: "acknowledgeMention",

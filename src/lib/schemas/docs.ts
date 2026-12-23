@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paging } from "./paging";
 
 const title = z.string().trim().min(1).max(500);
 const body = z.string().max(200_000);
@@ -33,8 +34,8 @@ export const docQuerySchema = z.object({
   q: z.string().max(200).optional().describe("Full-text search"),
   list_id: z.string().uuid().optional(),
   deleted: z.enum(["true", "false"]).optional().describe("true returns only deleted docs"),
-  limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),
+  ...paging(200, 500),
 });
 
 // Every edit carries the whole old and new body, so the default page is small.
-export const docActivityQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) });
+export const docActivityQuerySchema = z.object(paging(20, 100));

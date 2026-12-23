@@ -4,5 +4,6 @@ import { inboxQuerySchema } from "@/lib/schemas";
 
 export const GET = withAgent(async (req, actor) => {
   const q = inboxQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams));
-  return json({ mentions: await listInbox(actor, q) });
+  const { rows, next_cursor } = await listInbox(actor, q);
+  return json({ mentions: rows, next_cursor });
 });

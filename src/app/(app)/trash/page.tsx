@@ -5,7 +5,7 @@ import { listDeletedTasks } from "@/lib/repo";
 export const metadata = { title: "Trash" };
 
 export default async function TrashPage() {
-  const tasks = await listDeletedTasks({ limit: 500 });
+  const { rows: tasks } = await listDeletedTasks({ limit: 500 });
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Trash</h1>

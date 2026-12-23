@@ -3,6 +3,7 @@ import { db, tx, type Via } from "../db";
 import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
+import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
 
 const MESSAGE_SELECT = `
@@ -17,7 +18,8 @@ const MESSAGE_SELECT = `
     where n.message_id = m.id
   ), '[]'::json) as mentions`;
 
-async function messagesById(ids: string[]): Promise<Map<string, Message>> {
+/** Internal, not re-exported. */
+export async function messagesById(ids: string[]): Promise<Map<string, Message>> {
   if (!ids.length) return new Map();
   const sql = db();
   const rows = await sql<Message[]>`
@@ -123,16 +125,17 @@ async function withMessages(rows: MentionRow[]): Promise<InboxItem[]> {
   });
 }
 
+const OLDEST_FIRST: Sort = { name: "oldest", dir: "asc", columns: [["created_at", "timestamptz"], ["id", "uuid"]] };
+
 /** Mentions of this actor, oldest first. By default, the ones it has not replied to. */
-export async function listInbox(actor: Actor, q: InboxQuery): Promise<InboxItem[]> {
+export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<InboxItem>> {
   const sql = db();
   const statuses = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied");
-  const rows = await sql<MentionRow[]>`
-    select ${sql.unsafe(MENTION_COLS)} from mentions
-    where actor_id = ${actor.id} and status in ${sql(statuses)}
-    order by created_at, id
-    limit ${q.limit}`;
-  return withMessages(rows);
+  const { rows, next_cursor } = await fetchPage<MentionRow>(OLDEST_FIRST, q, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(MENTION_COLS)}, ${key} from mentions
+    where actor_id = ${actor.id} and status in ${sql(statuses)} ${after}
+    ${tail}`);
+  return { rows: await withMessages(rows), next_cursor };
 }
 
 /** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards. */

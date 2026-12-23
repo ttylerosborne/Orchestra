@@ -54,7 +54,7 @@ test("query parameters, bodies and responses come from the real schemas", () => 
   const { paths, components } = openApiDocument();
   const get = paths["/api/v1/tasks"].get as { parameters: { name: string; schema: unknown }[] };
   expect(get.parameters.map((p) => p.name)).toEqual(Object.keys((operations["GET /api/v1/tasks"] as Operation).query!.shape));
-  expect(get.parameters.find((p) => p.name === "limit")!.schema).toEqual({ type: "integer", minimum: 1, maximum: 500 });
+  expect(get.parameters.find((p) => p.name === "limit")!.schema).toEqual({ type: "integer", minimum: 1, maximum: 500, default: 200 });
   expect(get.parameters.find((p) => p.name === "list_id")!.schema).toEqual({ type: "string", format: "uuid" });
 
   expect(components.schemas.CreateTaskBody).toMatchObject({ required: ["title"], properties: { title: { type: "string", maxLength: 500 } } });
