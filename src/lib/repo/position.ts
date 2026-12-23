@@ -8,6 +8,7 @@ import { ValidationError } from "./errors";
  */
 export async function positionAfter(
   sql: TransactionSql,
+  actorId: string,
   table: "tasks" | "lists",
   siblings: readonly { id: string; position: number }[],
   afterId: string | null,
@@ -22,7 +23,7 @@ export async function positionAfter(
   const middle = (prev.position + next.position) / 2;
   if (prev.position < middle && middle < next.position) return middle;
   await sql`
-    update ${sql(table)} t set position = s.i
+    update ${sql(table)} t set position = s.i, updated_by = ${actorId}
     from unnest(${siblings.map((s) => s.id)}::uuid[]) with ordinality as s(id, i)
     where t.id = s.id`;
   return index + 1.5; // ordinality starts at 1

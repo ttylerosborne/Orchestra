@@ -36,3 +36,4 @@ export {
 export { search } from "./search";
 export { getUsage } from "./usage";
 export { listActivity } from "./activity";
+export { listChanges } from "./changes";

@@ -24,6 +24,15 @@ export async function listDocs(f: DocFilter = {}): Promise<DocSummary[]> {
     limit ${limit}`;
 }
 
+/** Internal, not re-exported. Leaves out deleted ones, and the bodies, because a page of long docs gets big. */
+export async function docsById(ids: string[]): Promise<DocSummary[]> {
+  const sql = db();
+  return sql<DocSummary[]>`
+    select ${sql.unsafe(DOC_SUMMARY)}
+    from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
+    where d.deleted_at is null and d.id in ${sql(ids)}`;
+}
+
 /** Accepts a uuid or a doc number ("7" or "#7"). Doc numbers are separate from task numbers. */
 export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {}): Promise<Doc> {
   const sql = db();
@@ -93,8 +102,9 @@ export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via
     if (!merged) return after.id;
     await sql`delete from activity_log where id = ${before.id}`;
     if (!merged.undone) return after.id;
-    // Typed something, then took it back out. Nothing changed, so nothing to keep.
-    await sql`delete from activity_log where id = ${after.id}`;
+    // Typed something, then took it back out. Nothing to show in history, but a client that read the changes
+    // in between has the text that is gone again, so the row stays to tell it.
+    await sql`update activity_log set action = 'undone', changes = '{}'::jsonb where id = ${after.id}`;
     return null;
   });
   return { doc: await getDoc(id), edit_id };
@@ -109,6 +119,7 @@ export async function listDocHistory(docId: string, limit = 50): Promise<DocHist
     from activity_log g join actors a on a.id = g.actor_id
     where ((g.entity_type = 'doc' and g.entity_id = ${docId})
       or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId})))
+      and g.action <> 'undone'
     order by g.id desc
     limit ${limit}`;
 }

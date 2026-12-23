@@ -4,7 +4,7 @@ import { LIST_COLORS, listCreateSchema, listQuerySchema, listUpdateSchema } from
 import { uuid } from "./shared";
 import type { Operations } from "./types";
 
-const listSchema = z.strictObject({
+export const listSchema = z.strictObject({
   id: uuid,
   name: z.string(),
   color: z.enum(LIST_COLORS).nullable(),
