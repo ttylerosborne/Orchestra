@@ -5,6 +5,7 @@ import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate,
 import { NotFoundError } from "./errors";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
+import { queueWebhooks } from "./webhooks";
 
 const MESSAGE_SELECT = `
   m.id, m.body_md, m.reply_to_id, m.thread_id, m.hop_count, m.created_at,
@@ -102,6 +103,7 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
       await sql`
         insert into mentions (message_id, actor_id, created_by, updated_by)
         select ${row.id}, id, ${actor.id}, ${actor.id} from actors where handle in ${sql(named)}`;
+      await queueWebhooks(sql, row.id);
     }
     if (parent) {
       await sql`
