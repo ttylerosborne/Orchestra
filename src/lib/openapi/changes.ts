@@ -40,7 +40,7 @@ export const changeOperations = {
       "For keeping a copy up to date without fetching everything again. Save every item that comes back, remove the deleted ones,",
       "and send the cursor as since next time. While has_more is true, call again right away.",
       "Each thing appears once per call, as it is now. Items leave out counts and list names, which you can work out from the lists and tasks,",
-      "and docs come without their bodies. Archiving a list is only a change to the list, and deleting a task isn't a change to its comments",
+      "and docs come without their bodies. Archiving a list is only a change to the list, and deleting a task or a doc isn't a change to its comments",
       "and files, so hide those along with it and keep them in case it's restored.",
     ].join(" "),
     query: changesQuerySchema,

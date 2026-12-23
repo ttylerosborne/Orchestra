@@ -36,5 +36,6 @@ export {
   upsertDoc,
 } from "./docs";
 export { search } from "./search";
+export { getUsage } from "./usage";
 export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";

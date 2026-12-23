@@ -10,6 +10,7 @@ import { metaOperations } from "./meta";
 import { searchComponents, searchOperations } from "./search";
 import { sharedComponents } from "./shared";
 import { taskComponents, taskOperations } from "./tasks";
+import { usageComponents, usageOperations } from "./usage";
 
 export const operations = {
   ...metaOperations,
@@ -20,6 +21,7 @@ export const operations = {
   ...messageOperations,
   ...searchOperations,
   ...changeOperations,
+  ...usageOperations,
 };
 export type OperationKey = keyof typeof operations;
 
@@ -32,6 +34,7 @@ const components = {
   ...messageComponents,
   ...searchComponents,
   ...changeComponents,
+  ...usageComponents,
 };
 
 let built: ReturnType<typeof buildDocument> | undefined;

@@ -25,6 +25,7 @@ const ENDPOINT: Record<string, string> = {
   restoreDocVersionAction: "PATCH /api/v1/docs/:id",
   deleteDocAction: "DELETE /api/v1/docs/:id",
   postMessageAction: "POST /api/v1/messages",
+  // Also /docs/:id/files/upload-url, for a file on a doc.
   startUploadAction: "POST /api/v1/tasks/:id/files/upload-url",
   finishUploadAction: "POST /api/v1/files",
   deleteFileAction: "DELETE /api/v1/files/:id",

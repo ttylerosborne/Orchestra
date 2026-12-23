@@ -14,6 +14,7 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/actors": "The owner and every agent, for names and @mentions",
       "GET /api/v1/today": "The Today screen: overdue, due_today, doing and waiting tasks",
+      "GET /api/v1/usage": "How much of the free storage and database is used. level is ok, warning (80 percent) or full",
       "GET /api/v1/search": "One search across tasks, docs, comments and messages, best match first. All words must match, \"quoted words\" must be next to each other, -word leaves results out, and the last word also matches as the start of a word. A task number (12 or #12) puts that task first. Leaves out done tasks and archived lists unless asked, and always leaves out deleted items. Query: q (required), type (comma separated: task,doc,comment,message), list_id, status (comma separated, tasks and their comments only), include_done=true, include_archived=true, limit (default 20, max 50), offset. Returns results (type, id, title, snippet, snippet_marks, url, rank and more), counts for each type, has_more and loosened_to",
       "GET /api/v1/lists": "Lists in order. Query: archived (false by default, true, or all), limit (default 200, max 500), cursor",
       "POST /api/v1/lists": "Create a list. Body: { name, color? }",
@@ -50,6 +51,9 @@ export const GET = withAgent(async (_req, actor) =>
         "Save the body from an editor that saves as you type. Body: { body_md, base_hash?, edit_id? }. base_hash is the doc's body_hash when you read it, and you get a 409 if the body changed since. The reply has an edit_id. Send it with the next save to keep one sitting as one history entry",
       "DELETE /api/v1/docs/:id": "Delete a doc. It can be restored",
       "POST /api/v1/docs/:id/restore": "Bring back a deleted doc",
+      "GET /api/v1/docs/:id/files": "Files on a doc, oldest first. Query: limit (default 200, max 500), cursor",
+      "POST /api/v1/docs/:id/files": "Attach a file up to 4 MB. Body: multipart form with one field, file",
+      "POST /api/v1/docs/:id/files/upload-url": "Attach a file up to 10 MB, step 1. Works like the one for tasks",
       "GET /api/v1/docs/:id/activity": "Change history, newest first. An edit has the old body in changes.body_md.from, so PATCH that back to undo it. Query: limit (default 20, max 100), cursor",
       "GET /api/v1/changes":
         "What changed since your last call, oldest first, deletions included. Send the cursor it returns as since next time, and call again right away while has_more is true. Query: since (a cursor, or latest to start from now; everything if left out), types (comma separated: list,task,comment,attachment,doc,message), limit (default 100, max 500)",

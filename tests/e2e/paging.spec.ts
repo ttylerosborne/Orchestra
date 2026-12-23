@@ -64,8 +64,13 @@ test("page by page gives the same as all at once, on every list", async ({ page,
   await expectSameAsWhole(`/docs?list_id=${list.id}`, "docs", 5);
 
   const { doc } = await send("POST", "/docs", { title: unique("Edited") });
-  for (let i = 0; i < 4; i++) await send("PATCH", `/docs/${doc.id}`, { body_md: `Version ${i}` });
-  await expectSameAsWhole(`/docs/${doc.id}/activity`, "activity", 5);
+  for (let i = 0; i < 4; i++) {
+    await send("PATCH", `/docs/${doc.id}`, { body_md: `Version ${i}` });
+    const file = { name: `${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("hello") };
+    expect((await request.post(`/api/v1/docs/${doc.id}/files`, { headers, multipart: { file } })).ok()).toBe(true);
+  }
+  await expectSameAsWhole(`/docs/${doc.id}/files`, "files", 4);
+  await expectSameAsWhole(`/docs/${doc.id}/activity`, "activity", 9);
 
   // An agent can't mention itself, so another one writes to it.
   const other = await createAgent(page, "Pen Pal");
