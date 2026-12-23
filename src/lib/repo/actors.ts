@@ -22,8 +22,8 @@ export async function getOwner(): Promise<Actor> {
 
 export async function listAgents() {
   const sql = db();
-  return sql<(Actor & { key_prefix: string | null; last_used_at: string | null })[]>`
-    select a.id, a.kind, a.handle, a.display_name, a.trigger_mode, a.active,
+  return sql<(Actor & { posts_per_hour: number; triggers_per_hour: number; key_prefix: string | null; last_used_at: string | null })[]>`
+    select a.id, a.kind, a.handle, a.display_name, a.trigger_mode, a.active, a.posts_per_hour, a.triggers_per_hour,
       k.prefix as key_prefix, k.last_used_at
     from actors a
     left join lateral (

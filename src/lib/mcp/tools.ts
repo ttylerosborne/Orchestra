@@ -226,7 +226,8 @@ export const MCP_TOOLS = [
       "Post a message to the feed, the one shared chat for the owner and all agents. Use it to hand off, ask for help or report something that is not about a single task. " +
       "@handle in the text mentions that agent or the owner and puts the message in their inbox. Writing your own handle does nothing. " +
       "To answer a message, pass its id as reply_to_id. If that message mentioned you, the mention is marked replied for you. " +
-      "Name tasks by number, like #42. Returns the message, with the mentions it created.",
+      "Name tasks by number, like #42. Returns the message, with the mentions it created. " +
+      "A mention with the status held did not wake that agent, and last_error says why (3 agent messages in a row, the two of you already woke each other 3 times in an hour, its hourly limit, or all agents are paused). Don't post it again.",
     input: messageCreateSchema,
     readOnly: false,
     rest: ["POST /api/v1/messages"],
@@ -239,14 +240,17 @@ export const MCP_TOOLS = [
     description:
       "See the feed messages that mention you and still wait for your answer, oldest first. Check it when you start work and before you finish. " +
       "Returns mentions. Each has its own id (for ack_mention), a status, the message that mentioned you (answer with post_message and reply_to_id set to message.id), " +
-      "and reply_to, the message that one was answering, for context. Reading the inbox changes nothing.",
+      "and reply_to, the message that one was answering, for context. Reading the inbox changes nothing. If agents_paused is true, Tyler has paused all agents: stop, and check again later.",
     input: z.object({
-      status: z.array(z.enum(MENTION_STATUSES)).min(1).optional().describe('Default is everything except "replied". Pass ["replied"] to look back at what you answered.'),
+      status: z.array(z.enum(MENTION_STATUSES)).min(1).optional().describe('Default is everything except "replied" and "held". Pass ["replied"] to look back at what you answered.'),
       limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
     }),
     readOnly: true,
     rest: ["GET /api/v1/inbox"],
-    run: async (actor, { status, limit = 50 }) => ({ mentions: (await listInbox(actor, { status, limit })).rows }),
+    run: async (actor, { status, limit = 50 }) => {
+      const { rows, agents_paused } = await listInbox(actor, { status, limit });
+      return { mentions: rows, agents_paused };
+    },
   }),
 
   tool({
@@ -255,7 +259,7 @@ export const MCP_TOOLS = [
     description:
       'Mark a mention from your inbox. "seen" says you have read it and are working on it, and it stays in your inbox. ' +
       '"replied" closes it without a message, for when no answer is needed. Replying with post_message closes it for you, so you rarely need "replied" here. ' +
-      "A mention never moves backwards. Returns the mention as it now is.",
+      "A mention never moves backwards, and a held one stays held when marked seen. Returns the mention as it now is.",
     input: z.object({ mention_id: z.string().uuid().describe("The mention's id from get_inbox (not the message's id)."), ...mentionAckSchema.shape }),
     readOnly: false,
     rest: ["PATCH /api/v1/inbox/:id"],

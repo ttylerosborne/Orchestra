@@ -80,6 +80,14 @@ export function SuggestTextarea({
   const [found, setFound] = useState<{ token: Token; options: Suggestion[]; spot?: Spot } | null>(null);
   const [active, setActive] = useState(0);
 
+  // On a slow connection someone can type before the page's code has loaded. React doesn't hear about that text, so take it over.
+  useEffect(() => {
+    const early = box.current?.querySelector("textarea")?.value;
+    // The browser turns Windows line endings into plain ones. That is not someone typing.
+    if (early && early !== value.replace(/\r\n?/g, "\n")) onValueChange(early);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page's code takes over
+  }, []);
+
   useEffect(() => {
     const source = token && sources[token.trigger];
     if (!token || !source) return;
@@ -98,15 +106,14 @@ export function SuggestTextarea({
   }, [token, sources, placement]);
 
   // While the next search runs, keep showing the last results for the same trigger.
-  const options = token && found?.token.start === token.start ? found.options : [];
+  const options = token && found?.token.start === token.start && found.token.trigger === token.trigger ? found.options : [];
 
   // Only typing opens the list. Moving the cursor past a link that is already there must leave the arrows and Enter alone.
   const read = (el: HTMLTextAreaElement, typing: boolean) => {
     const next = el.selectionStart === el.selectionEnd ? tokenAt(el.value, el.selectionStart) : null;
     setToken((prev) => {
-      const same = prev?.start === next?.start && prev?.trigger === next?.trigger;
-      if (same && prev?.query === next?.query) return prev;
-      return typing || (prev && same) ? next : null;
+      if (prev?.start === next?.start && prev?.trigger === next?.trigger && prev?.query === next?.query) return prev;
+      return typing ? next : null;
     });
   };
 
@@ -117,9 +124,12 @@ export function SuggestTextarea({
     const rest = (token.trigger === "[[" ? /^(?:[^[\]\n]*\]\])? ?/ : /^ ?/).exec(el.value.slice(el.selectionStart))![0];
     const end = el.selectionStart + rest.length;
     const text = option.insert + " ";
+    setToken(null);
+    // Cut off at the limit, #39 would turn into a link to #3.
+    if (el.maxLength > 0 && el.value.length - (end - token.start) + text.length > el.maxLength) return;
     el.focus();
     el.setSelectionRange(token.start, end);
-    // Insert it the way typing does, so undo works. This calls onChange, which closes the list.
+    // Insert it the way typing does, so undo works. This calls onChange.
     if (!document.execCommand("insertText", false, text)) {
       el.setRangeText(text, token.start, end, "end");
       el.dispatchEvent(new Event("input", { bubbles: true }));

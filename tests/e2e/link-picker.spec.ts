@@ -228,3 +228,46 @@ test("a highlight from an earlier search doesn't carry over to a typed number", 
   await notes.press("Enter");
   await expect(notes).toHaveValue(`#${task.number}\n`);
 });
+
+test("opening a doc with Windows line endings doesn't count as an edit", async ({ page }) => {
+  const { headers } = await createAgent(page, "Windows Bot");
+  const { doc } = await (await page.request.post("/api/v1/docs", { headers, data: { title: unique("From Windows"), body_md: "one\r\ntwo\r\n" } })).json();
+  await page.goto(`/docs/${doc.id}`);
+  await page.getByRole("button", { name: "Edit doc" }).click();
+  await expect(page.getByLabel("Doc body")).toHaveValue("one\ntwo\n");
+  await page.waitForTimeout(2500); // longer than autosave waits
+  const after = await (await page.request.get(`/api/v1/docs/${doc.id}`, { headers })).json();
+  expect(after.doc.body_md).toBe("one\r\ntwo\r\n");
+  expect(after.doc.updated_at).toBe(doc.updated_at);
+});
+
+test("the list closes after a pick that changes nothing, and when the cursor moves", async ({ page }) => {
+  const { source, task } = await setup(page);
+  await page.goto(`/tasks/${source.id}`);
+  const notes = page.getByLabel("Notes", { exact: true });
+  await notes.fill(`#${task.number} tail`);
+  await notes.evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), `#${task.number}`.length);
+  await notes.press("Backspace");
+  await notes.pressSequentially(String(task.number).slice(-1));
+  await option(page, task.title).click();
+  await expect(picker(page)).toHaveCount(0);
+  await expect(notes).toHaveValue(`#${task.number} tail`);
+
+  await notes.fill("");
+  await notes.pressSequentially(`#${task.title}`);
+  await expect(option(page, task.title)).toBeVisible();
+  await notes.press("ArrowLeft");
+  await expect(picker(page)).toHaveCount(0);
+});
+
+test("a result for # isn't inserted for [[", async ({ page }) => {
+  const { source, task } = await setup(page);
+  await page.goto(`/tasks/${source.id}`);
+  const notes = page.getByLabel("Notes", { exact: true });
+  const word = task.title.split(" ")[0];
+  await notes.pressSequentially(`#${word}`);
+  await expect(option(page, task.title)).toBeVisible();
+  await page.route("**/suggest?*", () => {});
+  await notes.fill(`[[${word}`);
+  await expect(picker(page)).toHaveCount(0);
+});

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListDot } from "@/components/ListColor";
+import { OPEN_PALETTE } from "@/lib/palette";
 import type { ListColor } from "@/lib/schemas";
 
 type NavList = { id: string; name: string; color: ListColor | null; open_count: number };
@@ -31,6 +32,14 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
   return (
     <nav aria-label="Main" className="hidden w-60 shrink-0 flex-col gap-1 border-r border-zinc-200 bg-zinc-50 p-3 md:flex dark:border-zinc-800 dark:bg-zinc-950">
       <div className="px-2.5 pb-3 pt-1 text-base font-semibold tracking-tight">Orchestra</div>
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
+        className="mb-1 flex items-center justify-between rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-500 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
+      >
+        <span>Jump to</span>
+        <kbd className="font-sans text-xs text-zinc-400">⌘K</kbd>
+      </button>
       {item("/search", "Search")}
       {item("/", "Today")}
       {item("/feed", "Feed")}

@@ -1,3 +1,4 @@
+import { CommandPalette } from "@/components/CommandPalette";
 import { Sidebar, TabBar } from "@/components/Nav";
 import { requireOwner } from "@/lib/auth";
 import { listLists } from "@/lib/repo";
@@ -12,6 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="mx-auto max-w-3xl">{children}</div>
       </main>
       <TabBar />
+      <CommandPalette lists={lists.map((l) => ({ id: l.id, name: l.name }))} />
     </div>
   );
 }
