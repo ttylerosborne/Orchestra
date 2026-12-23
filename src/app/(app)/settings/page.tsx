@@ -15,8 +15,8 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
   if (!d) return "no webhook sent yet";
   const at = formatTimestamp(d.at);
   if (d.status === "delivered") return `last webhook delivered ${at}`;
-  if (d.status === "failed") return `last webhook failed ${at} (${d.error})`;
-  return d.error ? `last webhook will be tried again (${d.error})` : "a webhook is on its way";
+  if (d.status === "pending") return d.error ? `last webhook failed (${d.error}), next try ${at}` : "a webhook is on its way";
+  return `last webhook failed ${at} (${d.error ?? "it could not be finished"})`;
 }
 
 export default async function SettingsPage() {
@@ -52,7 +52,7 @@ export default async function SettingsPage() {
                     )}
                   </div>
                   <div className="text-xs text-zinc-500" data-testid="agent-trigger">
-                    {a.paused && <strong className="text-amber-700 dark:text-amber-400">Paused · </strong>}
+                    {a.paused && <strong className="text-amber-700 dark:text-amber-400">Paused: it is not triggered and can&apos;t trigger others. Mentions made now are not sent later. </strong>}
                     {MODE[a.trigger_mode]} · {a.trigger_mode === "webhook" && <>{lastDelivery(a.last_delivery)} · </>}
                     {a.last_inbox_at ? `last checked its inbox ${formatTimestamp(a.last_inbox_at)}` : "never checked its inbox"}
                   </div>
@@ -71,7 +71,7 @@ export default async function SettingsPage() {
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
-                  <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} />
+                  <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} paused={paused || a.paused} />
                 </div>
               </details>
               <AgentLimitsForm id={a.id} posts={a.posts_per_hour} triggers={a.triggers_per_hour} />

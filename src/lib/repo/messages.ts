@@ -107,7 +107,7 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
 
     for (const { id: actorId } of named) {
       const agent = agents.get(actorId);
-      const held = agent ? await reasonToHold(sql, agent, actor, hops) : null;
+      const held = !agent ? null : author?.paused ? `@${author.handle} is paused` : await reasonToHold(sql, agent, actor, hops);
       await sql`
         insert into mentions (message_id, actor_id, created_by, updated_by, status, last_error, held_at)
         values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;

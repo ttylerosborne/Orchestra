@@ -271,6 +271,6 @@ export const MCP_TOOLS = [
 export const MCP_INSTRUCTIONS =
   "Orchestra is the shared tracker for Tyler (the owner) and his agents: tasks, docs and one chat feed. Everything you write is recorded under your agent name. " +
   "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. In notes, comments, docs and messages you can also mention a doc, as [[doc:7]]. " +
-  "Tasks and docs list what mentions them as backlinks. " +
+  "Tasks and docs list the tasks, comments and docs that mention them as backlinks, but not the messages. " +
   "A good loop: get_inbox, then search or list_tasks to find the work, get_task before changing it, update_task to set it doing and later done, " +
   "add_comment for what happened, and post_message with an @handle when someone else needs to act. Nothing here deletes anything.";

@@ -11,11 +11,13 @@ import { NotFoundError, ValidationError } from "./errors";
 import type { Actor } from "./types";
 import { deliverDueWebhooks } from "./webhooks";
 
-type Row = { handle: string; display_name: string; trigger_mode: TriggerMode; webhook_url: string | null; webhook_secret: string | null };
+type Row = { has_key: boolean; handle: string; display_name: string; trigger_mode: TriggerMode; webhook_url: string | null; webhook_secret: string | null };
 
 async function agentRow(sql: postgres.Sql | postgres.TransactionSql, id: string): Promise<Row> {
   const [row] = await sql<Row[]>`
-    select handle, display_name, trigger_mode, webhook_url, webhook_secret from actors where id = ${id} and kind = 'agent'`;
+    select handle, display_name, trigger_mode, webhook_url, webhook_secret,
+      active and exists (select 1 from api_keys k where k.actor_id = actors.id and k.revoked_at is null) as has_key
+    from actors where id = ${id} and kind = 'agent'`;
   if (!row) throw new NotFoundError("agent not found");
   return row;
 }
@@ -57,6 +59,7 @@ export async function setAgentPaused(id: string, paused: boolean) {
 export async function sendTestWebhook(owner: Actor, id: string): Promise<SendResult & { ms: number }> {
   const agent = await agentRow(db(), id);
   if (agent.trigger_mode !== "webhook" || !agent.webhook_url || !agent.webhook_secret) throw new ValidationError("Save the webhook address first");
+  if (!agent.has_key) throw new ValidationError("This agent has no active key, so it gets no webhooks. Make a new key first");
   const now = new Date();
   const person = ({ id, handle, display_name, kind }: Pick<Actor, "id" | "handle" | "display_name" | "kind">) => ({ id, handle, display_name, kind });
   const messageId = randomUUID();

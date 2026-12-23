@@ -1,25 +1,38 @@
 import "server-only";
 import { formatTimestamp } from "@/lib/dates";
-import { parseRefs, refKey, type RefMap } from "@/lib/refs";
-import { listThreads, resolveRefs, type Message } from "@/lib/repo";
+import { parseRefs, refKey, type Ref, type RefMap } from "@/lib/refs";
+import { findTargets, listThreads, type Message } from "@/lib/repo";
 
 // Times are formatted here because the owner's time zone is a server setting.
 export type FeedMessage = Pick<Message, "id" | "body_md" | "author" | "mentions"> & { when: string; refs: RefMap };
 export type FeedThread = { message: FeedMessage; replies: FeedMessage[]; last_activity_at: string };
 export type FeedPage = { threads: FeedThread[]; next_cursor: string | null };
 
-const view = ({ id, body_md, author, mentions, created_at }: Message, known: RefMap): FeedMessage => ({
-  id,
-  body_md,
-  author,
-  mentions,
-  when: formatTimestamp(created_at),
-  refs: Object.fromEntries(parseRefs(body_md).map(refKey).filter((key) => Object.hasOwn(known, key)).map((key) => [key, known[key]])),
+// The open feed asks for the same messages every few seconds, and a message never changes, so each is parsed once.
+const parsed = new Map<string, Ref[]>();
+const MAX_PARSED = 5000;
+
+function refsIn({ id, body_md }: Message): Ref[] {
+  const known = parsed.get(id);
+  if (known) return known;
+  const refs = parseRefs(body_md);
+  if (parsed.size >= MAX_PARSED) parsed.clear();
+  parsed.set(id, refs);
+  return refs;
+}
+
+const view = (m: Message, known: RefMap): FeedMessage => ({
+  id: m.id,
+  body_md: m.body_md,
+  author: m.author,
+  mentions: m.mentions,
+  when: formatTimestamp(m.created_at),
+  refs: Object.fromEntries(refsIn(m).map(refKey).filter((key) => Object.hasOwn(known, key)).map((key) => [key, known[key]])),
 });
 
 export async function feedPage(before?: string): Promise<FeedPage> {
   const { threads, next_cursor } = await listThreads({ before, limit: 20 });
-  const refs = await resolveRefs(threads.flatMap((t) => [t.message, ...t.replies]).map((m) => m.body_md));
+  const refs = await findTargets(threads.flatMap((t) => [t.message, ...t.replies]).flatMap(refsIn));
   return {
     threads: threads.map((t) => ({ message: view(t.message, refs), replies: t.replies.map((r) => view(r, refs)), last_activity_at: t.last_activity_at })),
     next_cursor,

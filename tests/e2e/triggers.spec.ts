@@ -77,6 +77,37 @@ test("a new secret replaces the old one, and the address is remembered", async (
   await expect(row.getByLabel("Webhook address")).toHaveValue(hook.url);
 });
 
+test("the test is refused for an agent without a key", async ({ page }) => {
+  const hook = await receiver(200);
+  const agent = await createAgent(page, "Keyless");
+  const row = await useWebhook(page, agent.handle, hook.url);
+  await row.getByRole("button", { name: "Revoke key" }).click();
+  await expect(row).toContainText("No active key");
+  await row.getByRole("button", { name: "Send test" }).click();
+  await expect(row.getByText(/no active key, so it gets no webhooks/)).toBeVisible();
+  expect(hook.received).toHaveLength(0);
+});
+
+test("a lost answer while replacing the secret doesn't leave the old one on screen", async ({ page }) => {
+  const hook = await receiver(200);
+  const agent = await createAgent(page, "Dropped");
+  const row = await useWebhook(page, agent.handle, hook.url);
+  await row.getByRole("button", { name: "Show" }).click();
+  const shown = row.getByTestId("webhook-secret");
+  const old = (await shown.textContent())!;
+  await row.getByRole("button", { name: "New secret" }).click();
+  await page.route("**/settings", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await row.getByRole("button", { name: "Replace secret" }).click();
+  await expect(row.getByText("The secret may have changed")).toBeVisible();
+  await expect(shown).toHaveCount(0);
+  await page.unroute("**/settings");
+  await row.getByRole("button", { name: "Show" }).click();
+  await expect(shown).not.toHaveText(old);
+});
+
 test("an address that isn't https is refused", async ({ page }) => {
   const agent = await createAgent(page, "Refused");
   const row = rowOf(page, agent.handle);
@@ -103,7 +134,7 @@ test("Settings shows the last webhook and the last inbox check", async ({ page, 
   }).toPass();
 });
 
-test("a paused agent isn't triggered and gets an empty inbox, until Tyler resumes it", async ({ page, request }) => {
+test("a paused agent isn't triggered by new mentions, until Tyler resumes it", async ({ page, request }) => {
   const hook = await receiver(200);
   const agent = await createAgent(page, "Resting");
   const row = await useWebhook(page, agent.handle, hook.url);

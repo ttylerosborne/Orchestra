@@ -5,7 +5,7 @@ import { saveAgentTriggerAction, sendTestWebhookAction, setAgentPausedAction, we
 import type { TriggerMode } from "@/lib/schemas";
 
 const MODES: Record<TriggerMode, { label: string; help: string }> = {
-  webhook: { label: "Webhook", help: "Orchestra sends each mention to the agent's address straight away." },
+  webhook: { label: "Webhook", help: "Orchestra sends each new mention to the agent's address straight away. Earlier ones stay in its inbox." },
   poll: { label: "Poll", help: "The agent checks its inbox by itself, on its own schedule." },
   manual: { label: "Manual", help: "Nothing starts the agent. It reads its inbox when you run it." },
 };
@@ -31,7 +31,11 @@ function Secret({ id }: { id: string }) {
     start(async () => {
       const result = await webhookSecretAction(id, replace).catch(() => ({ error: FAILED }));
       setAsking(false);
-      if ("error" in result) return setError(result.error);
+      if ("error" in result) {
+        // The new one may have been saved even though the answer got lost, so don't leave the old one on screen.
+        setSecret(null);
+        return setError(replace ? "The secret may have changed. Press Show to see the current one." : result.error);
+      }
       setError(null);
       setSecret(result.secret);
     });
@@ -69,7 +73,7 @@ function Secret({ id }: { id: string }) {
   );
 }
 
-function SendTest({ id }: { id: string }) {
+function SendTest({ id, paused }: { id: string; paused: boolean }) {
   const [result, setResult] = useState<TestResult | null>(null);
   const [busy, start] = useTransition();
   const time = result && "ms" in result ? (result.ms < 1000 ? `${result.ms} ms` : `${(result.ms / 1000).toFixed(1)} seconds`) : null;
@@ -90,7 +94,7 @@ function SendTest({ id }: { id: string }) {
       </button>
       {result && (
         <p role="status" className={"ok" in result && result.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
-          {"ok" in result && result.ok ? `It worked: status ${result.status} in ${time}` : `Failed: ${result.error}${time ? `, after ${time}` : ""}`}
+          {"ok" in result && result.ok ? `It worked: status ${result.status} in ${time}${paused ? ". Mentions are not sent while it is paused" : ""}` : `Failed: ${result.error}${time ? `, after ${time}` : ""}`}
         </p>
       )}
     </div>
@@ -98,7 +102,7 @@ function SendTest({ id }: { id: string }) {
 }
 
 /** `saved` is what the database has. The secret and the test belong to that, not to what is being typed. */
-export function AgentTriggerForm({ id, handle, saved }: { id: string; handle: string; saved: { mode: TriggerMode; url: string | null } }) {
+export function AgentTriggerForm({ id, handle, saved, paused }: { id: string; handle: string; saved: { mode: TriggerMode; url: string | null }; paused: boolean }) {
   const [state, action, pending] = useActionState(saveAgentTriggerAction, undefined);
   const [mode, setMode] = useState(saved.mode);
   const [url, setUrl] = useState(saved.url ?? "");
@@ -149,7 +153,7 @@ export function AgentTriggerForm({ id, handle, saved }: { id: string; handle: st
       {saved.mode === "webhook" && saved.url && !changed && (
         <>
           <Secret id={id} />
-          <SendTest id={id} />
+          <SendTest id={id} paused={paused} />
         </>
       )}
     </div>
