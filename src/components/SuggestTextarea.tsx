@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type Ref } from "react";
+import { flushSync } from "react-dom";
 
 export type Suggestion = { insert: string; label: string; detail?: string };
 export type SuggestSource = (query: string) => Suggestion[] | Promise<Suggestion[]>;
@@ -68,13 +69,13 @@ export function SuggestTextarea({
     const el = box.current?.querySelector("textarea");
     if (!el || !token) return;
     const before = value.slice(0, token.start) + option.insert + " ";
-    onValueChange(before + value.slice(el.selectionStart).replace(/^ /, ""));
-    setToken(null);
-    // Wait for the new text to be in the box before placing the cursor.
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(before.length, before.length);
+    // Put the text in the box now, so the cursor is in place before the next key arrives.
+    flushSync(() => {
+      onValueChange(before + value.slice(el.selectionStart).replace(/^ /, ""));
+      setToken(null);
     });
+    el.focus();
+    el.setSelectionRange(before.length, before.length);
   };
 
   return (
