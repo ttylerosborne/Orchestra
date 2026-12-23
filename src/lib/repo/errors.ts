@@ -12,3 +12,12 @@ export class FileRefusedError extends ValidationError {
 }
 /** File storage has no settings yet, or they are wrong. */
 export class StorageNotReadyError extends Error {}
+/** Someone else changed the row since the caller read it. */
+export class ConflictError extends Error {}
+
+/** There are no bytes for this upload: they never arrived, or they were refused and removed. */
+export class UploadMissingError extends ValidationError {
+  constructor() {
+    super("The file hasn't been uploaded yet. Send it to upload.url first.");
+  }
+}

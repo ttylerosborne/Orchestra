@@ -54,7 +54,7 @@ test("subtasks, comments and completing a task", async ({ page }) => {
 
   await subtasks.getByRole("button", { name: 'Mark "Book hotel" done' }).click();
   await expect(subtasks.getByRole("button", { name: 'Mark "Book hotel" not done' })).toBeVisible();
-  await expect(subtasks).toContainText("1/2");
+  await expect(subtasks).toContainText("1 of 2");
 
   await page.getByLabel("New comment").fill("Hotel booked, **confirmation** in email");
   await page.getByRole("button", { name: "Comment" }).click();

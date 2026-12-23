@@ -1,11 +1,12 @@
 import { json, readJson, withAgent } from "@/lib/api";
-import { createDoc, listDocs, upsertDoc } from "@/lib/repo";
+import { createDoc, listDocsPage, upsertDoc } from "@/lib/repo";
 import { docCreateSchema, docQuerySchema, docUpsertSchema } from "@/lib/schemas";
 
 export const GET = withAgent(async (req) => {
   const q = docQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams));
-  const docs = await listDocs({ title: q.title, q: q.q, listId: q.list_id, deleted: q.deleted === "true", limit: q.limit });
-  return json({ docs });
+  const { list_id: listId, deleted, ...rest } = q;
+  const { rows, next_cursor } = await listDocsPage({ ...rest, listId, deleted: deleted === "true" });
+  return json({ docs: rows, next_cursor });
 });
 
 export const POST = withAgent(async (req, actor) => {

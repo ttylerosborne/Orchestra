@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { MentionStatus, Priority, Status } from "../schemas";
+import type { DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, SearchType, Status } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -11,7 +11,7 @@ export type Actor = {
   active: boolean;
 };
 
-export type List = { id: string; name: string; color: string | null; position: number; open_count: number };
+export type List = { id: string; name: string; color: ListColor | null; position: number; archived: boolean; open_count: number };
 
 export type Task = {
   id: string;
@@ -24,6 +24,7 @@ export type Task = {
   status: Status;
   priority: Priority | null;
   due_date: string | null;
+  position: number;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -31,6 +32,14 @@ export type Task = {
   updated_by: string;
   subtask_count: number;
   subtask_done: number;
+};
+
+/** A task in the trash. Subtasks deleted along with it are counted, not listed. */
+export type DeletedTask = Task & {
+  list_archived: boolean;
+  deleted_at: string;
+  deleted_by: Pick<Actor, "id" | "handle" | "display_name" | "kind">;
+  deleted_subtask_count: number;
 };
 
 export type Comment = { id: string; task_id: string; body_md: string; created_at: string; author: Pick<Actor, "id" | "handle" | "display_name" | "kind"> };
@@ -48,6 +57,8 @@ export type Message = {
   mentions: { id: string; status: MentionStatus; last_error: string | null; actor: ActorRef }[];
 };
 
+export type Thread = { message: Message; replies: Message[]; last_activity_at: string };
+
 export type InboxItem = {
   id: string;
   status: MentionStatus;
@@ -61,7 +72,7 @@ export type InboxItem = {
   reply_to: Message | null; // what the message answers, for context
 };
 
-export type FileOwner = { type: "task"; id: string };
+export type FileOwner = { type: "task" | "doc"; id: string };
 
 export type Attachment = {
   id: string;
@@ -81,6 +92,7 @@ export type DocSummary = {
   list_id: string | null;
   list_name: string | null;
   body_length: number;
+  body_hash: string;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -97,6 +109,7 @@ export type DocFilter = {
   q?: string;
   deleted?: boolean; // true = only deleted docs
   limit?: number;
+  cursor?: string;
 };
 
 export type Activity = {
@@ -110,11 +123,70 @@ export type Activity = {
   actor: Pick<Actor, "handle" | "display_name" | "kind">;
 };
 
+/** What a change feed entry carries for each type, as it is now. */
+export type ChangeItems = {
+  list: Omit<List, "open_count">;
+  task: Omit<Task, "list_name" | "subtask_count" | "subtask_done">;
+  comment: Comment;
+  attachment: Attachment;
+  doc: Omit<DocSummary, "list_name">;
+  message: Message;
+};
+
+/** One thing that changed. Item is null when it was deleted. */
+export type Change = {
+  [T in keyof ChangeItems]: {
+    type: T;
+    id: string;
+    action: "created" | "updated" | "deleted";
+    item: ChangeItems[T] | null;
+    via: Via;
+    changed_at: string;
+    actor: ActorRef;
+  };
+}[keyof ChangeItems];
+
+export type DocHistoryEntry = Activity & { edited_body: boolean };
+
+export type DocVersion = { entry_id: number; body_md: string; replaced_at: string; replaced_by: Activity["actor"] };
+
+export type TodayView = { date: string; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
+
 export type TaskFilter = {
   listId?: string;
   parentId?: string | null; // null = top-level only; undefined = any
   statuses?: Status[];
+  priorities?: PriorityFilter[];
+  due?: DueFilter;
   dueOnOrBefore?: string;
+  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. */
+  sort?: "priority" | "manual";
   q?: string;
   limit?: number;
+  cursor?: string;
+};
+
+export type SearchResult = {
+  type: SearchType;
+  id: string;
+  title: string; // a comment or message has no title of its own, so this says what it is
+  snippet: string; // plain text around the match, never HTML
+  snippet_marks: [number, number][]; // [start, end) positions in snippet of the matched words
+  url: string; // where it opens in the web app
+  rank: number;
+  exact: boolean; // true when a typed task number led straight here
+  at: string; // last change for a task or doc, time written for a comment or message
+  number: number | null; // task or doc number
+  status: Status | null; // of the task, or of the task a comment is on
+  list: { id: string; name: string } | null;
+  task: { id: string; number: number; title: string } | null; // the task a comment is on
+  author: ActorRef | null; // who wrote a comment or message
+};
+
+export type SearchResponse = {
+  query: string;
+  loosened_to: string | null; // the shorter query that was used when the one typed found nothing
+  results: SearchResult[];
+  counts: Record<SearchType, number>; // every match of each kind, whatever the type filter and the page
+  has_more: boolean;
 };

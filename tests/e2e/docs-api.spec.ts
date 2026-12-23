@@ -106,6 +106,46 @@ test("saving by title ignores deleted docs and won't guess between two", async (
   expect((await (await request.get(`/api/v1/docs/${old.id}`, { headers })).json()).doc.body_md).toBe("Old plan");
 });
 
+test("autosave folds one sitting into one history entry and refuses to overwrite a newer body", async ({ page, request }) => {
+  const one = await createAgent(page, "Typing Bot");
+  const two = await createAgent(page, "Butting-in Bot");
+  const { doc } = await (await request.post("/api/v1/docs", { headers: one.headers, data: { title: unique("Draft"), body_md: "start" } })).json();
+  const url = `/api/v1/docs/${doc.id}`;
+  const save = async (headers: Record<string, string>, data: object) => {
+    const res = await request.put(`${url}/body`, { headers, data });
+    return { status: res.status(), ...(await res.json()) };
+  };
+  const bodyEdits = async () => {
+    const { activity } = (await (await request.get(`${url}/activity`, { headers: one.headers })).json()) as { activity: Entry[] };
+    return activity.filter((a) => a.action === "updated").map((a) => [a.actor.handle, a.changes.body_md.from, a.changes.body_md.to]);
+  };
+
+  const first = await save(one.headers, { body_md: "start a", base_hash: doc.body_hash });
+  expect(first.status).toBe(200);
+  const second = await save(one.headers, { body_md: "start ab", base_hash: first.doc.body_hash, edit_id: first.edit_id });
+  expect(await bodyEdits()).toEqual([[one.handle, "start", "start ab"]]);
+
+  // Another agent can't fold its change into someone else's entry.
+  const other = await save(two.headers, { body_md: "other", base_hash: second.doc.body_hash, edit_id: second.edit_id });
+  expect(await bodyEdits()).toEqual([
+    [two.handle, "start ab", "other"],
+    [one.handle, "start", "start ab"],
+  ]);
+
+  // A save based on the old body is refused, and changes nothing.
+  const stale = await save(one.headers, { body_md: "start abc", base_hash: second.doc.body_hash, edit_id: second.edit_id });
+  expect(stale.status).toBe(409);
+  expect(stale.error.code).toBe("conflict");
+
+  // Once something else has happened, an old edit_id starts a new entry.
+  const later = await save(one.headers, { body_md: "mine", base_hash: other.doc.body_hash, edit_id: second.edit_id });
+  expect(await bodyEdits()).toHaveLength(3);
+
+  // Taking the change back out leaves no entry behind.
+  await save(one.headers, { body_md: "other", base_hash: later.doc.body_hash, edit_id: later.edit_id });
+  expect(await bodyEdits()).toHaveLength(2);
+});
+
 test("full-text search finds a doc by a word in its body", async ({ page, request }) => {
   const { headers } = await createAgent(page, "Finder");
   const word = `zebra${Date.now().toString(36)}`;
@@ -128,6 +168,7 @@ test("every docs endpoint turns away a missing or revoked key", async ({ page, r
     ["GET", `/api/v1/docs/${doc.id}`],
     ["PATCH", `/api/v1/docs/${doc.id}`],
     ["DELETE", `/api/v1/docs/${doc.id}`],
+    ["PUT", `/api/v1/docs/${doc.id}/body`],
     ["POST", `/api/v1/docs/${doc.id}/restore`],
     ["GET", `/api/v1/docs/${doc.id}/activity`],
   ];

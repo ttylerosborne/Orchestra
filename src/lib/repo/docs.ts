@@ -1,27 +1,43 @@
 import { db, tx, type Via } from "../db";
-import type { DocCreate, DocUpdate, DocUpsert } from "../schemas";
-import { NotFoundError, ValidationError } from "./errors";
-import { getList } from "./lists";
-import type { Actor, Doc, DocFilter, DocSummary } from "./types";
+import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
+import { requireOpenList } from "./lists";
+import { fetchPage, type Page, type Sort } from "./page";
+import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
 
 const DOC_SUMMARY = `
-  d.id, d.number::int as number, d.title, d.list_id, l.name as list_name, length(d.body_md) as body_length,
+  d.id, d.number::int as number, d.title, d.list_id, l.name as list_name, length(d.body_md) as body_length, md5(d.body_md) as body_hash,
   d.created_at, d.updated_at, d.deleted_at, d.created_by, d.updated_by,
   json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as updated_by_actor`;
 
-/** Most recently changed first. Leaves out the bodies, because a list of long docs gets big. */
+const LAST_CHANGED: Sort = { name: "changed", dir: "desc", columns: [["d.updated_at", "timestamptz"], ["d.number", "bigint"]] };
+
 export async function listDocs(f: DocFilter = {}): Promise<DocSummary[]> {
+  return (await listDocsPage(f)).rows;
+}
+
+/** Most recently changed first. Leaves out the bodies, because a list of long docs gets big. */
+export async function listDocsPage(f: DocFilter = {}): Promise<Page<DocSummary>> {
   const sql = db();
   const limit = Math.min(Math.max(f.limit ?? 200, 1), 500);
-  return sql<DocSummary[]>`
-    select ${sql.unsafe(DOC_SUMMARY)}
+  return fetchPage<DocSummary>(LAST_CHANGED, { limit, cursor: f.cursor }, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(DOC_SUMMARY)}, ${key}
     from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
     where ${f.deleted ? sql`d.deleted_at is not null` : sql`d.deleted_at is null`}
       ${f.listId ? sql`and d.list_id = ${f.listId}` : sql``}
       ${f.title ? sql`and lower(d.title) = lower(${f.title})` : sql``}
       ${f.q ? sql`and d.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}
-    order by d.updated_at desc, d.number desc
-    limit ${limit}`;
+      ${after}
+    ${tail}`);
+}
+
+/** Internal, not re-exported. Leaves out deleted ones, and the bodies, because a page of long docs gets big. */
+export async function docsById(ids: string[]): Promise<DocSummary[]> {
+  const sql = db();
+  return sql<DocSummary[]>`
+    select ${sql.unsafe(DOC_SUMMARY)}
+    from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
+    where d.deleted_at is null and d.id in ${sql(ids)}`;
 }
 
 /** Accepts a uuid or a doc number ("7" or "#7"). Doc numbers are separate from task numbers. */
@@ -40,7 +56,7 @@ export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {
 }
 
 export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promise<Doc> {
-  if (input.list_id) await getList(input.list_id);
+  if (input.list_id) await requireOpenList(input.list_id);
   const id = await tx(via, async (sql) => {
     const [row] = await sql<{ id: string }[]>`
       insert into docs (title, body_md, list_id, created_by, updated_by)
@@ -53,11 +69,77 @@ export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promi
 
 export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via: Via): Promise<Doc> {
   const doc = await getDoc(ref);
-  if (patch.list_id && patch.list_id !== doc.list_id) await getList(patch.list_id);
+  if (patch.list_id && patch.list_id !== doc.list_id) await requireOpenList(patch.list_id);
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];
   await tx(via, (sql) => sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`);
   return getDoc(doc.id);
+}
+
+/**
+ * Saves the body for an editor that saves as you type.
+ * - base_hash is the body_hash the editor started from. If the body has changed since, nothing is saved.
+ * - edit_id comes from the previous save. Passing it folds this save into that history entry, so one sitting
+ *   is one entry that goes from the text before it to the text after it. It is ignored once anything else has
+ *   happened to the doc.
+ */
+export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via: Via): Promise<{ doc: Doc; edit_id: number | null }> {
+  const { id } = await getDoc(ref);
+  const edit_id = await tx(via, async (sql) => {
+    const [now] = await sql<{ hash: string; same: boolean }[]>`
+      select md5(body_md) as hash, body_md = ${input.body_md} as same from docs where id = ${id} and deleted_at is null for update`;
+    if (!now) throw new NotFoundError("doc not found");
+    if (now.same) return input.edit_id ?? null;
+    if (input.base_hash && input.base_hash !== now.hash) throw new ConflictError("the doc changed since you read it. Read it again, then save");
+
+    const newest = () => sql<{ id: number }[]>`
+      select id::int as id from activity_log where entity_type = 'doc' and entity_id = ${id} order by id desc limit 1`;
+    const [before] = await newest();
+    await sql`update docs set body_md = ${input.body_md}, updated_by = ${actor.id} where id = ${id}`;
+    const [after] = await newest();
+    if (!input.edit_id || before.id !== input.edit_id) return after.id;
+
+    // Keep the newer row, so anyone reading history by id still sees the change.
+    const [merged] = await sql<{ undone: boolean }[]>`
+      update activity_log n set changes = jsonb_set(n.changes, '{body_md,from}', o.changes->'body_md'->'from')
+      from activity_log o
+      where n.id = ${after.id} and o.id = ${before.id} and o.actor_id = n.actor_id and o.via = n.via
+        and o.action = 'updated' and o.changes->'body_md' is not null and o.changes - 'body_md' = '{}'::jsonb
+      returning n.changes->'body_md'->'from' = n.changes->'body_md'->'to' as undone`;
+    if (!merged) return after.id;
+    await sql`delete from activity_log where id = ${before.id}`;
+    if (!merged.undone) return after.id;
+    // Typed something, then took it back out. Nothing to show in history, but a client that read the changes
+    // in between has the text that is gone again, so the row stays to tell it.
+    await sql`update activity_log set action = 'undone', changes = '{}'::jsonb where id = ${after.id}`;
+    return null;
+  });
+  return { doc: await getDoc(id), edit_id };
+}
+
+/** History for the screen, with the doc's files. The bodies stay in the database, because every entry can hold two long ones. */
+export async function listDocHistory(docId: string, limit = 50): Promise<DocHistoryEntry[]> {
+  return db()<DocHistoryEntry[]>`
+    select g.id::int as id, g.action, g.entity_type, g.entity_id, g.changes - 'body_md' as changes, g.via, g.created_at,
+      g.changes->'body_md' is not null as edited_body,
+      json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
+    from activity_log g join actors a on a.id = g.actor_id
+    where ((g.entity_type = 'doc' and g.entity_id = ${docId})
+      or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId})))
+      and g.action <> 'undone'
+    order by g.id desc
+    limit ${limit}`;
+}
+
+/** The body as it was just before one history entry changed it. */
+export async function getDocVersion(docId: string, entryId: number): Promise<DocVersion> {
+  const [v] = await db()<DocVersion[]>`
+    select g.id::int as entry_id, g.changes->'body_md'->>'from' as body_md, g.created_at as replaced_at,
+      json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as replaced_by
+    from activity_log g join actors a on a.id = g.actor_id
+    where g.id = ${entryId} and g.entity_type = 'doc' and g.entity_id = ${docId} and g.changes->'body_md' is not null`;
+  if (!v) throw new NotFoundError("version not found");
+  return v;
 }
 
 type UpsertMatch = Pick<Doc, "id" | "number" | "body_md" | "list_id">;
@@ -78,7 +160,7 @@ export function planDocUpsert(matches: UpsertMatch[], input: DocUpsert): UpsertP
 
 /** Creates a doc, or overwrites the one with the same title. For agents that keep "memory" docs. */
 export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promise<{ doc: Doc; created: boolean }> {
-  if (input.list_id) await getList(input.list_id);
+  if (input.list_id) await requireOpenList(input.list_id);
   const { id, created } = await tx(via, async (sql) => {
     // Two agents saving the same new title at once must not make two docs.
     await sql`select pg_advisory_xact_lock(hashtextextended('doc-title:' || lower(${input.title}), 0))`;

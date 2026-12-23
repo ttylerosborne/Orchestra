@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { Comment, Task } from "../repo/types";
-import { commentCreateSchema, PRIORITIES, STATUSES, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
-import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
+import type { Comment, DeletedTask, Task, TodayView } from "../repo/types";
+import { commentCreateSchema, PRIORITIES, STATUSES, pageQuerySchema, taskActivityQuerySchema, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
+import { activitySchema, actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
-const taskSchema = z.strictObject({
+export const taskSchema = z.strictObject({
   id: uuid,
   number: z.int(),
   list_id: uuid,
@@ -15,6 +15,7 @@ const taskSchema = z.strictObject({
   status: z.enum(STATUSES),
   priority: z.enum(PRIORITIES).nullable(),
   due_date: z.iso.date().nullable(),
+  position: z.number().describe("Order within its list, lowest first"),
   completed_at: timestamp.nullable(),
   created_at: timestamp,
   updated_at: timestamp,
@@ -24,7 +25,14 @@ const taskSchema = z.strictObject({
   subtask_done: z.int(),
 }) satisfies z.ZodType<Task>;
 
-const commentSchema = z.strictObject({
+const deletedTaskSchema = taskSchema.extend({
+  list_archived: z.boolean(),
+  deleted_at: timestamp,
+  deleted_by: actorSchema,
+  deleted_subtask_count: z.int().describe("Subtasks deleted along with it, which a restore brings back"),
+}) satisfies z.ZodType<DeletedTask>;
+
+export const commentSchema = z.strictObject({
   id: uuid,
   task_id: uuid,
   body_md: z.string(),
@@ -32,16 +40,32 @@ const commentSchema = z.strictObject({
   author: actorSchema,
 }) satisfies z.ZodType<Comment>;
 
-export const taskComponents = { Task: taskSchema, Comment: commentSchema };
+export const taskComponents = { Task: taskSchema, DeletedTask: deletedTaskSchema, Comment: commentSchema };
 export const taskRef = "The task's uuid or its number";
 
 export const taskOperations = {
+  "GET /api/v1/today": {
+    id: "getToday",
+    tag: "Tasks",
+    summary: "The Today screen: what is overdue, due today, in progress and waiting",
+    description: "Today is worked out in the owner's time zone. A task shows once, in the first group it fits. Each group holds up to 200 tasks, most urgent first.",
+    success: {
+      200: z.strictObject({
+        date: z.iso.date(),
+        overdue: z.array(taskSchema),
+        due_today: z.array(taskSchema),
+        doing: z.array(taskSchema),
+        waiting: z.array(taskSchema),
+      }) satisfies z.ZodType<TodayView>,
+    },
+  },
   "GET /api/v1/tasks": {
     id: "listTasks",
     tag: "Tasks",
     summary: "Find tasks",
+    description: "With deleted=true, each task also says who deleted it and when.",
     query: taskQuerySchema,
-    success: { 200: z.strictObject({ tasks: z.array(taskSchema) }) },
+    success: { 200: z.strictObject({ tasks: z.array(z.union([taskSchema, deletedTaskSchema])), next_cursor: nextCursor }) },
   },
   "POST /api/v1/tasks": {
     id: "createTask",
@@ -72,15 +96,26 @@ export const taskOperations = {
     id: "deleteTask",
     tag: "Tasks",
     summary: "Delete a task and its subtasks",
+    description: "They can be restored.",
     ref: taskRef,
     success: { 204: null },
+  },
+  "POST /api/v1/tasks/:id/restore": {
+    id: "restoreTask",
+    tag: "Tasks",
+    summary: "Bring back a deleted task and the subtasks deleted with it",
+    description: "Does nothing to a task that isn't deleted. A deleted subtask needs its parent restored first.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [400],
   },
   "GET /api/v1/tasks/:id/comments": {
     id: "listTaskComments",
     tag: "Tasks",
     summary: "Comments on a task, oldest first",
     ref: taskRef,
-    success: { 200: z.strictObject({ comments: z.array(commentSchema) }) },
+    query: pageQuerySchema,
+    success: { 200: z.strictObject({ comments: z.array(commentSchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/tasks/:id/comments": {
     id: "addTaskComment",
@@ -95,6 +130,7 @@ export const taskOperations = {
     tag: "Tasks",
     summary: "Who changed what on a task, its comments and its files, newest first",
     ref: taskRef,
-    success: { 200: z.strictObject({ activity: z.array(activitySchema) }) },
+    query: taskActivityQuerySchema,
+    success: { 200: z.strictObject({ activity: z.array(activitySchema), next_cursor: nextCursor }) },
   },
 } satisfies Operations;

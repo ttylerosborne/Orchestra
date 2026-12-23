@@ -25,7 +25,7 @@ function Section({ title, tasks, today, testId }: { title: string; tasks: Task[]
 export default async function TodayPage() {
   const today = todayInOwnerTz();
   const [view, lists] = await Promise.all([todayView(today), listLists()]);
-  const empty = !view.overdue.length && !view.dueToday.length && !view.doing.length && !view.waiting.length;
+  const empty = !view.overdue.length && !view.due_today.length && !view.doing.length && !view.waiting.length;
   const heading = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
   return (
     <div>
@@ -35,7 +35,7 @@ export default async function TodayPage() {
         <QuickAdd placeholder={lists.length ? `Add to ${lists[0].name}` : "Add a task to Inbox"} />
       </div>
       <Section title="Overdue" tasks={view.overdue} today={today} testId="section-overdue" />
-      <Section title="Due today" tasks={view.dueToday} today={today} testId="section-due-today" />
+      <Section title="Due today" tasks={view.due_today} today={today} testId="section-due-today" />
       <Section title="Doing" tasks={view.doing} today={today} testId="section-doing" />
       <Section title="Waiting" tasks={view.waiting} today={today} testId="section-waiting" />
       {empty && (

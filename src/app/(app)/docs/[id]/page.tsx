@@ -1,0 +1,99 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { deleteDocAction, updateDocAction } from "@/app/actions";
+import { ActorName } from "@/components/ActorName";
+import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { DocEditor } from "@/components/DocEditor";
+import { Files } from "@/components/Files";
+import { formatTimestamp } from "@/lib/dates";
+import { getDoc, listDocHistory, listFiles, listLists, NotFoundError, type DocHistoryEntry } from "@/lib/repo";
+
+function describe(h: DocHistoryEntry): string {
+  if (h.entity_type === "attachment") return h.action === "created" ? "attached a file" : h.action === "deleted" ? "removed a file" : "updated a file";
+  if (h.action === "created") return "created this doc";
+  if (h.action === "deleted") return "deleted this doc";
+  const parts: string[] = [];
+  if ("deleted_at" in h.changes) parts.push("restored this doc");
+  if ("title" in h.changes) parts.push(`renamed it to "${h.changes.title.to}"`);
+  if ("list_id" in h.changes) parts.push(h.changes.list_id.to ? "moved it to another list" : "took it off its list");
+  if (h.edited_body) parts.push("edited the text");
+  return parts.join(", ") || "updated it";
+}
+
+export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const doc = await getDoc(id).catch((e) => {
+    if (e instanceof NotFoundError) notFound();
+    throw e;
+  });
+  const [lists, history, files] = await Promise.all([listLists(), listDocHistory(doc.id), listFiles({ type: "doc", id: doc.id })]);
+
+  return (
+    <article>
+      <nav className="text-sm text-zinc-500">
+        <Link href="/docs" className="hover:underline">
+          Docs
+        </Link>
+      </nav>
+
+      <form action={updateDocAction} className="mt-1">
+        <input type="hidden" name="id" value={doc.id} />
+        <AutoSubmitText
+          key={doc.title}
+          name="title"
+          aria-label="Doc title"
+          defaultValue={doc.title}
+          maxLength={500}
+          className="w-full rounded-md bg-transparent text-2xl font-semibold tracking-tight outline-none focus:bg-zinc-50 dark:focus:bg-zinc-900"
+        />
+      </form>
+      <p className="mt-1 text-sm text-zinc-500" data-testid="doc-changed">
+        Last changed by <ActorName actor={doc.updated_by_actor} /> · {formatTimestamp(doc.updated_at)}
+      </p>
+
+      <div className="mt-4">
+        <DocEditor key={doc.id} docId={doc.id} body={doc.body_md} bodyHash={doc.body_hash} />
+      </div>
+
+      <Files owner={{ type: "doc", id: doc.id }} files={files} />
+
+      <form action={updateDocAction} className="mt-8 max-w-xs">
+        <input type="hidden" name="id" value={doc.id} />
+        <label className="section-title block" htmlFor="list_id">List</label>
+        <AutoSubmitSelect id="list_id" name="list_id" defaultValue={doc.list_id ?? ""} key={doc.list_id ?? ""} className="input w-full py-1.5">
+          <option value="">None</option>
+          {doc.list_id && !lists.some((l) => l.id === doc.list_id) && <option value={doc.list_id}>{doc.list_name} (archived)</option>}
+          {lists.map((l) => (
+            <option key={l.id} value={l.id}>{l.name}</option>
+          ))}
+        </AutoSubmitSelect>
+      </form>
+
+      <section className="mt-8" data-testid="history">
+        <h2 className="section-title">History</h2>
+        <ol className="space-y-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+          {history.map((h) => (
+            <li key={h.id} data-testid="history-item">
+              <ActorName actor={h.actor} /> {describe(h)}
+              {h.via !== "web" && <span className="text-zinc-400"> via {h.via.toUpperCase()}</span>}
+              <span className="text-zinc-400"> · {formatTimestamp(h.created_at)}</span>
+              {h.edited_body && (
+                <>
+                  {" · "}
+                  <Link href={`/docs/${doc.id}/history/${h.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                    See the version before
+                  </Link>
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <form action={deleteDocAction} className="mt-12">
+        <input type="hidden" name="id" value={doc.id} />
+        <button className="btn-danger">Delete doc</button>
+      </form>
+    </article>
+  );
+}

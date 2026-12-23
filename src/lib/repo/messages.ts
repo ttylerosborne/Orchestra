@@ -1,9 +1,10 @@
 // The feed and each actor's inbox of mentions.
 import { db, tx, type Via } from "../db";
 import { parseMentions } from "../mentions";
-import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery } from "../schemas";
+import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
-import type { Actor, InboxItem, Message } from "./types";
+import { fetchPage, type Page, type Sort } from "./page";
+import type { Actor, InboxItem, Message, Thread } from "./types";
 
 const MESSAGE_SELECT = `
   m.id, m.body_md, m.reply_to_id, m.thread_id, m.hop_count, m.created_at,
@@ -17,7 +18,8 @@ const MESSAGE_SELECT = `
     where n.message_id = m.id
   ), '[]'::json) as mentions`;
 
-async function messagesById(ids: string[]): Promise<Map<string, Message>> {
+/** Internal, not re-exported. */
+export async function messagesById(ids: string[]): Promise<Map<string, Message>> {
   if (!ids.length) return new Map();
   const sql = db();
   const rows = await sql<Message[]>`
@@ -47,6 +49,35 @@ export async function listMessages(q: MessageQuery): Promise<{ messages: Message
     limit ${q.limit + 1}`;
   const messages = rows.slice(0, q.limit);
   return { messages: q.after ? messages : messages.reverse(), has_more: rows.length > q.limit };
+}
+
+/** Threads with all their replies, the most recently active last. Without a cursor, the most recent ones. */
+export async function listThreads(q: ThreadQuery): Promise<{ threads: Thread[]; next_cursor: string | null }> {
+  const sql = db();
+  const [at, id] = q.before?.split("_") ?? [];
+  // Text with a fixed width and every microsecond, so it sorts correctly and survives the trip to the client.
+  const rows = await sql<{ id: string; last_activity_at: string }[]>`
+    select id, to_char(last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as last_activity_at
+    from (
+      select coalesce(thread_id, id) as id, max(created_at) as last_at
+      from messages where channel is null group by 1
+    ) t
+    ${q.before ? sql`where (last_at, id) < (${at}::timestamptz, ${id}::uuid)` : sql``}
+    order by last_at desc, id desc
+    limit ${q.limit + 1}`;
+  const page = rows.slice(0, q.limit).reverse();
+  if (!page.length) return { threads: [], next_cursor: null };
+  const messages = await sql<Message[]>`
+    select ${sql.unsafe(MESSAGE_SELECT)}
+    from messages m join actors a on a.id = m.author_id
+    where m.id in ${sql(page.map((t) => t.id))} or m.thread_id in ${sql(page.map((t) => t.id))}
+    order by m.created_at, m.id`;
+  const threads = page.map((t) => ({
+    message: messages.find((m) => m.id === t.id)!,
+    replies: messages.filter((m) => m.thread_id === t.id),
+    last_activity_at: t.last_activity_at,
+  }));
+  return { threads, next_cursor: rows.length > q.limit ? `${page[0].last_activity_at}_${page[0].id}` : null };
 }
 
 /** Posts to the feed, creates a mention for every active actor named, and closes the mention it answers. */
@@ -94,16 +125,17 @@ async function withMessages(rows: MentionRow[]): Promise<InboxItem[]> {
   });
 }
 
+const OLDEST_FIRST: Sort = { name: "oldest", dir: "asc", columns: [["created_at", "timestamptz"], ["id", "uuid"]] };
+
 /** Mentions of this actor, oldest first. By default, the ones it has not replied to. */
-export async function listInbox(actor: Actor, q: InboxQuery): Promise<InboxItem[]> {
+export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<InboxItem>> {
   const sql = db();
   const statuses = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied");
-  const rows = await sql<MentionRow[]>`
-    select ${sql.unsafe(MENTION_COLS)} from mentions
-    where actor_id = ${actor.id} and status in ${sql(statuses)}
-    order by created_at, id
-    limit ${q.limit}`;
-  return withMessages(rows);
+  const { rows, next_cursor } = await fetchPage<MentionRow>(OLDEST_FIRST, q, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(MENTION_COLS)}, ${key} from mentions
+    where actor_id = ${actor.id} and status in ${sql(statuses)} ${after}
+    ${tail}`);
+  return { rows: await withMessages(rows), next_cursor };
 }
 
 /** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards. */
