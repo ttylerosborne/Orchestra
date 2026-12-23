@@ -25,6 +25,9 @@ export const activitySchema = z.strictObject({
   actor: actorSchema.omit({ id: true }),
 }) satisfies z.ZodType<Activity>;
 
+/** null on the last page. Otherwise send it back as cursor for the next one. */
+export const nextCursor = z.string().nullable().describe("Send it back as cursor for the next page. null on the last page");
+
 export const errorSchema = z.strictObject({
   error: z.strictObject({
     code: z.string().describe("Stable, for code to check. For example unauthorized, invalid_request, invalid_json or not_found"),

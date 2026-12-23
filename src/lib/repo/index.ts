@@ -5,22 +5,23 @@ export * from "./types";
 export * from "./errors";
 export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
-export { createList, getList, listLists, updateList } from "./lists";
+export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {
   createTask,
   deleteTask,
   getTask,
   listDeletedTasks,
   listTasks,
+  listTasksPage,
   restoreTask,
   shiftDate,
   suggestTasks,
   todayView,
   updateTask,
 } from "./tasks";
-export { addComment, listComments } from "./comments";
+export { addComment, listComments, listCommentsPage } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
-export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, startUpload, uploadFile } from "./files";
+export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, startUpload, uploadFile } from "./files";
 export {
   createDoc,
   deleteDoc,
@@ -28,6 +29,7 @@ export {
   getDocVersion,
   listDocHistory,
   listDocs,
+  listDocsPage,
   restoreDoc,
   saveDocBody,
   updateDoc,
@@ -35,5 +37,5 @@ export {
 } from "./docs";
 export { search } from "./search";
 export { getUsage } from "./usage";
-export { listActivity } from "./activity";
+export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";

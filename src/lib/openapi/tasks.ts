@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { Comment, DeletedTask, Task } from "../repo/types";
-import { commentCreateSchema, PRIORITIES, STATUSES, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
-import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
+import type { Comment, DeletedTask, Task, TodayView } from "../repo/types";
+import { commentCreateSchema, PRIORITIES, STATUSES, pageQuerySchema, taskActivityQuerySchema, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
+import { activitySchema, actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
 export const taskSchema = z.strictObject({
@@ -44,13 +44,28 @@ export const taskComponents = { Task: taskSchema, DeletedTask: deletedTaskSchema
 export const taskRef = "The task's uuid or its number";
 
 export const taskOperations = {
+  "GET /api/v1/today": {
+    id: "getToday",
+    tag: "Tasks",
+    summary: "The Today screen: what is overdue, due today, in progress and waiting",
+    description: "Today is worked out in the owner's time zone. A task shows once, in the first group it fits. Each group holds up to 200 tasks, most urgent first.",
+    success: {
+      200: z.strictObject({
+        date: z.iso.date(),
+        overdue: z.array(taskSchema),
+        due_today: z.array(taskSchema),
+        doing: z.array(taskSchema),
+        waiting: z.array(taskSchema),
+      }) satisfies z.ZodType<TodayView>,
+    },
+  },
   "GET /api/v1/tasks": {
     id: "listTasks",
     tag: "Tasks",
     summary: "Find tasks",
     description: "With deleted=true, each task also says who deleted it and when.",
     query: taskQuerySchema,
-    success: { 200: z.strictObject({ tasks: z.array(z.union([taskSchema, deletedTaskSchema])) }) },
+    success: { 200: z.strictObject({ tasks: z.array(z.union([taskSchema, deletedTaskSchema])), next_cursor: nextCursor }) },
   },
   "POST /api/v1/tasks": {
     id: "createTask",
@@ -99,7 +114,8 @@ export const taskOperations = {
     tag: "Tasks",
     summary: "Comments on a task, oldest first",
     ref: taskRef,
-    success: { 200: z.strictObject({ comments: z.array(commentSchema) }) },
+    query: pageQuerySchema,
+    success: { 200: z.strictObject({ comments: z.array(commentSchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/tasks/:id/comments": {
     id: "addTaskComment",
@@ -114,6 +130,7 @@ export const taskOperations = {
     tag: "Tasks",
     summary: "Who changed what on a task, its comments and its files, newest first",
     ref: taskRef,
-    success: { 200: z.strictObject({ activity: z.array(activitySchema) }) },
+    query: taskActivityQuerySchema,
+    success: { 200: z.strictObject({ activity: z.array(activitySchema), next_cursor: nextCursor }) },
   },
 } satisfies Operations;

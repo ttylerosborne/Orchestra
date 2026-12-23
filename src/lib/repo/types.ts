@@ -109,6 +109,7 @@ export type DocFilter = {
   q?: string;
   deleted?: boolean; // true = only deleted docs
   limit?: number;
+  cursor?: string;
 };
 
 export type Activity = {
@@ -149,6 +150,8 @@ export type DocHistoryEntry = Activity & { edited_body: boolean };
 
 export type DocVersion = { entry_id: number; body_md: string; replaced_at: string; replaced_by: Activity["actor"] };
 
+export type TodayView = { date: string; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
+
 export type TaskFilter = {
   listId?: string;
   parentId?: string | null; // null = top-level only; undefined = any
@@ -160,6 +163,7 @@ export type TaskFilter = {
   sort?: "priority" | "manual";
   q?: string;
   limit?: number;
+  cursor?: string;
 };
 
 export type SearchResult = {
