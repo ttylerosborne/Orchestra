@@ -96,8 +96,10 @@ test("drop a file on the page, and paste a picture", async ({ page, isMobile }) 
   await fire("paste", "table.png", "copied cells");
   // Finder puts the file's name on the clipboard as text next to the file.
   await fire("paste", "pasted.png", "pasted.png");
+  // Accents can be stored two ways, and the name and the text don't always agree.
+  await fire("paste", "caf\u00e9.png", "cafe\u0301.png");
   await expect(files(page).getByTestId("file").filter({ hasText: "pasted.png" })).toBeVisible();
-  await expect(files(page).getByTestId("file")).toHaveCount(2);
+  await expect(files(page).getByTestId("file")).toHaveCount(3);
 });
 
 test("removing a file that is already gone just takes it off the page", async ({ page, context }) => {
@@ -130,6 +132,20 @@ test("a lost answer to the last upload step is retried, and attaches the file on
   expect(actions).toBe(3);
   await page.reload();
   await expect(files(page).getByTestId("file")).toHaveCount(1);
+});
+
+test("a refusal whose answer got lost still says the file was refused", async ({ page }) => {
+  let actions = 0;
+  await page.route(page.url(), async (route) => {
+    if (route.request().method() === "POST" && ++actions === 2) {
+      await route.fetch();
+      return route.abort();
+    }
+    return route.fallback();
+  });
+  await choose(page, "invoice.pdf", Buffer.from("<script>alert(1)</script>"));
+  await expect(files(page).getByRole("alert")).toContainText("That file was refused");
+  await expect(files(page).getByTestId("file")).toHaveCount(0);
 });
 
 // Chrome puts a File on the drag when you drag a picture that is already on the page. The automated

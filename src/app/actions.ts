@@ -253,6 +253,8 @@ export async function postMessageAction(input: { body_md: string; reply_to_id?: 
 
 /** The reason to show when a file can't be added. Anything unexpected is still thrown. */
 function fileProblem(e: unknown): { error: string } {
+  // The page only finishes an upload that arrived, so the bytes were refused and the answer saying why got lost.
+  if (e instanceof repo.UploadMissingError) return { error: "That file was refused. Its contents don't match its name, or it's too big." };
   if (e instanceof repo.ValidationError || e instanceof repo.NotFoundError || e instanceof repo.StorageNotReadyError) {
     return { error: e.message };
   }

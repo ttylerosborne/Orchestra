@@ -27,6 +27,7 @@ test("Settings shows storage and database usage, and warns when files are nearly
     expect(after.files.level).toBe("warning");
     await page.reload();
     await expect(files).toContainText("Getting full");
+    await expect(files).toContainText(/Getting full\. 85\d(\.\d)? MB of about 1 GB \(85%\)/);
   } finally {
     await sql`delete from attachments where storage_path = 'usage-test'`;
     await sql.end();
@@ -39,10 +40,19 @@ test("storage usage comes from Supabase's own list when it is there", async ({ p
   try {
     // The two columns of Supabase's table that matter here.
     await sql.unsafe(`drop schema if exists storage cascade; create schema storage; create table storage.objects (name text, metadata jsonb);
-      insert into storage.objects values ('a', '{"size": 1200}'), ('unfinished', '{"size": 34}'), ('folder', null)`);
+      insert into storage.objects values ('a', '{"size": 900000000}'), ('unfinished', '{"size": 34}'), ('folder', null)`);
     const { usage } = await (await request.get("/api/v1/usage", { headers })).json();
-    expect(usage.files.used_bytes).toBe(1234);
+    expect(usage.files.used_bytes).toBe(900_000_034);
+
+    // A list that comes back empty doesn't hide the files Orchestra knows about.
+    await sql`truncate storage.objects`;
+    await sql`
+      insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
+      select 'task', gen_random_uuid(), 'usage-test-2', 'a.pdf', 'application/pdf', 5000, id, id from actors where kind = 'human'`;
+    const again = await (await request.get("/api/v1/usage", { headers })).json();
+    expect(again.usage.files.used_bytes).toBeGreaterThanOrEqual(5000);
   } finally {
+    await sql`delete from attachments where storage_path = 'usage-test-2'`;
     await sql.unsafe("drop schema if exists storage cascade");
     await sql.end();
   }

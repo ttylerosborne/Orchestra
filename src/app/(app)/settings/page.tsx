@@ -65,7 +65,7 @@ export default async function SettingsPage() {
         <h2 className="section-title">Free plan usage</h2>
         <UsageBar label="Files" usage={usage.files} />
         <UsageBar label="Database" usage={usage.database} />
-        <p className="text-sm text-zinc-500">These are the limits of Supabase&apos;s free plan. Removed files still count, because they are kept.</p>
+        <p className="text-sm text-zinc-500">These are the limits of Supabase&apos;s free plan. Removed files still count, because they are kept. Files in other projects of the same Supabase organization share the limit, but don&apos;t show here.</p>
       </section>
 
       {warnings.length > 0 && (

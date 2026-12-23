@@ -1,5 +1,4 @@
-import { formatBytes } from "@/lib/file-types";
-import type { Usage } from "@/lib/usage";
+import { formatUsage, type Usage } from "@/lib/usage";
 
 const BAR = { ok: "bg-indigo-600", warning: "bg-amber-500", full: "bg-red-600" };
 const NOTE = { ok: "", warning: "Getting full", full: "Full" };
@@ -12,7 +11,7 @@ export function UsageBar({ label, usage }: { label: string; usage: Usage }) {
         <span className="font-medium">{label}</span>
         <span className="text-zinc-500">
           {NOTE[level] && <strong className="text-zinc-900 dark:text-zinc-100">{NOTE[level]}. </strong>}
-          {formatBytes(used_bytes)} of about {limit_bytes / 1e9 >= 1 ? `${limit_bytes / 1e9} GB` : `${limit_bytes / 1e6} MB`} ({percent}%)
+          {formatUsage(used_bytes)} of about {formatUsage(limit_bytes)} ({percent}%)
         </span>
       </div>
       <div

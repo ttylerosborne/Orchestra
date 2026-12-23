@@ -107,8 +107,8 @@ export async function listDocHistory(docId: string, limit = 50): Promise<DocHist
       g.changes->'body_md' is not null as edited_body,
       json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
     from activity_log g join actors a on a.id = g.actor_id
-    where (g.entity_type = 'doc' and g.entity_id = ${docId})
-      or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId}))
+    where ((g.entity_type = 'doc' and g.entity_id = ${docId})
+      or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId})))
     order by g.id desc
     limit ${limit}`;
 }

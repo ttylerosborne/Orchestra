@@ -6,7 +6,7 @@ import { canShowInline, checkClaim, checkFile, cleanFilename } from "../file-typ
 import { readToken, signToken } from "../signed";
 import { fileStore, type UploadTarget } from "../storage";
 import { getDoc } from "./docs";
-import { NotFoundError, ValidationError } from "./errors";
+import { NotFoundError, UploadMissingError, ValidationError } from "./errors";
 import { getTask } from "./tasks";
 import type { Actor, Attachment, FileOwner } from "./types";
 
@@ -103,7 +103,7 @@ export async function finishUpload(actor: Actor, token: string, via: Via): Promi
   const owner = await resolveOwner(ticket.owner);
   const store = fileStore();
   const bytes = await store.read(ticket.path);
-  if (!bytes) throw new ValidationError("The file hasn't been uploaded yet. Send it to upload.url first.");
+  if (!bytes) throw new UploadMissingError();
   let checked;
   try {
     checked = checkFile(ticket.filename, bytes);

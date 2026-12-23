@@ -98,8 +98,8 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
       if (!data?.files.length) return;
       // Office apps copy text together with a picture of it. That paste is meant as text.
       // Finder also adds text, but only the names of the files.
-      const names = [...data.files].map((f) => f.name);
-      const lines = data.getData("text/plain").split(/[\r\n]+/).filter(Boolean);
+      const names = [...data.files].map((f) => f.name.normalize());
+      const lines = data.getData("text/plain").normalize().split(/[\r\n]+/).filter(Boolean);
       if (!lines.every((line) => names.includes(line.split("/").pop()!))) return;
       e.preventDefault();
       add([...data.files]);
