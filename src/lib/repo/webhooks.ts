@@ -46,8 +46,9 @@ async function claimDue(): Promise<Due[]> {
       with due as (
         -- Checked again here, because a key can be revoked between the two statements.
         select d.id from webhook_deliveries d join mentions n on n.id = d.mention_id join actors a on a.id = n.actor_id
+          join actors author on author.id = n.created_by
         where d.status = 'pending' and d.next_attempt_at <= now() and d.attempts < ${MAX_ATTEMPTS}
-          and n.status = 'pending' and ${sql.unsafe(TAKES_WEBHOOKS)} and not a.paused -- waits until Tyler resumes it
+          and n.status = 'pending' and ${sql.unsafe(TAKES_WEBHOOKS)} and not a.paused and not author.paused -- waits until Tyler resumes them
         order by d.next_attempt_at limit ${BATCH} for update of d skip locked
       )
       update webhook_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '1 minute'
@@ -86,7 +87,7 @@ async function record(due: Due, result: SendResult) {
   const status = result.ok ? "delivered" : wait === null ? "failed" : "pending";
   await tx("system", async (sql) => {
     await sql`
-      update webhook_deliveries set status = ${status}, response_status = ${result.status}, last_error = ${result.error},
+      update webhook_deliveries set status = ${status}, response_status = ${result.status}, last_error = ${result.error}, last_attempt_at = now(),
         next_attempt_at = now() + make_interval(secs => ${wait ?? 0}), finished_at = ${status === "pending" ? null : sql`now()`}
       where id = ${due.id}`;
     // A quick agent can answer before its receiver returns, so only a pending mention changes status.

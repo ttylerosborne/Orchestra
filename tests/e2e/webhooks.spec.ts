@@ -98,7 +98,7 @@ test("a paused agent gets neither a waiting retry nor its inbox, until it is res
 
   await page.goto("/settings");
   const row = page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` });
-  await expect(row.getByTestId("agent-trigger")).toContainText("last webhook failed (The receiver answered 500), next try");
+  await expect(row.getByTestId("agent-trigger")).toContainText(/last webhook failed .+ \(The receiver answered 500\)/);
   await row.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
   await retryNow(request, message.id);
@@ -114,6 +114,22 @@ test("a paused agent gets neither a waiting retry nor its inbox, until it is res
   await row.getByRole("button", { name: "Resume", exact: true }).click();
   await expect.poll(() => hook.received.length).toBe(2);
   await expect.poll(async () => (await mention(message.id)).status).toBe("delivered");
+});
+
+test("a retry waits while the agent that wrote the mention is paused", async ({ page, request }) => {
+  const hook = await receiver(500, 200);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Runaway");
+  const message = await post(request, asker, `@${agent.handle} hello`);
+  await expect.poll(async () => (await mention(message.id)).last_error).toBe("The receiver answered 500");
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${asker.handle}` });
+  await row.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await retryNow(request, message.id);
+  expect(hook.received).toHaveLength(1);
+  await row.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect.poll(() => hook.received.length).toBe(2);
 });
 
 test("Settings still shows a failed webhook after the agent answered another way", async ({ page, request }) => {

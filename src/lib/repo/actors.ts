@@ -28,7 +28,7 @@ export type AgentSettings = Actor & {
   last_inbox_at: string | null;
   key_prefix: string | null;
   last_used_at: string | null;
-  /** The newest webhook that was sent, or is about to be. Cancelled means a try failed and the mention needed no other. For a pending one, at is the next try. */
+  /** The newest webhook that was sent, or is about to be. Cancelled means a try failed and the mention needed no other. */
   last_delivery: { status: "pending" | "delivered" | "failed" | "cancelled"; error: string | null; at: string } | null;
 };
 
@@ -43,7 +43,7 @@ export async function listAgents(): Promise<AgentSettings[]> {
       order by created_at desc limit 1
     ) k on true
     left join lateral (
-      select json_build_object('status', d.status, 'error', d.last_error, 'at', coalesce(d.finished_at, d.next_attempt_at)) as last_delivery
+      select json_build_object('status', d.status, 'error', d.last_error, 'at', coalesce(d.last_attempt_at, d.finished_at, d.created_at)) as last_delivery
       from mentions n join webhook_deliveries d on d.mention_id = n.id
       where n.actor_id = a.id and (d.status <> 'cancelled' or d.attempts > 0)
       order by n.created_at desc limit 1

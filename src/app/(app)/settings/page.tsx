@@ -15,7 +15,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
   if (!d) return "no webhook sent yet";
   const at = formatTimestamp(d.at);
   if (d.status === "delivered") return `last webhook delivered ${at}`;
-  if (d.status === "pending") return d.error ? `last webhook failed (${d.error}), next try ${at}` : "a webhook is on its way";
+  if (d.status === "pending" && !d.error) return "a webhook is waiting to be sent";
   return `last webhook failed ${at} (${d.error ?? "it could not be finished"})`;
 }
 

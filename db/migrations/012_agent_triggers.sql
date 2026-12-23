@@ -4,3 +4,6 @@
 alter table actors add column paused boolean not null default false;
 -- When the agent last asked for its inbox, so a silent one is easy to spot.
 alter table actors add column last_inbox_at timestamptz;
+
+-- When the latest try of a delivery ended. finished_at can be much later, when one is cancelled.
+alter table webhook_deliveries add column last_attempt_at timestamptz;
