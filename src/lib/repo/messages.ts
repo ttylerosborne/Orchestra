@@ -3,6 +3,7 @@ import { db, tx, type Via } from "../db";
 import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
+import { agentsPaused, checkPostLimit, hopsFor, lockAgents, reasonToHold } from "./guards";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
 import { queueWebhooks } from "./webhooks";
@@ -84,27 +85,34 @@ export async function listThreads(q: ThreadQuery): Promise<{ threads: Thread[]; 
 /** Posts to the feed, creates a mention for every active actor named, and closes the mention it answers. */
 export async function postMessage(actor: Actor, input: MessageCreate, via: Via): Promise<Message> {
   const id = await tx(via, async (sql) => {
-    let parent: { id: string; thread_id: string | null; hop_count: number } | undefined;
+    let parent: { id: string; thread_id: string | null } | undefined;
     if (input.reply_to_id) {
       [parent] = await sql<NonNullable<typeof parent>[]>`
-        select id, thread_id, hop_count from messages where id = ${input.reply_to_id}`;
+        select id, thread_id from messages where id = ${input.reply_to_id}`;
       if (!parent) throw new NotFoundError("the message you are replying to was not found");
     }
-    const hops = actor.kind === "human" ? 0 : (parent?.hop_count ?? 0) + 1;
+    // An actor naming itself is not a mention.
+    const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
+    const handles = parseMentions(input.body_md, others.map((o) => o.handle));
+    const named = others.filter((o) => handles.includes(o.handle));
+
+    const agents = await lockAgents(sql, [actor.id, ...named.map((n) => n.id)]);
+    const author = agents.get(actor.id);
+    if (author) await checkPostLimit(sql, author);
+    const hops = await hopsFor(sql, actor, parent?.id ?? null);
     const [row] = await sql<{ id: string }[]>`
       insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count)
       values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops})
       returning id`;
 
-    // An actor naming itself is not a mention.
-    const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
-    const named = parseMentions(input.body_md, others.map((o) => o.handle));
-    if (named.length) {
+    for (const { id: actorId } of named) {
+      const agent = agents.get(actorId);
+      const held = agent ? await reasonToHold(sql, agent, actor, hops) : null;
       await sql`
-        insert into mentions (message_id, actor_id, created_by, updated_by)
-        select ${row.id}, id, ${actor.id}, ${actor.id} from actors where handle in ${sql(named)}`;
-      await queueWebhooks(sql, row.id);
+        insert into mentions (message_id, actor_id, created_by, updated_by, status, last_error, held_at)
+        values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
     }
+    if (named.length) await queueWebhooks(sql, row.id);
     if (parent) {
       await sql`
         update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}
@@ -129,25 +137,31 @@ async function withMessages(rows: MentionRow[]): Promise<InboxItem[]> {
 
 const OLDEST_FIRST: Sort = { name: "oldest", dir: "asc", columns: [["created_at", "timestamptz"], ["id", "uuid"]] };
 
-/** Mentions of this actor, oldest first. By default, the ones it has not replied to. */
-export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<InboxItem>> {
+/**
+ * Mentions of this actor, oldest first. By default, the ones it has not replied to, without held ones: an agent that polls must not be triggered by those.
+ * While agents are paused, only the finished and held ones can be listed.
+ */
+export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<InboxItem> & { agents_paused: boolean }> {
   const sql = db();
-  const statuses = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied");
+  const agents_paused = await agentsPaused();
+  const wanted = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied" && s !== "held");
+  const statuses = agents_paused ? wanted.filter((s) => s === "replied" || s === "held") : wanted;
+  if (!statuses.length) return { rows: [], next_cursor: null, agents_paused };
   const { rows, next_cursor } = await fetchPage<MentionRow>(OLDEST_FIRST, q, ({ key, after, tail }) => sql`
     select ${sql.unsafe(MENTION_COLS)}, ${key} from mentions
     where actor_id = ${actor.id} and status in ${sql(statuses)} ${after}
     ${tail}`);
-  return { rows: await withMessages(rows), next_cursor };
+  return { rows: await withMessages(rows), next_cursor, agents_paused };
 }
 
-/** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards. */
+/** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards, and a held one can only be closed. */
 export async function acknowledgeMention(actor: Actor, id: string, status: MentionAck, via: Via): Promise<InboxItem> {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new NotFoundError("mention not found");
   const row = await tx(via, async (sql) => {
     await sql`
       update mentions set status = ${status}, ${status === "seen" ? sql`seen_at` : sql`replied_at`} = now(), updated_by = ${actor.id}
       where id = ${id} and actor_id = ${actor.id}
-        and status in ${sql(status === "seen" ? ["pending", "delivered", "failed"] : ["pending", "delivered", "failed", "seen"])}`;
+        and status in ${sql(status === "seen" ? ["pending", "delivered", "failed"] : ["pending", "delivered", "failed", "held", "seen"])}`;
     const [found] = await sql<MentionRow[]>`
       select ${sql.unsafe(MENTION_COLS)} from mentions where id = ${id} and actor_id = ${actor.id}`;
     return found;

@@ -31,8 +31,9 @@ const ENDPOINT: Record<string, string> = {
   deleteFileAction: "DELETE /api/v1/files/:id",
 };
 
-// Only for Tyler, signed in. An agent's key must never be able to make, change or revoke keys.
-const OWNER_ONLY = ["login", "logout", "createAgentAction", "rotateAgentKeyAction", "revokeAgentKeysAction"];
+// Only for Tyler, signed in. An agent's key must never be able to make, change or revoke keys,
+// or to lift the limits that stop agents from running away.
+const OWNER_ONLY = ["login", "logout", "createAgentAction", "rotateAgentKeyAction", "revokeAgentKeysAction", "saveAgentLimitsAction", "setAgentsPausedAction"];
 
 test("every screen action has an endpoint that does the same", () => {
   const source = readFileSync("src/app/actions.ts", "utf8");

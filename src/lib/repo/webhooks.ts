@@ -6,6 +6,7 @@ import { taskRefs } from "../feed-refs";
 import { safeEqual } from "../session";
 import { siteUrl } from "../site-url";
 import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webhook-send";
+import { agentsPaused } from "./guards";
 import { messagesById } from "./messages";
 import type { Message, Task } from "./types";
 
@@ -27,7 +28,7 @@ export async function queueWebhooks(sql: postgres.TransactionSql, messageId: str
   const queued = await sql`
     insert into webhook_deliveries (mention_id)
     select n.id from mentions n join actors a on a.id = n.actor_id
-    where n.message_id = ${messageId} and ${sql.unsafe(TAKES_WEBHOOKS)}
+    where n.message_id = ${messageId} and n.status = 'pending' and ${sql.unsafe(TAKES_WEBHOOKS)}
     returning id`;
   // Best effort. If the server stops first, the every-minute job picks it up.
   if (queued.length) after(() => deliverDueWebhooks());
@@ -35,6 +36,7 @@ export async function queueWebhooks(sql: postgres.TransactionSql, messageId: str
 
 async function claimDue(): Promise<Due[]> {
   return tx("system", async (sql) => {
+    if (await agentsPaused(sql)) return [];
     await sql`
       update webhook_deliveries d set status = 'cancelled', finished_at = now()
       from mentions n join actors a on a.id = n.actor_id

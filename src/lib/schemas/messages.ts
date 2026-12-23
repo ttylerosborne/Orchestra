@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { paging } from "./paging";
 
-export const MENTION_STATUSES = ["pending", "delivered", "seen", "replied", "failed"] as const;
+export const MENTION_STATUSES = ["pending", "delivered", "seen", "replied", "failed", "held"] as const;
 export type MentionStatus = (typeof MENTION_STATUSES)[number];
 
 const limit = z.coerce.number().int().min(1).max(200).default(50);

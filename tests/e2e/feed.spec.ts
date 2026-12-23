@@ -154,3 +154,18 @@ test("typing straight after picking a suggestion keeps the letters in order", as
   await box.pressSequentially("can you check ", { delay: 40 });
   await expect(box).toHaveValue(`@${handle} can you check today`);
 });
+
+test("words typed before the page has finished loading can be sent", async ({ page }) => {
+  let load = () => {};
+  const loaded = new Promise<void>((done) => (load = done));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await loaded;
+    await route.continue();
+  });
+  await page.goto("/feed", { waitUntil: "commit" });
+  const early = unique("typed early");
+  await page.getByLabel("Message", { exact: true }).fill(early);
+  load();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(thread(page, early)).toBeVisible();
+});
