@@ -75,7 +75,7 @@ test("reorder lists with the keyboard, and the order holds after a reload", asyn
   await save;
   await page.reload();
   expect(await lastTwo()).toEqual([second, first]);
-  expect(await listHistory(secondId)).toHaveLength(1); // reordering is not a history event
+  expect((await listHistory(secondId)).map((h) => h.action)).toEqual(["created", "reordered"]);
 });
 
 test("archiving hides a list and its tasks from Today and search, and restore brings them back", async ({ page, request }) => {
@@ -148,7 +148,7 @@ test("the API manages lists: create, edit, reorder, archive and restore", async 
   expect(await ids()).toContain(b.id);
 
   const history = await listHistory(b.id);
-  expect(history.map((h) => Object.keys(h.changes).sort())).toEqual([[], ["color", "name"], ["archived"], ["archived"]]);
+  expect(history.map((h) => Object.keys(h.changes).sort())).toEqual([[], ["color", "name"], ["position"], ["position"], ["archived"], ["archived"]]);
   expect(history.every((h) => h.handle === handle && h.via === "api")).toBe(true);
 
   for (const data of [{}, { color: "plaid" }, { name: "" }, { after_id: null, position: 1 }]) expect((await patch(a.id, data)).status()).toBe(400);

@@ -2,6 +2,7 @@ import { db, tx, type Via } from "../db";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { requireOpenList } from "./lists";
+import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
 
 const DOC_SUMMARY = `
@@ -9,19 +10,34 @@ const DOC_SUMMARY = `
   d.created_at, d.updated_at, d.deleted_at, d.created_by, d.updated_by,
   json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as updated_by_actor`;
 
-/** Most recently changed first. Leaves out the bodies, because a list of long docs gets big. */
+const LAST_CHANGED: Sort = { name: "changed", dir: "desc", columns: [["d.updated_at", "timestamptz"], ["d.number", "bigint"]] };
+
 export async function listDocs(f: DocFilter = {}): Promise<DocSummary[]> {
+  return (await listDocsPage(f)).rows;
+}
+
+/** Most recently changed first. Leaves out the bodies, because a list of long docs gets big. */
+export async function listDocsPage(f: DocFilter = {}): Promise<Page<DocSummary>> {
   const sql = db();
   const limit = Math.min(Math.max(f.limit ?? 200, 1), 500);
-  return sql<DocSummary[]>`
-    select ${sql.unsafe(DOC_SUMMARY)}
+  return fetchPage<DocSummary>(LAST_CHANGED, { limit, cursor: f.cursor }, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(DOC_SUMMARY)}, ${key}
     from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
     where ${f.deleted ? sql`d.deleted_at is not null` : sql`d.deleted_at is null`}
       ${f.listId ? sql`and d.list_id = ${f.listId}` : sql``}
       ${f.title ? sql`and lower(d.title) = lower(${f.title})` : sql``}
       ${f.q ? sql`and d.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}
-    order by d.updated_at desc, d.number desc
-    limit ${limit}`;
+      ${after}
+    ${tail}`);
+}
+
+/** Internal, not re-exported. Leaves out deleted ones, and the bodies, because a page of long docs gets big. */
+export async function docsById(ids: string[]): Promise<DocSummary[]> {
+  const sql = db();
+  return sql<DocSummary[]>`
+    select ${sql.unsafe(DOC_SUMMARY)}
+    from docs d join actors a on a.id = d.updated_by left join lists l on l.id = d.list_id
+    where d.deleted_at is null and d.id in ${sql(ids)}`;
 }
 
 /** Accepts a uuid or a doc number ("7" or "#7"). Doc numbers are separate from task numbers. */
@@ -93,8 +109,9 @@ export async function saveDocBody(actor: Actor, ref: string, input: DocBody, via
     if (!merged) return after.id;
     await sql`delete from activity_log where id = ${before.id}`;
     if (!merged.undone) return after.id;
-    // Typed something, then took it back out. Nothing changed, so nothing to keep.
-    await sql`delete from activity_log where id = ${after.id}`;
+    // Typed something, then took it back out. Nothing to show in history, but a client that read the changes
+    // in between has the text that is gone again, so the row stays to tell it.
+    await sql`update activity_log set action = 'undone', changes = '{}'::jsonb where id = ${after.id}`;
     return null;
   });
   return { doc: await getDoc(id), edit_id };
@@ -109,6 +126,7 @@ export async function listDocHistory(docId: string, limit = 50): Promise<DocHist
     from activity_log g join actors a on a.id = g.actor_id
     where ((g.entity_type = 'doc' and g.entity_id = ${docId})
       or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId})))
+      and g.action <> 'undone'
     order by g.id desc
     limit ${limit}`;
 }

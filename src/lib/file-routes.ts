@@ -1,7 +1,7 @@
 // The three "files on a ..." endpoints, the same for every kind of thing that can hold files.
 import { json, readJson, withAgent } from "./api";
-import { FileRefusedError, listFiles, startUpload, uploadFile, ValidationError, type FileOwner } from "./repo";
-import { uploadStartSchema } from "./schemas";
+import { FileRefusedError, listFilesPage, startUpload, uploadFile, ValidationError, type FileOwner } from "./repo";
+import { pageQuerySchema, uploadStartSchema } from "./schemas";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -9,7 +9,11 @@ type Ctx = { params: Promise<{ id: string }> };
 const MAX_DIRECT_BYTES = 4 * 1024 * 1024;
 
 export function fileRoutes(type: FileOwner["type"]) {
-  const list = withAgent<Ctx>(async (_req, _actor, { params }) => json({ files: await listFiles({ type, id: (await params).id }) }));
+  const list = withAgent<Ctx>(async (req, _actor, { params }) => {
+    const page = pageQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams));
+    const { rows, next_cursor } = await listFilesPage({ type, id: (await params).id }, page);
+    return json({ files: rows, next_cursor });
+  });
 
   const attach = withAgent<Ctx>(async (req, actor, { params }) => {
     const form = await req.formData().catch(() => null);

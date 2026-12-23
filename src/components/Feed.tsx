@@ -65,12 +65,17 @@ function MentionState({ mention }: { mention: FeedMessage["mentions"][number] })
   );
 }
 
-function MessageView({ message, onReply }: { message: FeedMessage; onReply: (m: FeedMessage) => void }) {
+function MessageView({ message, onReply, focused = false }: { message: FeedMessage; onReply: (m: FeedMessage) => void; focused?: boolean }) {
   const { author, mentions } = message;
   const plugins = useMemo(() => [remarkFeedRefs(mentions.map((m) => m.actor.handle))], [mentions]);
   const agentMentions = mentions.filter((m) => m.actor.kind === "agent");
   return (
-    <div id={`m-${message.id}`} data-testid="message">
+    <div
+      id={`m-${message.id}`}
+      data-testid="message"
+      data-focused={focused || undefined}
+      className={focused ? "rounded bg-amber-100 outline-[6px] outline-amber-100 dark:bg-amber-950 dark:outline-amber-950" : undefined}
+    >
       <div className="flex items-center gap-2 text-xs text-zinc-500">
         <span className={`text-sm font-medium ${author.kind === "agent" ? "text-violet-600 dark:text-violet-400" : "text-zinc-800 dark:text-zinc-200"}`}>
           {author.display_name}
@@ -93,7 +98,7 @@ function MessageView({ message, onReply }: { message: FeedMessage; onReply: (m: 
   );
 }
 
-export function Feed({ initial, agents }: { initial: FeedPage; agents: { handle: string; name: string }[] }) {
+export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { handle: string; name: string }[]; focus?: string }) {
   const [threads, setThreads] = useState(initial.threads);
   const [cursor, setCursor] = useState(initial.next_cursor);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -108,7 +113,8 @@ export function Feed({ initial, agents }: { initial: FeedPage; agents: { handle:
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const atBottom = useRef(true);
+  // Opened on one message (from search): start there instead of at the newest.
+  const atBottom = useRef(!focus);
   const heightBeforeOlder = useRef<number | null>(null);
   const latest = useRef(initial.threads);
 
@@ -163,6 +169,10 @@ export function Feed({ initial, agents }: { initial: FeedPage; agents: { handle:
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh]);
+
+  useLayoutEffect(() => {
+    if (focus) document.getElementById(`m-${focus}`)?.scrollIntoView({ block: "center" });
+  }, [focus]);
 
   // Keep the reader's place: at the bottom when they were there, or on the same message when older ones load above.
   useLayoutEffect(() => {
@@ -262,12 +272,12 @@ export function Feed({ initial, agents }: { initial: FeedPage; agents: { handle:
             <ol className="space-y-5">
               {threads.map((t) => (
                 <li key={t.message.id} data-testid="thread">
-                  <MessageView message={t.message} onReply={reply} />
+                  <MessageView message={t.message} onReply={reply} focused={t.message.id === focus} />
                   {t.replies.length > 0 && (
                     <ol className="mt-2 space-y-3 border-l-2 border-zinc-200 pl-4 dark:border-zinc-800" aria-label="Replies">
                       {t.replies.map((r) => (
                         <li key={r.id}>
-                          <MessageView message={r} onReply={reply} />
+                          <MessageView message={r} onReply={reply} focused={r.id === focus} />
                         </li>
                       ))}
                     </ol>

@@ -70,3 +70,17 @@ export function readSnippet(marked: string): { text: string; marks: [number, num
   }
   return { text, marks };
 }
+
+/** Cuts a snippet into marked and plain pieces, in order, for a screen to draw. Bad positions are skipped, not trusted. */
+export function splitSnippet(text: string, marks: [number, number][]): { text: string; marked: boolean }[] {
+  const parts: { text: string; marked: boolean }[] = [];
+  let at = 0;
+  for (const [from, to] of marks) {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < at || to <= from || to > text.length) continue;
+    if (from > at) parts.push({ text: text.slice(at, from), marked: false });
+    parts.push({ text: text.slice(from, to), marked: true });
+    at = to;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), marked: false });
+  return parts;
+}

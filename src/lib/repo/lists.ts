@@ -1,6 +1,7 @@
 import { db, tx, type Via } from "../db";
 import type { ListCreate, ListUpdate } from "../schemas";
 import { NotFoundError } from "./errors";
+import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { positionAfter } from "./position";
 import type { Actor, List } from "./types";
 
@@ -8,12 +9,19 @@ const LIST_SELECT = `
   l.id, l.name, l.color, l.position, l.archived,
   (select count(*)::int from tasks t where t.list_id = l.id and t.deleted_at is null and t.parent_id is null and t.status <> 'done') as open_count`;
 
-export async function listLists({ archived = false }: { archived?: boolean | "all" } = {}): Promise<List[]> {
+const IN_ORDER: Sort = { name: "order", dir: "asc", columns: [["l.position", "float8"], ["l.created_at", "timestamptz"], ["l.id", "uuid"]] };
+type ListFilter = PageQuery & { archived?: boolean | "all" };
+
+export async function listLists(f: ListFilter = {}): Promise<List[]> {
+  return (await listListsPage(f)).rows;
+}
+
+export async function listListsPage({ archived = false, ...page }: ListFilter = {}): Promise<Page<List>> {
   const sql = db();
-  return sql<List[]>`
-    select ${sql.unsafe(LIST_SELECT)} from lists l
-    ${archived === "all" ? sql`` : sql`where l.archived = ${archived}`}
-    order by l.position, l.created_at`;
+  return fetchPage<List>(IN_ORDER, page, ({ key, after, tail }) => sql`
+    select ${sql.unsafe(LIST_SELECT)}, ${key} from lists l
+    where ${archived === "all" ? sql`true` : sql`l.archived = ${archived}`} ${after}
+    ${tail}`);
 }
 
 /** Finds a list, archived or not. */
@@ -23,6 +31,12 @@ export async function getList(id: string): Promise<List> {
   const [l] = await sql<List[]>`select ${sql.unsafe(LIST_SELECT)} from lists l where l.id = ${id}`;
   if (!l) throw new NotFoundError("list not found");
   return l;
+}
+
+/** Internal, not re-exported. Archived ones too. */
+export async function listsById(ids: string[]): Promise<List[]> {
+  const sql = db();
+  return sql<List[]>`select ${sql.unsafe(LIST_SELECT)} from lists l where l.id in ${sql(ids)}`;
 }
 
 /** For putting tasks in a list: an archived list doesn't take new ones. */
@@ -51,7 +65,7 @@ export async function updateList(actor: Actor, id: string, patch: ListUpdate, vi
     if (after_id !== undefined) {
       const siblings = await sql<{ id: string; position: number }[]>`
         select id, position from lists where not archived and id <> ${list.id} order by position, created_at for update`;
-      values.position = await positionAfter(sql, "lists", siblings, after_id, "after_id must be another list that isn't archived");
+      values.position = await positionAfter(sql, actor.id, "lists", siblings, after_id, "after_id must be another list that isn't archived");
     }
     await sql`update lists set ${sql(values)} where id = ${list.id}`;
   });

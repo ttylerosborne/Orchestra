@@ -1,5 +1,6 @@
 // The API described once, one file per area. GET /api/v1/openapi.json is built from this, and the
 // contract tests check the real API against it. A new area gets a file here and a line in both lists.
+import { changeComponents, changeOperations } from "./changes";
 import { docComponents, docOperations } from "./docs";
 import { buildDocument } from "./document";
 import { fileComponents, fileOperations } from "./files";
@@ -19,6 +20,7 @@ export const operations = {
   ...docOperations,
   ...messageOperations,
   ...searchOperations,
+  ...changeOperations,
   ...usageOperations,
 };
 export type OperationKey = keyof typeof operations;
@@ -31,6 +33,7 @@ const components = {
   ...docComponents,
   ...messageComponents,
   ...searchComponents,
+  ...changeComponents,
   ...usageComponents,
 };
 

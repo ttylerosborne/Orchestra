@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paging } from "./paging";
 
 export const STATUSES = ["todo", "doing", "waiting", "done"] as const;
 export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
@@ -39,8 +40,10 @@ export const taskQuerySchema = z.object({
   deleted: z.enum(["true", "false"]).optional().describe("true finds only deleted tasks, last deleted first, and ignores sort"),
   due_before: dateStr.optional().describe("Due on or before this date"),
   q: z.string().max(200).optional().describe("Full-text search"),
-  limit: z.coerce.number().int().min(1).max(500).optional().describe("200 if left out"),
+  ...paging(200, 500),
 });
+
+export const taskActivityQuerySchema = z.object(paging(100, 200));
 
 export const taskCreateSchema = z.object({
   list_id: z.string().uuid().optional(),

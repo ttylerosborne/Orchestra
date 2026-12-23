@@ -1,12 +1,14 @@
 import { json, readJson, withAgent } from "@/lib/api";
-import { addComment, getTask, listComments } from "@/lib/repo";
-import { commentCreateSchema } from "@/lib/schemas";
+import { addComment, getTask, listCommentsPage } from "@/lib/repo";
+import { commentCreateSchema, pageQuerySchema } from "@/lib/schemas";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export const GET = withAgent<Ctx>(async (_req, _actor, { params }) => {
+export const GET = withAgent<Ctx>(async (req, _actor, { params }) => {
+  const page = pageQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams));
   const task = await getTask((await params).id);
-  return json({ comments: await listComments(task.id) });
+  const { rows, next_cursor } = await listCommentsPage(task.id, page);
+  return json({ comments: rows, next_cursor });
 });
 
 export const POST = withAgent<Ctx>(async (req, actor, { params }) => {

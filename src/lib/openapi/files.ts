@@ -1,12 +1,12 @@
 import { z } from "zod";
 import type { Attachment } from "../repo/types";
-import { uploadFinishSchema, uploadStartSchema } from "../schemas";
-import { actorSchema, timestamp, uuid } from "./shared";
+import { pageQuerySchema, uploadFinishSchema, uploadStartSchema } from "../schemas";
+import { actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import { docRef } from "./docs";
 import { taskRef } from "./tasks";
 import type { Operations } from "./types";
 
-const fileSchema = z.strictObject({
+export const fileSchema = z.strictObject({
   id: uuid,
   owner_type: z.enum(["task", "doc"]),
   owner_id: uuid,
@@ -24,9 +24,10 @@ export const fileOperations = {
   "GET /api/v1/tasks/:id/files": {
     id: "listTaskFiles",
     tag: "Files",
-    summary: "Files on a task",
+    summary: "Files on a task, oldest first",
     ref: taskRef,
-    success: { 200: z.strictObject({ files: z.array(fileSchema) }) },
+    query: pageQuerySchema,
+    success: { 200: z.strictObject({ files: z.array(fileSchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/tasks/:id/files": {
     id: "attachTaskFile",
@@ -56,9 +57,10 @@ export const fileOperations = {
   "GET /api/v1/docs/:id/files": {
     id: "listDocFiles",
     tag: "Files",
-    summary: "Files on a doc",
+    summary: "Files on a doc, oldest first",
     ref: docRef,
-    success: { 200: z.strictObject({ files: z.array(fileSchema) }) },
+    query: pageQuerySchema,
+    success: { 200: z.strictObject({ files: z.array(fileSchema), next_cursor: nextCursor }) },
   },
   "POST /api/v1/docs/:id/files": {
     id: "attachDocFile",

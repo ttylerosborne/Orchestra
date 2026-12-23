@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { searchUrl } from "@/lib/repo/search";
 import { searchQuerySchema } from "@/lib/schemas";
-import { buildTsQuery, loosenQuery, MARK_START as A, MARK_STOP as Z, readSnippet, taskNumberIn } from "@/lib/search";
+import { addRecent, readRecent } from "@/lib/recent-searches";
+import { buildTsQuery, loosenQuery, MARK_START as A, MARK_STOP as Z, readSnippet, splitSnippet, taskNumberIn } from "@/lib/search";
 
 describe("buildTsQuery", () => {
   it("requires every word and lets the last one match as a prefix", () => {
@@ -136,5 +137,56 @@ describe("searchQuerySchema", () => {
       { q: "x", list_id: "12" }, { q: "x", include_done: "yes" }, { q: "x", limit: "0" }, { q: "x", limit: "51" }, { q: "x", offset: "-1" }]) {
       expect(searchQuerySchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+});
+
+describe("splitSnippet", () => {
+  it("cuts the text into plain and marked pieces, in order", () => {
+    expect(splitSnippet("the zebra and zebras", [[4, 9], [14, 20]])).toEqual([
+      { text: "the ", marked: false },
+      { text: "zebra", marked: true },
+      { text: " and ", marked: false },
+      { text: "zebras", marked: true },
+    ]);
+  });
+
+  it("returns the whole text when nothing is marked, and nothing for no text", () => {
+    expect(splitSnippet("plain", [])).toEqual([{ text: "plain", marked: false }]);
+    expect(splitSnippet("", [])).toEqual([]);
+  });
+
+  it("skips positions that overlap, run backwards or fall outside, and never loses text", () => {
+    const parts = splitSnippet("abcdef", [[1, 3], [2, 4], [5, 4], [4, 99], [-1, 2]]);
+    expect(parts).toEqual([
+      { text: "a", marked: false },
+      { text: "bc", marked: true },
+      { text: "def", marked: false },
+    ]);
+    expect(parts.map((p) => p.text).join("")).toBe("abcdef");
+  });
+});
+
+describe("recent searches", () => {
+  it("puts the newest first and keeps eight", () => {
+    let list: string[] = [];
+    for (let i = 1; i <= 10; i++) list = addRecent(list, `search ${i}`);
+    expect(list).toHaveLength(8);
+    expect(list[0]).toBe("search 10");
+    expect(list.at(-1)).toBe("search 3");
+  });
+
+  it("moves a repeated search to the top instead of listing it twice", () => {
+    expect(addRecent(["budget", "zebra"], " Zebra ")).toEqual(["Zebra", "budget"]);
+  });
+
+  it("ignores an empty search and tidies spaces", () => {
+    expect(addRecent(["budget"], "   ")).toEqual(["budget"]);
+    expect(addRecent([], "weekly   summary")).toEqual(["weekly summary"]);
+  });
+
+  it("reads what it saved, and treats anything else in storage as empty", () => {
+    expect(readRecent(JSON.stringify(["a", "b"]))).toEqual(["a", "b"]);
+    for (const raw of [null, undefined, "", "not json", "{}", '"text"', "[1, null, \"\"]"]) expect(readRecent(raw), String(raw)).toEqual([]);
+    expect(readRecent(JSON.stringify(Array.from({ length: 20 }, (_, i) => `q${i}`)))).toHaveLength(8);
   });
 });
