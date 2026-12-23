@@ -138,6 +138,21 @@ test("an agent's notes on its own message don't use up the count", async ({ page
   expect(await post(request, a, `@${b.handle} over to you`, last.id)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
 });
 
+test("replying to its own handoffs does use up the count", async ({ page, request }) => {
+  const [a, b, c] = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
+  const third = await chainOf3(request, a, b);
+  expect(await post(request, a, `@${c.handle} you too`, third.id)).toMatchObject({ hop_count: 4, mentions: [{ status: "held" }] });
+});
+
+test("naming an agent Tyler just mentioned doesn't start another chain over", async ({ page, request }) => {
+  const [a, b, c] = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
+  const third = await chainOf3(request, a, b);
+  await postAsTyler(page, `@${c.handle} something else`);
+  const fourth = await post(request, b, `@${a.handle} @${c.handle} 4`, third.id);
+  expect(fourth.hop_count).toBe(4);
+  expect(fourth.mentions.map((m) => m.status)).toEqual(["held", "held"]);
+});
+
 test("when Tyler mentions one of two stopped agents, the other can answer it", async ({ page, request }) => {
   const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
   const third = await chainOf3(request, a, b);

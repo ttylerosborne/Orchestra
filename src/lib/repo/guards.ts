@@ -47,14 +47,24 @@ const lastFromTyler = (sql: postgres.TransactionSql, ids: string[]) => sql`(
 
 /**
  * How many agent messages in a row led to this one, following the replies. An agent adding to its own message is still
- * the same step. Starts over if Tyler has mentioned the author, or an agent it mentions, since the message it answers.
+ * on the same step, until that message mentions another agent. Starts over if Tyler has mentioned the author, or whoever
+ * it answers, since the message it answers.
  */
-export async function hopsFor(sql: postgres.TransactionSql, author: Actor, mentioned: string[], parentId: string | null): Promise<number> {
+export async function hopsFor(sql: postgres.TransactionSql, author: Actor, parentId: string | null): Promise<number> {
   if (author.kind === "human") return 0;
-  const [parent] = await sql<{ hop_count: number; author_id: string }[]>`
-    select hop_count, author_id from messages where id = ${parentId} and created_at >= ${lastFromTyler(sql, [author.id, ...mentioned])}`;
-  if (!parent) return 1;
-  return parent.author_id === author.id ? parent.hop_count : parent.hop_count + 1;
+  if (!parentId) return 1;
+  const [parent] = await sql<{ hop_count: number; reset: boolean; is_note: boolean }[]>`
+    select m.hop_count,
+      exists (
+        select 1 from mentions n join actors a on a.id = n.created_by
+        where n.actor_id in (${author.id}, m.author_id) and a.kind = 'human' and n.created_at > m.created_at
+      ) as reset,
+      m.author_id = ${author.id} and not exists (
+        select 1 from mentions n join actors a on a.id = n.actor_id where n.message_id = m.id and a.kind = 'agent'
+      ) as is_note
+    from messages m where m.id = ${parentId}`;
+  if (!parent || parent.reset) return 1;
+  return parent.is_note ? parent.hop_count : parent.hop_count + 1;
 }
 
 /** Why a mention must not trigger this agent, in words for the feed, or null if it may. */
