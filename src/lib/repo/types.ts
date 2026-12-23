@@ -150,6 +150,8 @@ export type DocHistoryEntry = Activity & { edited_body: boolean };
 
 export type DocVersion = { entry_id: number; body_md: string; replaced_at: string; replaced_by: Activity["actor"] };
 
+export type Backlink = { type: "task" | "doc"; id: string; number: number; title: string };
+
 export type TodayView = { date: string; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
 
 export type TaskFilter = {

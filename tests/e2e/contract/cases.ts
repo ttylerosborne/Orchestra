@@ -66,6 +66,7 @@ export const cases: Cases = {
     call: async (make) => {
       const { id, number } = await make.task();
       await make.task({ parent_id: id });
+      await make.task({ notes_md: `See #${number}` });
       return { id: number };
     },
   },
@@ -153,7 +154,13 @@ export const cases: Cases = {
     invalid: [{ data: { title: "No body" } }],
     history: ["doc updated"],
   },
-  "GET /api/v1/docs/:id": { call: async (make) => ({ id: (await make.doc()).number }) },
+  "GET /api/v1/docs/:id": {
+    call: async (make) => {
+      const { number } = await make.doc();
+      await make.task({ notes_md: `See [[doc:${number}]]` });
+      return { id: number };
+    },
+  },
   "PATCH /api/v1/docs/:id": {
     call: async (make) => ({ id: (await make.doc()).id, data: { body_md: "After" } }),
     invalid: [{ data: {} }, { data: { title: "" } }],

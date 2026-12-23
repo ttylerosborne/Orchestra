@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
+import { Backlinks } from "@/components/Backlinks";
 import { DueChip } from "@/components/DueChip";
 import { Files } from "@/components/Files";
 import { Markdown } from "@/components/Markdown";
@@ -13,7 +14,7 @@ import { QuickAdd } from "@/components/QuickAdd";
 import { SortableTasks } from "@/components/SortableTasks";
 import { CHIP_EMPTY, PRIORITY_STYLE, STATUS_STYLE } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
-import { attachmentIds, getTask, listActivity, listComments, listFiles, listLists, listTasks, NotFoundError, type Activity } from "@/lib/repo";
+import { attachmentIds, getTask, listActivity, listBacklinks, listComments, listFiles, listLists, listTasks, NotFoundError, resolveRefs, type Activity } from "@/lib/repo";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
 
 function describe(a: Activity): string {
@@ -67,7 +68,11 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     attachmentIds({ type: "task", id: task.id }),
   ]);
   const candidates = siblings.filter((t) => t.id !== task.id).map((t) => ({ id: t.id, title: t.title }));
-  const activity = await listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]);
+  const [activity, backlinks, refs] = await Promise.all([
+    listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]),
+    listBacklinks("task", task.id),
+    resolveRefs([task.notes_md, ...comments.map((c) => c.body_md)]),
+  ]);
 
   return (
     <article>
@@ -157,10 +162,12 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       <section className="mt-6">
         <h2 className="section-title">Notes</h2>
         {/* Keyed on the notes, not on updated_at: a status change must not throw away notes being typed. */}
-        <NotesEditor key={task.notes_md} taskId={task.id} initial={task.notes_md} />
+        <NotesEditor key={task.notes_md} taskId={task.id} initial={task.notes_md} refs={refs} />
       </section>
 
       <Files owner={{ type: "task", id: task.id }} files={files} />
+
+      <Backlinks items={backlinks} />
 
       {!task.parent_id && (
         <section className="mt-8" data-testid="subtasks">
@@ -193,7 +200,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                 {c.author.kind === "agent" && <span className="chip bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">agent</span>}
                 <span>{formatTimestamp(c.created_at)}</span>
               </div>
-              <Markdown>{c.body_md}</Markdown>
+              <Markdown refs={refs}>{c.body_md}</Markdown>
             </li>
           ))}
         </ul>
