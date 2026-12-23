@@ -25,12 +25,14 @@ test.beforeAll(async ({ browser, playwright, baseURL }) => {
   const page = await browser.newPage({ baseURL, storageState: "tests/e2e/.auth/owner.json" });
   caller = await createAgent(page, "Contract Caller");
   const setup = await createAgent(page, "Contract Setup");
+  const mentioners = [];
+  for (let i = 0; i < 8; i++) mentioners.push(await createAgent(page, "Contract Mentioner"));
   revoked = await createAgent(page, "Contract Revoked");
   expect((await api.get("/api/v1/me", { headers: revoked.headers })).status(), "the key works before it is revoked").toBe(200);
   await revokeAgent(page, revoked.handle);
   await page.close();
 
-  make = new Maker(api, setup, caller);
+  make = new Maker(api, setup, caller, mentioners);
 });
 
 test.afterAll(async () => {

@@ -79,12 +79,8 @@ for (const [how, reply] of [["reply to each other", true], ["answer each other w
     const pongs = await wake(pong, (m) => send(request, pong, `@${ping.handle} your turn`, reply ? m.id : undefined));
 
     await postAsTyler(page, `@${ping.handle} go`);
-    const stopped = [
-      { hops: 1, last_error: null },
-      { hops: 2, last_error: null },
-      { hops: 3, last_error: null },
-      { hops: 4, status: "held", last_error: "stopped after 3 agent messages in a row" },
-    ];
+    const held = reply ? "stopped after 3 agent messages in a row" : `@${pong.handle} and @${ping.handle} already woke each other 3 times in an hour`;
+    const stopped = [1, 2, 3, 4].map((n) => ({ hops: reply ? n : 1, last_error: n === 4 ? held : null }));
     await expect.poll(async () => (await messagesBy(ping, pong)).length).toBe(4);
     // Long enough for a fifth message, if there were going to be one.
     await page.waitForTimeout(1500);
@@ -139,7 +135,7 @@ test("Tyler talking to someone else doesn't start a chain over", async ({ page, 
   const [a, b, c] = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
   await chainOf3(request, a, b);
   await postAsTyler(page, `@${c.handle} something else`);
-  expect(await post(request, b, `@${a.handle} 4`)).toMatchObject({ hop_count: 4, mentions: [{ status: "held" }] });
+  expect(await post(request, b, `@${a.handle} 4`)).toMatchObject({ mentions: [{ status: "held" }] });
 });
 
 test("answering a held mention with a new message doesn't start the chain over", async ({ page, request }) => {
@@ -149,18 +145,36 @@ test("answering a held mention with a new message doesn't start the chain over",
   expect(await post(request, a, `@${b.handle} saw it in the feed`)).toMatchObject({ mentions: [{ status: "held" }] });
 });
 
-test("agents that answer each other hours apart stop too", async ({ page, request }) => {
+test("a reply and then a new post each turn doesn't get around the count", async ({ page, request }) => {
   const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
-  const statuses = [];
-  for (let turn = 0; turn < 5; turn++) {
-    const [from, to] = turn % 2 ? [b, a] : [a, b];
-    const message = await post(request, from, `@${to.handle} turn ${turn}`);
-    statuses.push(message.mentions[0].status);
-    const ours = sql`select m.id from messages m join actors x on x.id = m.author_id where x.handle in ${sql([a.handle, b.handle])}`;
-    await sql`update mentions set created_at = created_at - interval '3 hours' where message_id in (${ours})`;
-    await sql`update messages set created_at = created_at - interval '3 hours' where id in (${ours})`;
+  const statuses: string[] = [];
+  let result: string | undefined;
+  for (let round = 0; round < 3; round++) {
+    const ask = await post(request, a, `@${b.handle} do step ${round}`, result);
+    const ack = await post(request, b, `@${a.handle} on it`, ask.id);
+    const done = await post(request, b, `@${a.handle} step ${round} done`);
+    result = done.id;
+    statuses.push(...[ask, ack, done].map((m) => m.mentions[0].status));
   }
-  expect(statuses).toEqual(["pending", "pending", "pending", "held", "held"]);
+  expect(statuses).toEqual(["pending", "pending", "pending", ...Array(6).fill("held")]);
+});
+
+test("three agents passing work round with new messages stop too", async ({ page, request }) => {
+  const ring = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
+  const statuses: string[] = [];
+  for (let turn = 0; turn < 10; turn++) {
+    const message = await post(request, ring[turn % 3], `@${ring[(turn + 1) % 3].handle} turn ${turn}`);
+    statuses.push(message.mentions[0].status);
+  }
+  expect(statuses).toEqual([...Array(9).fill("pending"), "held"]);
+});
+
+test("two agents have room again an hour later", async ({ page, request }) => {
+  const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
+  await chainOf3(request, a, b);
+  expect(await post(request, b, `@${a.handle} too soon`)).toMatchObject({ mentions: [{ status: "held" }] });
+  await sql`update mentions set created_at = created_at - interval '61 minutes' where actor_id in (select id from actors where handle in ${sql([a.handle, b.handle])})`;
+  expect(await post(request, b, `@${a.handle} later`)).toMatchObject({ mentions: [{ status: "pending" }] });
 });
 
 test("a long chain doesn't hold what Tyler asked for, or unrelated news", async ({ page, request }) => {
@@ -171,7 +185,6 @@ test("a long chain doesn't hold what Tyler asked for, or unrelated news", async 
   // B was mentioned at the end of a chain after Tyler asked, and answers Tyler.
   expect(await post(request, b, `@${c.handle} Tyler asks`, mentions[0].message.id)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
   await post(request, b, `@${a.handle} 4`, third.id);
-  // Everything that mentioned B is answered, so this is something new.
   expect(await post(request, b, `@${c.handle} daily report`)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
 });
 
@@ -181,7 +194,7 @@ test("replying to an old message doesn't start the count over", async ({ page, r
   const first = await post(request, a, `@${b.handle} 1`);
   const second = await post(request, b, `@${a.handle} 2`, first.id);
   await post(request, a, `@${b.handle} 3`, second.id);
-  expect(await post(request, b, `@${a.handle} 4`, first.id)).toMatchObject({ hop_count: 4, mentions: [{ status: "held" }] });
+  expect(await post(request, b, `@${a.handle} 4`, first.id)).toMatchObject({ mentions: [{ status: "held" }] });
 });
 
 test("a burst of posts stops exactly at the agent's hourly limit, over REST and MCP", async ({ page, request, baseURL }) => {
@@ -217,15 +230,15 @@ test("a burst of posts stops exactly at the agent's hourly limit, over REST and 
 
 test("a burst of mentions triggers an agent only up to its hourly limit, which Tyler's own don't use up", async ({ page, request }) => {
   const busy = await createAgent(page, "Busy");
-  const asker = await createAgent(page, "Asker");
-  const other = await createAgent(page, "Second asker");
+  const askers: Agent[] = [];
+  for (let i = 0; i < 6; i++) askers.push(await createAgent(page, "Asker"));
   const woken = await wake(busy, () => {});
   await sql`update actors set triggers_per_hour = 4 where handle = ${busy.handle}`;
   await postAsTyler(page, `@${busy.handle} first`);
   await expect.poll(() => woken.length).toBe(1);
 
-  await Promise.all(Array.from({ length: 12 }, (_, i) => post(request, i % 2 ? asker : other, `@${busy.handle} ${i}`)));
-  const mentions = await messagesBy(asker, other);
+  await Promise.all(Array.from({ length: 12 }, (_, i) => post(request, askers[i % 6], `@${busy.handle} ${i}`)));
+  const mentions = await messagesBy(...askers);
   expect(mentions.filter((m) => m.status === "held")).toHaveLength(8);
   expect(new Set(mentions.map((m) => m.last_error))).toEqual(new Set([null, "over the limit of 4 triggers an hour"]));
   await expect.poll(() => woken.length).toBe(5);

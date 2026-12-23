@@ -72,9 +72,9 @@ test("page by page gives the same as all at once, on every list", async ({ page,
   await expectSameAsWhole(`/docs/${doc.id}/files`, "files", 4);
   await expectSameAsWhole(`/docs/${doc.id}/activity`, "activity", 9);
 
-  // An agent can't mention itself, so another one writes to it.
-  const other = await createAgent(page, "Pen Pal");
-  for (let i = 0; i < 5; i++) await request.post("/api/v1/messages", { headers: other.headers, data: { body_md: `Hi @${handle}` } });
+  // An agent can't mention itself, so others write to it. Two of them, because each can wake it only 3 times an hour.
+  const others = [await createAgent(page, "Pen Pal"), await createAgent(page, "Second Pen Pal")];
+  for (let i = 0; i < 5; i++) await request.post("/api/v1/messages", { headers: others[i % 2].headers, data: { body_md: `Hi @${handle}` } });
   await expectSameAsWhole("/inbox", "mentions", 5);
 
   // Other tests add lists while this runs, so only look at the ones made here.

@@ -38,6 +38,8 @@ export class Maker {
     readonly setup: Agent,
     /** The agent that the call under test runs as. */
     readonly caller: Agent,
+    /** They take turns, because an agent can wake another one only 3 times an hour. */
+    private readonly mentioners: Agent[],
   ) {}
 
   async post(path: string, options: Parameters<APIRequestContext["post"]>[1], as = this.setup) {
@@ -62,7 +64,11 @@ export class Maker {
   }
   /** A message to the agent under test, so it lands in that agent's inbox. */
   async mention(): Promise<{ id: string; mentions: { id: string }[] }> {
-    return (await this.post("/api/v1/messages", { data: { body_md: `Hello @${this.caller.handle}` } })).message;
+    const from = this.mentioners.shift()!;
+    this.mentioners.push(from);
+    const { message } = await this.post("/api/v1/messages", { data: { body_md: `Hello @${this.caller.handle}` } }, from);
+    expect(message.mentions[0].status, "setup: add a mentioner if the guard rails held this").toBe("pending");
+    return message;
   }
 }
 

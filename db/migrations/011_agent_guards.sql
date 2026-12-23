@@ -12,10 +12,6 @@ alter table mentions add constraint mentions_status_check
 -- Stays set when a held mention is answered later, so it never counts as a trigger.
 alter table mentions add column held_at timestamptz;
 
--- For an agent's message: when Tyler wrote the message its chain comes from, or null if agents started it.
-alter table messages add column owner_at timestamptz;
-
--- For the hourly counts and for following a chain of mentions.
+-- For the hourly counts.
 create index messages_author_idx on messages (author_id, created_at);
-create index messages_reply_idx on messages (reply_to_id) where reply_to_id is not null;
 create index mentions_actor_idx on mentions (actor_id, created_at);

@@ -3,7 +3,7 @@ import { db, tx, type Via } from "../db";
 import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
-import { agentsPaused, chainFor, checkPostLimit, lockAgents, reasonToHold } from "./guards";
+import { agentsPaused, checkPostLimit, hopsFor, lockAgents, reasonToHold } from "./guards";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
 import { queueWebhooks } from "./webhooks";
@@ -99,10 +99,10 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
     const agents = await lockAgents(sql, [actor.id, ...named.map((n) => n.id)]);
     const author = agents.get(actor.id);
     if (author) await checkPostLimit(sql, author);
-    const { hops, owner_at } = await chainFor(sql, actor, parent?.id ?? null);
+    const hops = await hopsFor(sql, actor, parent?.id ?? null);
     const [row] = await sql<{ id: string }[]>`
-      insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count, owner_at)
-      values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops}, ${owner_at})
+      insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count)
+      values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops})
       returning id`;
 
     for (const { id: actorId } of named) {

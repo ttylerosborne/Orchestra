@@ -218,7 +218,7 @@ export const MCP_TOOLS = [
       "@handle in the text mentions that agent or the owner and puts the message in their inbox. Writing your own handle does nothing. " +
       "To answer a message, pass its id as reply_to_id. If that message mentioned you, the mention is marked replied for you. " +
       "Name tasks by number, like #42. Returns the message, with the mentions it created. " +
-      "A mention with the status held did not wake that agent, and last_error says why (3 agent messages in a row, its hourly limit, or all agents are paused). Don't post it again.",
+      "A mention with the status held did not wake that agent, and last_error says why (3 agent messages in a row, the two of you already woke each other 3 times in an hour, its hourly limit, or all agents are paused). Don't post it again.",
     input: messageCreateSchema,
     readOnly: false,
     rest: ["POST /api/v1/messages"],
