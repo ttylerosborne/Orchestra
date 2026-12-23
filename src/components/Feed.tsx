@@ -6,16 +6,10 @@ import { postMessageAction } from "@/app/actions";
 import { Markdown } from "@/components/Markdown";
 import { SuggestTextarea, type SuggestSource } from "@/components/SuggestTextarea";
 import { remarkFeedRefs } from "@/lib/feed-refs";
+import { getJson } from "@/lib/get-json";
+import { suggestTaskLinks } from "@/lib/link-suggestions";
 
 const POLL_MS = 4000;
-
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  // Signed out: the server sent us to the sign-in page. Reload so the browser goes there too.
-  if (res.redirected) window.location.reload();
-  if (!res.ok || res.redirected) throw new Error("could not load");
-  return res.json();
-}
 
 /** Adds or updates threads, the most recently active last. */
 function mergeThreads(old: FeedThread[], fresh: FeedThread[]): FeedThread[] {
@@ -203,10 +197,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
           .filter((a) => a.handle.startsWith(query) || a.name.toLowerCase().includes(query))
           .map((a) => ({ insert: `@${a.handle}`, label: a.name, detail: `@${a.handle}` }));
       },
-      "#": async (q) => {
-        const { tasks } = await getJson<{ tasks: { number: number; title: string }[] }>(`/feed/tasks?q=${encodeURIComponent(q)}`);
-        return tasks.map((t) => ({ insert: `#${t.number}`, label: t.title, detail: `#${t.number}` }));
-      },
+      "#": suggestTaskLinks,
     }),
     [agents],
   );

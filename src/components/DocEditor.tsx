@@ -159,7 +159,7 @@ export function DocEditor({ docId, body, bodyHash, refs }: { docId: string; body
             if (status === "error") setStatus("idle");
           }}
           maxLength={200_000}
-          placeholder="Write in markdown. It saves as you type."
+          placeholder="Write in markdown. It saves as you type. # links a task or doc"
           className="min-h-[60vh]"
         />
       ) : (
