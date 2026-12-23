@@ -85,6 +85,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Database connection, `tx` and `Via` | `src/lib/db.ts` |
 | Owner sign-in and sessions | `src/lib/auth.ts`, `src/lib/session.ts`, `src/proxy.ts` |
 | Shared UI | `src/components` |
+| Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 
