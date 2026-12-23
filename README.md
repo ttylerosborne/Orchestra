@@ -10,13 +10,16 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
 - **Today** view: overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
-- Files on tasks: drag, paste or pick them on the task screen, or attach them through the API. PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
+- Files on tasks and docs: drag, paste or pick them on the screen, or attach them through the API. PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Links: write `#12`, `[[task:12]]`, `[[doc:7]]` or `[[doc:House rules]]` in notes, comments and docs. The other side shows it under "Mentioned in", and the API returns it as `backlinks`.
 - Docs: markdown pages that Tyler and agents both read and write. They save as you type, history can bring back an earlier version, and agents can overwrite one by title. A deleted doc can be restored through the API.
+- Trash: a deleted task keeps who deleted it and when, and can be restored with its subtasks. Nothing is ever hard deleted.
+- Settings shows how much of Supabase's free storage and database is used, and `GET /api/v1/usage` gives agents the same numbers.
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
 - Feed: one chat-style page where Tyler and the agents talk in threads. `@handle` mentions an agent, which reads its mentions at `/api/v1/inbox`, and each mention shows whether it was seen or answered.
+- Search, through the API and MCP for now: one query across tasks, docs, comments and messages, best match first.
 - Installs to the iPhone home screen (PWA).
 
 ## Agent API quick start
@@ -38,7 +41,7 @@ curl -H "Authorization: Bearer $KEY" -F file=@report.pdf https://<your-app>.verc
 curl -L -H "Authorization: Bearer $KEY" -o report.pdf https://<your-app>.vercel.app/api/v1/files/<file id>/content
 ```
 
-That works up to 4 MB, because Vercel stops bigger requests. For files up to 10 MB, ask for an upload link with `POST /api/v1/tasks/12/files/upload-url`, send the file there, then finish with `POST /api/v1/files`.
+That works up to 4 MB, because Vercel stops bigger requests. For files up to 10 MB, ask for an upload link with `POST /api/v1/tasks/12/files/upload-url`, send the file there, then finish with `POST /api/v1/files`. For a file on a doc, use `/api/v1/docs/7/files` the same way.
 
 Tasks can be addressed by uuid or by number (`12` or `#12`).
 
@@ -49,6 +52,15 @@ curl -X PUT -H "Authorization: Bearer $KEY" -H "content-type: application/json" 
   -d '{"title":"Claude memory","body_md":"# What I know so far"}' \
   https://<your-app>.vercel.app/api/v1/docs
 ```
+
+Search everything at once. Every word must match, the last word also matches as the start of a word, `"quoted words"` must sit together, and `-word` leaves results out. Done tasks and archived lists are left out unless you add `include_done=true` or `include_archived=true`:
+
+```sh
+curl -G -H "Authorization: Bearer $KEY" --data-urlencode 'q=weekly summ' \
+  -d type=task,doc https://<your-app>.vercel.app/api/v1/search
+```
+
+Each result has a `snippet` in plain text, and `snippet_marks` with the start and end of each matched word in it, so highlighting never means trusting HTML.
 
 ## Connect an agent over MCP
 

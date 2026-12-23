@@ -6,11 +6,15 @@ import { createTaskAction } from "@/app/actions";
 export function QuickAdd({
   listId,
   parentId,
+  priority,
+  dueDate,
   placeholder = "Add a task",
   label = "New task title",
 }: {
   listId?: string;
   parentId?: string;
+  priority?: string;
+  dueDate?: string;
   placeholder?: string;
   label?: string;
 }) {
@@ -33,6 +37,8 @@ export function QuickAdd({
     >
       {listId && <input type="hidden" name="list_id" value={listId} />}
       {parentId && <input type="hidden" name="parent_id" value={parentId} />}
+      {priority && <input type="hidden" name="priority" value={priority} />}
+      {dueDate && <input type="hidden" name="due_date" value={dueDate} />}
       <input
         name="title"
         required

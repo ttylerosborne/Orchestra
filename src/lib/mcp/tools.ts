@@ -14,6 +14,7 @@ import {
   listTasks,
   NotFoundError,
   postMessage,
+  search,
   updateTask,
   upsertDoc,
   type Actor,
@@ -24,6 +25,7 @@ import {
   MENTION_STATUSES,
   mentionAckSchema,
   messageCreateSchema,
+  SEARCH_TYPES,
   STATUSES,
   taskCreateSchema,
   taskUpdateSchema,
@@ -57,24 +59,32 @@ export const MCP_TOOLS = [
     name: "search",
     title: "Search Orchestra",
     description:
-      "Find tasks and docs by words in them. Use this first when you know what something is about but not its number. " +
-      "Returns results, each with type (task or doc), number, id and title. Tasks also have status and list_name. " +
-      "Follow up with get_task or get_doc, passing the number. Comments and feed messages are not searched yet. " +
-      'The query works like a web search: several words must all match, "quoted words" match as a phrase, and -word leaves results out.',
+      "Find tasks, docs, comments and feed messages by words in them, best match first. Use this first when you know what something is about but not its number. " +
+      "Returns results, each with type (task, doc, comment or message), id, title, a plain text snippet around the match, number (tasks and docs), status and list where it has them, " +
+      "task (the task a comment is on) and author (who wrote a comment or message). Also counts for each type, has_more, and loosened_to when a shorter last word was used because the query found nothing. " +
+      "Follow up with get_task or get_doc, passing the number. For a comment, pass task.number to get_task. " +
+      'Several words must all match, "quoted words" match as a phrase, -word leaves results out, and the last word also matches as the start of a word. ' +
+      'A task number like "42" or "#42" puts that task first. Done tasks and archived lists are left out unless asked for. Deleted items never show.',
     input: z.object({
       query: z.string().trim().min(1).max(200).describe("The words to look for."),
-      limit: z.number().int().min(1).max(50).optional().describe("Most results of each type. Default 20."),
+      type: z.array(z.enum(SEARCH_TYPES)).min(1).optional().describe("Only these kinds of result. Default all four."),
+      list_id: z.string().uuid().optional().describe("Only tasks, their comments and docs in this list. Leaves out messages."),
+      status: z.array(z.enum(STATUSES)).min(1).optional().describe("Only tasks in one of these statuses, and comments on them. Leaves out docs and messages."),
+      include_done: z.boolean().optional().describe("True also searches done tasks and their comments."),
+      include_archived: z.boolean().optional().describe("True also searches archived lists."),
+      limit: z.number().int().min(1).max(50).optional().describe("Most results. Default 20."),
+      offset: z.number().int().min(0).max(1000).optional().describe("Skip this many, for the next page when has_more is true."),
     }),
     readOnly: true,
-    rest: ["GET /api/v1/tasks", "GET /api/v1/docs"],
-    run: async (_actor, { query, limit = 20 }) => {
-      const [tasks, docs] = await Promise.all([listTasks({ q: query, limit }), listDocs({ q: query, limit })]);
-      return {
-        results: [
-          ...tasks.map((t) => ({ type: "task", number: t.number, id: t.id, title: t.title, status: t.status, list_name: t.list_name })),
-          ...docs.map((d) => ({ type: "doc", number: d.number, id: d.id, title: d.title, list_name: d.list_name })),
-        ],
-      };
+    rest: ["GET /api/v1/search"],
+    run: async (_actor, { query, limit = 20, offset = 0, include_done = false, include_archived = false, ...filters }) => {
+      const found = await search({ q: query, limit, offset, include_done, include_archived, ...filters });
+      // Agents read the snippet as text, so the highlight positions and the web link are left for the REST API.
+      const results = found.results.map((r) => ({
+        type: r.type, id: r.id, number: r.number, title: r.title, snippet: r.snippet, exact: r.exact,
+        status: r.status, list: r.list, task: r.task, author: r.author, at: r.at,
+      }));
+      return { ...found, results };
     },
   }),
 
@@ -144,10 +154,12 @@ export const MCP_TOOLS = [
     name: "update_task",
     title: "Update a task",
     description:
-      "Change a task: its status, title, notes, priority, due date or list. Send only the fields that change. " +
+      "Change a task: its status, title, notes, priority, due date, list, parent or place in the list. Send only the fields that change. " +
       "notes_md replaces the whole notes, so read the task first if you mean to add to them, or use add_comment for progress and questions. " +
       'Set status to "doing" when you start and "done" when you finish. "waiting" means it is blocked on someone else. ' +
-      "priority and due_date can be null to clear them. Returns the task as it now is. The change is recorded under your name.",
+      "priority and due_date can be null to clear them. " +
+      "parent_id (a task's id) makes it a subtask of that task, and null makes it a task of its own again. " +
+      "after_id (a task's id) puts it right after that task in the same list, and null puts it first. Returns the task as it now is. The change is recorded under your name.",
     input: z.object({ task: taskRef, ...taskUpdateSchema.shape }),
     readOnly: false,
     rest: ["PATCH /api/v1/tasks/:id"],

@@ -92,6 +92,32 @@ test("a file too big for one step goes up in two", async ({ page, request }) => 
   expect((await (await request.get(`/api/v1/files/${file.id}/content`, { headers })).body()).length).toBe(big.length);
 });
 
+test("files on a doc: attach in one step or two, share history, and follow the doc when it's deleted and restored", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Doc Filer");
+  const { doc } = await (await request.post("/api/v1/docs", { headers, data: { title: unique("Has files"), body_md: "See the picture" } })).json();
+  const url = `/api/v1/docs/${doc.number}/files`;
+
+  const one = await request.post(url, { headers, multipart: { file: { name: "a.png", mimeType: "image/png", buffer: PNG } } });
+  expect(one.status()).toBe(201);
+  const { file } = await one.json();
+  expect(file).toMatchObject({ owner_type: "doc", owner_id: doc.id, filename: "a.png" });
+
+  const { upload, upload_token } = await (await request.post(`${url}/upload-url`, { headers, data: { filename: "b.pdf", size_bytes: PDF.length } })).json();
+  await request.fetch(upload.url, { method: upload.method, headers: upload.headers, data: PDF });
+  expect((await request.post("/api/v1/files", { headers, data: { upload_token } })).status()).toBe(201);
+  const names = async () => (await (await request.get(url, { headers })).json()).files.map((f: { filename: string }) => f.filename);
+  expect(await names()).toEqual(["a.png", "b.pdf"]);
+
+  const { activity } = await (await request.get(`/api/v1/docs/${doc.id}/activity`, { headers })).json();
+  expect(activity.map((a: { entity_type: string; action: string }) => `${a.entity_type} ${a.action}`)).toEqual(["attachment created", "attachment created", "doc created"]);
+
+  await request.delete(`/api/v1/docs/${doc.id}`, { headers });
+  expect((await request.get(`/api/v1/files/${file.id}/content`, { headers })).status()).toBe(404);
+  expect((await request.get(url, { headers })).status()).toBe(404);
+  await request.post(`/api/v1/docs/${doc.id}/restore`, { headers });
+  expect(await names()).toEqual(["a.png", "b.pdf"]);
+});
+
 test("oversize, wrong-type and disguised files are refused with a clear reason", async ({ page, request }) => {
   const listId = await createList(page, unique("Refused"));
   const { headers } = await createAgent(page, "Refused Bot");

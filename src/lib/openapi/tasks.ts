@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Comment, Task } from "../repo/types";
+import type { Comment, DeletedTask, Task } from "../repo/types";
 import { commentCreateSchema, PRIORITIES, STATUSES, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
 import { backlinksField } from "./links";
 import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
@@ -16,6 +16,7 @@ const taskSchema = z.strictObject({
   status: z.enum(STATUSES),
   priority: z.enum(PRIORITIES).nullable(),
   due_date: z.iso.date().nullable(),
+  position: z.number().describe("Order within its list, lowest first"),
   completed_at: timestamp.nullable(),
   created_at: timestamp,
   updated_at: timestamp,
@@ -25,6 +26,13 @@ const taskSchema = z.strictObject({
   subtask_done: z.int(),
 }) satisfies z.ZodType<Task>;
 
+const deletedTaskSchema = taskSchema.extend({
+  list_archived: z.boolean(),
+  deleted_at: timestamp,
+  deleted_by: actorSchema,
+  deleted_subtask_count: z.int().describe("Subtasks deleted along with it, which a restore brings back"),
+}) satisfies z.ZodType<DeletedTask>;
+
 const commentSchema = z.strictObject({
   id: uuid,
   task_id: uuid,
@@ -33,7 +41,7 @@ const commentSchema = z.strictObject({
   author: actorSchema,
 }) satisfies z.ZodType<Comment>;
 
-export const taskComponents = { Task: taskSchema, Comment: commentSchema };
+export const taskComponents = { Task: taskSchema, DeletedTask: deletedTaskSchema, Comment: commentSchema };
 export const taskRef = "The task's uuid or its number";
 
 export const taskOperations = {
@@ -41,8 +49,9 @@ export const taskOperations = {
     id: "listTasks",
     tag: "Tasks",
     summary: "Find tasks",
+    description: "With deleted=true, each task also says who deleted it and when.",
     query: taskQuerySchema,
-    success: { 200: z.strictObject({ tasks: z.array(taskSchema) }) },
+    success: { 200: z.strictObject({ tasks: z.array(z.union([taskSchema, deletedTaskSchema])) }) },
   },
   "POST /api/v1/tasks": {
     id: "createTask",
@@ -73,8 +82,18 @@ export const taskOperations = {
     id: "deleteTask",
     tag: "Tasks",
     summary: "Delete a task and its subtasks",
+    description: "They can be restored.",
     ref: taskRef,
     success: { 204: null },
+  },
+  "POST /api/v1/tasks/:id/restore": {
+    id: "restoreTask",
+    tag: "Tasks",
+    summary: "Bring back a deleted task and the subtasks deleted with it",
+    description: "Does nothing to a task that isn't deleted. A deleted subtask needs its parent restored first.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [400],
   },
   "GET /api/v1/tasks/:id/comments": {
     id: "listTaskComments",

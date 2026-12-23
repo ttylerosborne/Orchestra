@@ -5,6 +5,13 @@ export function todayInOwnerTz(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: OWNER_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/** The Sunday that ends the week (Monday to Sunday) containing this date. */
+export function endOfWeek(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
 /** "Today", "Tomorrow", "Yesterday", "Mon, Dec 22" or "Dec 22, 2027". */
 export function formatDue(date: string, today: string): string {
   const diff = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400_000);

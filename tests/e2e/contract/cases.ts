@@ -7,28 +7,40 @@ export const cases: Cases = {
   "GET /api/v1": { call: () => ({}) },
   "GET /api/v1/openapi.json": { call: () => ({}) },
   "GET /api/v1/me": { call: () => ({}) },
+  "GET /api/v1/usage": { call: () => ({}) },
 
   "GET /api/v1/lists": {
     call: async (make) => {
       await make.list();
-      return {};
+      return { query: { archived: "all" } };
     },
+    invalid: [{ query: { archived: "maybe" } }],
   },
   "POST /api/v1/lists": {
-    call: () => ({ data: { name: "Contract list" } }),
-    invalid: [{ data: {} }, { data: { name: "  " } }, { data: { name: "x".repeat(121) } }],
+    call: () => ({ data: { name: "Contract list", color: "teal" } }),
+    invalid: [{ data: {} }, { data: { name: "x", color: "beige" } }, { data: { name: "  " } }, { data: { name: "x".repeat(121) } }],
     history: ["list created"],
+  },
+  "GET /api/v1/lists/:id": { call: async (make) => ({ id: (await make.list()).id }) },
+  "PATCH /api/v1/lists/:id": {
+    call: async (make) => ({ id: (await make.list()).id, data: { name: "Renamed", color: "blue", archived: true } }),
+    invalid: [{ data: {} }, { data: { name: " " } }, { data: { color: "beige" } }, { data: { position: 1, after_id: null } }],
+    history: ["list updated"],
   },
 
   "GET /api/v1/tasks": {
     call: async (make) => {
       const { id } = await make.list();
       await make.task({ list_id: id, status: "doing", priority: "high", due_date: "2026-12-24" });
-      return { query: { list_id: id, status: "doing,waiting", due_before: "2026-12-24", top_level: "true", limit: "5" } };
+      return { query: { list_id: id, status: "doing,waiting", priority: "high,none", due_before: "2026-12-24", top_level: "true", sort: "manual", limit: "5" } };
     },
     invalid: [
       { query: { status: "someday" } },
       { query: { list_id: "inbox" } },
+      { query: { priority: "asap" } },
+      { query: { due: "someday" } },
+      { query: { sort: "random" } },
+      { query: { deleted: "maybe" } },
       { query: { due_before: NO_SUCH_DATE } },
       { query: { limit: "0" } },
       { query: { limit: "501" } },
@@ -49,7 +61,7 @@ export const cases: Cases = {
   },
   "PATCH /api/v1/tasks/:id": {
     call: async (make) => ({ id: (await make.task()).id, data: { status: "done", due_date: "2026-12-24" } }),
-    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }],
+    invalid: [{ data: {} }, { data: { priority: "asap" } }, { data: { due_date: NO_SUCH_DATE } }, { data: { position: 1, after_id: null } }, { data: { parent_id: "7" } }],
     history: ["task updated"],
   },
   "DELETE /api/v1/tasks/:id": {
@@ -59,6 +71,14 @@ export const cases: Cases = {
       return { id };
     },
     history: ["task deleted", "task deleted"],
+  },
+  "POST /api/v1/tasks/:id/restore": {
+    call: async (make) => {
+      const { id } = await make.task();
+      await make.request.delete(`/api/v1/tasks/${id}`, { headers: make.setup.headers });
+      return { id };
+    },
+    history: ["task updated"],
   },
   "GET /api/v1/tasks/:id/comments": {
     call: async (make) => {
@@ -142,6 +162,17 @@ export const cases: Cases = {
     },
     history: ["doc updated"],
   },
+  "GET /api/v1/docs/:id/files": { call: async (make) => ({ id: (await make.file("doc")).owner_id }) },
+  "POST /api/v1/docs/:id/files": {
+    call: async (make) => ({ id: (await make.doc()).id, file: { name: "note.txt", buffer: Buffer.from("hello") } }),
+    invalid: [{ file: undefined }, { file: { name: "empty.txt", buffer: Buffer.alloc(0) } }],
+    history: ["attachment created"],
+  },
+  "POST /api/v1/docs/:id/files/upload-url": {
+    call: async (make) => ({ id: (await make.doc()).id, data: { filename: "note.txt", size_bytes: 5 } }),
+    invalid: [{ data: {} }, { data: { filename: "note.txt", size_bytes: 0 } }],
+    history: [], // Nothing is attached until step 2.
+  },
   "GET /api/v1/docs/:id/activity": {
     call: async (make) => ({ id: (await make.doc()).id, query: { limit: "5" } }),
     invalid: [{ query: { limit: "101" } }],
@@ -184,5 +215,23 @@ export const cases: Cases = {
     call: async (make) => ({ id: (await make.mention()).mentions[0].id, data: { status: "seen" } }),
     invalid: [{ data: {} }, { data: { status: "pending" } }],
     history: ["mention updated"],
+  },
+
+  "GET /api/v1/search": {
+    call: async (make) => {
+      const task = await make.task({ title: "Contract search heron", notes_md: "A heron by the pond", status: "doing" });
+      await make.post(`/api/v1/tasks/${task.id}/comments`, { data: { body_md: "The heron again" } });
+      return { query: { q: "heron", type: "task,comment", status: "doing", include_archived: "true", limit: "5" } };
+    },
+    invalid: [
+      { query: {} },
+      { query: { q: " " } },
+      { query: { q: "heron", type: "file" } },
+      { query: { q: "heron", status: "someday" } },
+      { query: { q: "heron", list_id: "inbox" } },
+      { query: { q: "heron", include_done: "yes" } },
+      { query: { q: "heron", limit: "51" } },
+      { query: { q: "heron", offset: "-1" } },
+    ],
   },
 };
