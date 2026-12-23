@@ -5,11 +5,12 @@ import { db, tx } from "../db";
 import { taskRefs } from "../feed-refs";
 import { safeEqual } from "../session";
 import { siteUrl } from "../site-url";
-import { retryDelay, sendWebhook, type SendResult } from "../webhook-send";
+import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webhook-send";
 import { messagesById } from "./messages";
 import type { Message, Task } from "./types";
 
 const BATCH = 10;
+const UNRECORDED = "Orchestra could not finish sending this";
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
 const RUN_FOR_MS = 40_000;
 
@@ -41,8 +42,11 @@ async function claimDue(): Promise<Due[]> {
         and (n.status <> 'pending' or not ${sql.unsafe(TAKES_WEBHOOKS)})`;
     return sql<Due[]>`
       with due as (
-        select id from webhook_deliveries where status = 'pending' and next_attempt_at <= now()
-        order by next_attempt_at limit ${BATCH} for update skip locked
+        -- Checked again here, because a key can be revoked between the two statements.
+        select d.id from webhook_deliveries d join mentions n on n.id = d.mention_id join actors a on a.id = n.actor_id
+        where d.status = 'pending' and d.next_attempt_at <= now() and d.attempts < ${MAX_ATTEMPTS}
+          and n.status = 'pending' and ${sql.unsafe(TAKES_WEBHOOKS)}
+        order by d.next_attempt_at limit ${BATCH} for update of d skip locked
       )
       update webhook_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '1 minute'
       from due, mentions n join actors a on a.id = n.actor_id
@@ -84,18 +88,37 @@ async function record(due: Due, result: SendResult) {
         next_attempt_at = now() + make_interval(secs => ${wait ?? 0}), finished_at = ${status === "pending" ? null : sql`now()`}
       where id = ${due.id}`;
     // A quick agent can answer before its receiver returns, so only a pending mention changes status.
+    // History needs someone, and via = system says it wasn't them: whoever wrote the mention caused the delivery.
     await sql`
-      update mentions set attempts = ${due.attempts}, last_error = ${result.error},
+      update mentions set updated_by = created_by, attempts = ${due.attempts}, last_error = ${result.error},
         delivered_at = ${result.ok ? sql`now()` : null},
         status = case when status = 'pending' then ${status} else status end
       where id = ${due.mention_id}`;
   });
 }
 
+/** Closes deliveries that used every attempt without the last one being recorded, because of a crash or an error of ours. */
+async function giveUp() {
+  const stuck = await db()<{ id: string; mention_id: string; attempts: number }[]>`
+    update webhook_deliveries set status = 'failed', finished_at = now(), last_error = coalesce(last_error, ${UNRECORDED})
+    where status = 'pending' and next_attempt_at <= now() and attempts >= ${MAX_ATTEMPTS}
+    returning id, mention_id, attempts`;
+  for (const { id, mention_id, attempts } of stuck) {
+    try {
+      await tx("system", (sql) => sql`
+        update mentions set updated_by = created_by, status = 'failed', attempts = ${attempts}, last_error = coalesce(last_error, ${UNRECORDED})
+        where id = ${mention_id} and status = 'pending'`);
+    } catch (e) {
+      console.error("webhook delivery", id, e);
+    }
+  }
+}
+
 /** Sends everything that is due, in parallel batches. Safe to run twice at once: a delivery is only claimed by one. */
 export async function deliverDueWebhooks(): Promise<{ delivered: number; failed: number }> {
   const stopAt = Date.now() + RUN_FOR_MS;
   const count = { delivered: 0, failed: 0 };
+  await giveUp();
   while (Date.now() < stopAt) {
     const batch = await claimDue();
     if (!batch.length) break;

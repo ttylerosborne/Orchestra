@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
 import { newWebhookSecret, verifyWebhook, type WebhookHeaders } from "../../src/lib/webhook-signature";
@@ -101,9 +102,15 @@ test("a mention is sent to the agent straight away, signed, and its reply closes
   // The asker isn't in webhook mode, so nothing is queued for it.
   expect(await sql`select 1 from webhook_deliveries d join mentions n on n.id = d.mention_id where n.message_id = ${answer.id}`).toHaveLength(0);
 
-  // History says the server did it, not a person on the web.
-  const history = await sql`select via, changes->'status'->>'to' as status from activity_log where entity_id = ${(await mention(message.id)).id} order by id`;
-  expect(history.map((h) => [h.via, h.status])).toEqual([["api", null], ["system", "delivered"], ["api", "replied"]]);
+  // History says the server did it, on behalf of whoever wrote the mention.
+  const history = await sql`
+    select g.via, a.handle, g.changes->'status'->>'to' as status from activity_log g join actors a on a.id = g.actor_id
+    where g.entity_id = ${(await mention(message.id)).id} order by g.id`;
+  expect(history.map((h) => [h.via, h.handle, h.status])).toEqual([
+    ["api", asker.handle, null],
+    ["system", asker.handle, "delivered"],
+    ["api", agent.handle, "replied"],
+  ]);
 });
 
 test("a failed delivery is tried again and keeps its id", async ({ page, request }) => {
@@ -225,6 +232,20 @@ test("one delivery that can't be saved doesn't stop the others", async ({ page, 
   expect(await mention(stuck.id)).toMatchObject({ status: "pending", delivery: "pending" });
 });
 
+test("a delivery whose last attempt was never recorded is closed, not sent forever", async ({ page, request }) => {
+  const hook = await receiver(500);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Asker");
+  const message = await post(request, asker, `@${agent.handle} hello`);
+  await expect.poll(async () => (await mention(message.id)).last_error).not.toBeNull();
+
+  // As if the server had stopped in the middle of the sixth attempt.
+  await sql`update webhook_deliveries set attempts = 6 where mention_id = (select id from mentions where message_id = ${message.id})`;
+  await retryNow(request, message.id);
+  expect(hook.received).toHaveLength(1);
+  expect(await mention(message.id)).toMatchObject({ status: "failed", attempts: 6, delivery: "failed" });
+});
+
 test("two runs at once send a delivery only once", async ({ page, request }) => {
   const hook = await receiver(500, 200);
   const agent = await webhookAgent(page, hook.url);
@@ -245,4 +266,16 @@ test("only the retry job can start a run", async ({ page, request }) => {
   expect((await runCron(request, key)).status()).toBe(401);
   expect((await request.post("/api/cron/webhooks")).status()).toBe(401);
   expect((await request.get("/api/cron/webhooks")).status()).toBe(405);
+});
+
+test("a mention posted over MCP is sent too", async ({ page, baseURL }) => {
+  const hook = await receiver(200);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Asker");
+  const client = new Client({ name: "orchestra-e2e", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), { requestInit: { headers: asker.headers } }));
+  await client.callTool({ name: "post_message", arguments: { body_md: `@${agent.handle} over MCP` } });
+  await client.close();
+  await expect.poll(() => hook.received.length).toBe(1);
+  expect(JSON.parse(hook.received[0].body).data.message.body_md).toBe(`@${agent.handle} over MCP`);
 });

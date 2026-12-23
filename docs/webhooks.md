@@ -43,4 +43,4 @@ This follows [Standard Webhooks](https://www.standardwebhooks.com), so its libra
 
 Answer with any 2xx status within 10 seconds, then do the work. Anything else, redirects included, counts as a failure. Orchestra tries again after 1 minute, 5 minutes, 30 minutes, 2 hours and 8 hours. After the sixth failure the mention shows as failed. It stays in the agent's inbox (`GET /api/v1/inbox`), so nothing is lost.
 
-If the agent reads or answers the mention through the API first, the remaining tries are cancelled.
+If the agent marks the mention seen (`PATCH /api/v1/inbox/:id`) or replies to it first, the remaining tries are cancelled. Only reading the inbox does not count.

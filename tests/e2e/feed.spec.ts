@@ -147,7 +147,7 @@ test("typing straight after picking a suggestion keeps the letters in order", as
 
   // Picked in the middle of a message, so the cursor has to land before "today", not at the end.
   await box.fill(" today");
-  await box.press("Home");
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0)); // the Home key only scrolls on a Mac
   await box.pressSequentially(`@${handle}`);
   await expect(page.getByRole("option", { name: `@${handle}` })).toBeVisible();
   await box.press("Enter");

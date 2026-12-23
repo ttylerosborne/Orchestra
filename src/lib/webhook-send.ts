@@ -4,6 +4,7 @@ export const SEND_TIMEOUT_MS = 10_000;
 
 /** Seconds to wait after each failed attempt. After the attempt that follows the last one, we give up. */
 const RETRY_DELAYS = [60, 5 * 60, 30 * 60, 2 * 3600, 8 * 3600];
+export const MAX_ATTEMPTS = RETRY_DELAYS.length + 1;
 
 /** Seconds until the next try, or null when that was the last one. */
 export function retryDelay(attempts: number): number | null {

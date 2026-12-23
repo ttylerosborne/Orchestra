@@ -4,7 +4,12 @@
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 
-const url = process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL;
+// The same order as migrate.mjs, so both use the same database.
+const url =
+  process.env.DATABASE_URL_UNPOOLED ||
+  process.env.POSTGRES_URL_NON_POOLING ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL;
 const domain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
 if (process.env.VERCEL_ENV !== "production" || !url || !domain) {
   console.log("schedule: skipped, this is not a production build on Vercel with a database");

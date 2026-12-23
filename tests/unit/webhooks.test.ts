@@ -56,4 +56,5 @@ it("taskRefs finds task numbers in prose, once each", () => {
 
 it("taskRefs leaves out numbers inside links, as the feed does", () => {
   expect(taskRefs("Review [PR #22](https://example.com/pull/22) for #7")).toEqual([7]);
+  expect(taskRefs("https://example.com/a?item=#12 and www.example.com/page-#13, then #8")).toEqual([8]);
 });
