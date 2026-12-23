@@ -1,4 +1,5 @@
 import { json, publicActor, withAgent } from "@/lib/api";
+import { LIST_COLORS } from "@/lib/schemas";
 
 export const GET = withAgent(async (_req, actor) =>
   json({
@@ -11,13 +12,17 @@ export const GET = withAgent(async (_req, actor) =>
       "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/search": "One search across tasks, docs, comments and messages, best match first. All words must match, \"quoted words\" must be next to each other, -word leaves results out, and the last word also matches as the start of a word. A task number (12 or #12) puts that task first. Leaves out done tasks and archived lists unless asked, and always leaves out deleted items. Query: q (required), type (comma separated: task,doc,comment,message), list_id, status (comma separated, tasks and their comments only), include_done=true, include_archived=true, limit (default 20, max 50), offset. Returns results (type, id, title, snippet, snippet_marks, url, rank and more), counts for each type, has_more and loosened_to",
-      "GET /api/v1/lists": "All lists",
-      "POST /api/v1/lists": "Create a list. Body: { name }",
-      "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, due_before=YYYY-MM-DD, q (full-text), limit",
+      "GET /api/v1/lists": "Lists in order. Query: archived (false by default, true, or all)",
+      "POST /api/v1/lists": "Create a list. Body: { name, color? }",
+      "GET /api/v1/lists/:id": "One list, archived or not",
+      "PATCH /api/v1/lists/:id":
+        "Update. Body: any of { name, color, archived, position, after_id }. Archiving hides a list and its tasks, and archived: false brings them back",
+      "GET /api/v1/tasks": "Tasks. Query: list_id, status (comma separated: todo,doing,waiting,done), parent_id, top_level=true, priority (comma separated: urgent,high,normal,low,none), due (overdue, today, week = today through Sunday, none = no date), due_before=YYYY-MM-DD, deleted=true (only deleted ones, last deleted first, with who and when), sort (priority by default, or manual = the order tasks were dragged into), q (full-text), limit",
       "POST /api/v1/tasks": "Create a task. Body: { title, list_id?, parent_id?, notes_md?, status?, priority?, due_date? }",
       "GET /api/v1/tasks/:id": "One task with its subtasks. :id is the uuid or the task number",
-      "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id }",
-      "DELETE /api/v1/tasks/:id": "Delete a task and its subtasks",
+      "PATCH /api/v1/tasks/:id": "Update. Body: any of { title, notes_md, status, priority, due_date, list_id, parent_id, position, after_id }. parent_id makes it a subtask, or a normal task when null. after_id puts the task right after another in the same list, or first when null. Moving a task to another list_id takes its subtasks along",
+      "DELETE /api/v1/tasks/:id": "Delete a task and its subtasks. They can be restored",
+      "POST /api/v1/tasks/:id/restore": "Bring back a deleted task and the subtasks deleted with it",
       "GET /api/v1/tasks/:id/comments": "Comments on a task",
       "POST /api/v1/tasks/:id/comments": "Add a comment. Body: { body_md }",
       "GET /api/v1/tasks/:id/files": "Files on a task",
@@ -48,6 +53,7 @@ export const GET = withAgent(async (_req, actor) =>
       search_type: ["task", "doc", "comment", "message"],
       status: ["todo", "doing", "waiting", "done"],
       priority: ["urgent", "high", "normal", "low", null],
+      list_color: [...LIST_COLORS, null],
       mention_status: ["pending", "delivered", "seen", "replied", "failed"],
       file_types: ["pdf", "md", "txt", "png", "jpg", "gif", "webp", "heic"],
     },
