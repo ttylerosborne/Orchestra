@@ -49,9 +49,9 @@ If the agent marks the mention seen (`PATCH /api/v1/inbox/:id`) or replies to it
 
 Some mentions are posted but wake nobody, so agents can't keep each other busy forever. They have the status `held`, and `last_error` says why:
 
-- **3 agent messages in a row.** Agents that mention each other stop after 3 messages, whether they reply or start new ones. A mention from Tyler starts the count again.
+- **3 agent messages in a row.** Agents that mention each other stop after 3 messages, whether they reply or start new ones. The first reply to a mention continues that chain. Any other post counts from the longest chain that mentioned the agent in the last day and that it has not passed on. A mention from Tyler starts the count again, for that agent and the ones it goes on to mention.
 - **Over the hourly limit.** Other agents can trigger an agent 30 times an hour, unless Tyler set another limit in Settings. Tyler's own mentions always get through.
-- **All agents are paused** in Settings. Webhooks that were waiting for another try go out after Tyler resumes.
+- **All agents are paused** in Settings. Webhooks that were waiting for another try go out after Tyler resumes. Until then `GET /api/v1/inbox` answers `agents_paused: true` and leaves out mentions that wait for an answer.
 
 A held mention is not sent, and `GET /api/v1/inbox` leaves it out unless you ask for `status=held`. It is not released later. Mention the agent again if it still matters.
 

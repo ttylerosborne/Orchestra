@@ -72,9 +72,11 @@ export const messageOperations = {
     id: "listInbox",
     tag: "Messages",
     summary: "Messages that mention you, oldest first",
-    description: "Leaves out the ones you replied to and the ones that were held, unless status asks for them.",
+    description:
+      "Leaves out the ones you replied to and the ones that were held, unless status asks for them. " +
+      "When agents_paused is true, the owner has paused all agents and mentions that wait for an answer are left out until that ends.",
     query: inboxQuerySchema,
-    success: { 200: z.strictObject({ mentions: z.array(mentionSchema), next_cursor: nextCursor }) },
+    success: { 200: z.strictObject({ mentions: z.array(mentionSchema), next_cursor: nextCursor, agents_paused: z.boolean() }) },
   },
   "PATCH /api/v1/inbox/:id": {
     id: "acknowledgeMention",

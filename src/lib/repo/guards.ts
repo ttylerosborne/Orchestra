@@ -39,22 +39,48 @@ export async function checkPostLimit(sql: postgres.TransactionSql, agent: Limite
   );
 }
 
+export type Chain = { hops: number; owner_at: string | null };
+
 /**
- * How many agent posts in a row led to this one. Counts from the newest thing the author can be reacting to: the
- * message it answers, or the last one that triggered it. So a new post, or a reply to an old message, doesn't start over.
+ * How many agent posts in a row led to this one, and when Tyler last spoke in that chain.
+ *
+ * The first reply to a message that mentioned the author continues exactly that chain. Any other post could be an answer
+ * to something else, so it counts from the longest chain that mentioned the author in the last day and that it hasn't
+ * passed on yet. That way a new post, or a reply to an old message, doesn't start over.
+ * A mention from Tyler clears what came before it, for the agent he mentions and for the ones that agent goes on to mention.
  */
-export async function hopsFor(sql: postgres.TransactionSql, author: Actor, parentId: string | null): Promise<number> {
-  if (author.kind === "human") return 0;
-  const [latest] = await sql<{ hop_count: number }[]>`
-    select m.hop_count from messages m
-    where m.id = ${parentId}
-      or m.id = (
-        select n.message_id from mentions n
-        where n.actor_id = ${author.id} and n.held_at is null and n.created_at > now() - interval '1 hour'
-        order by n.created_at desc limit 1
-      )
-    order by m.created_at desc limit 1`;
-  return (latest?.hop_count ?? 0) + 1;
+export async function chainFor(sql: postgres.TransactionSql, author: Actor, parentId: string | null): Promise<Chain> {
+  if (author.kind === "human") return { hops: 0, owner_at: null };
+  const [chain] = await sql<Chain[]>`
+    with triggers as (
+      select m.id, m.hop_count, m.created_at, case m.hop_count when 0 then m.created_at else m.owner_at end as owner_at,
+        -- Answered with a mention of another agent, so the chain went on from there.
+        exists (
+          select 1 from messages r join mentions rn on rn.message_id = r.id join actors ra on ra.id = rn.actor_id
+          where r.reply_to_id = m.id and r.author_id = ${author.id} and ra.kind = 'agent'
+        ) as passed_on
+      -- Held ones too: the author can see those in the feed.
+      from mentions n join messages m on m.id = n.message_id
+      where n.actor_id = ${author.id} and n.created_at > now() - interval '1 day'
+    ),
+    cleared as (select max(owner_at) as at from triggers),
+    parent as (
+      select m.hop_count, case m.hop_count when 0 then m.created_at else m.owner_at end as owner_at,
+        exists (select 1 from triggers t where t.id = m.id and not t.passed_on) as answers_trigger
+      from messages m, cleared where m.id = ${parentId} and (cleared.at is null or m.created_at >= cleared.at)
+    )
+    select 1 + case
+        when (select answers_trigger from parent) then (select hop_count from parent)
+        else greatest(
+          (select hop_count from parent),
+          (select max(t.hop_count) from triggers t where not t.passed_on and (cleared.at is null or t.created_at >= cleared.at)),
+          0
+        )
+      end as hops,
+      case when (select answers_trigger from parent) then (select owner_at from parent)
+        else greatest((select owner_at from parent), cleared.at) end::text as owner_at
+    from cleared`;
+  return chain;
 }
 
 /** Why a mention must not trigger this agent, in words for the feed, or null if it may. */
@@ -63,8 +89,8 @@ export async function reasonToHold(sql: postgres.TransactionSql, agent: Limited,
   if (author.kind === "human") return null;
   if (hops > MAX_HOPS) return `stopped after ${MAX_HOPS} agent messages in a row`;
   const [{ count }] = await sql<{ count: number }[]>`
-    select count(*)::int as count from mentions
-    where actor_id = ${agent.id} and held_at is null and created_at > now() - interval '1 hour'`;
+    select count(*)::int as count from mentions n join actors a on a.id = n.created_by
+    where n.actor_id = ${agent.id} and a.kind = 'agent' and n.held_at is null and n.created_at > now() - interval '1 hour'`;
   return count >= agent.triggers_per_hour ? `over the limit of ${agent.triggers_per_hour} triggers an hour` : null;
 }
 
@@ -73,7 +99,7 @@ export async function agentsPaused(sql: Sql = db()): Promise<boolean> {
   return row?.value === "true";
 }
 
-/** The switch in Settings. While it is on, new mentions are held and webhooks that are waiting stay waiting. */
+/** The switch in Settings. While it is on, new mentions are held, webhooks that are waiting stay waiting, and inboxes show nothing to do. */
 export async function setAgentsPaused(paused: boolean) {
   await tx("web", (sql) => sql`
     insert into server_settings (name, value) values ('agents_paused', ${String(paused)})

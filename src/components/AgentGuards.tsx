@@ -17,8 +17,8 @@ export function PauseAgents({ paused }: { paused: boolean }) {
         <p className="font-medium">{paused ? "All agents are paused" : "Agents can be triggered"}</p>
         <p className="text-zinc-500">
           {paused
-            ? "Mentions are still posted, but they are held and wake nobody. After you resume, mention an agent again to wake it."
-            : "Pausing stops every mention from waking an agent, yours included."}
+            ? "New mentions are posted but held, and wake nobody. Mention the agent again after you resume. Ones from before the pause wait and go out then."
+            : "Pausing stops every mention from waking an agent, yours included, by webhook or through its inbox."}
         </p>
       </div>
       <button className={paused ? "btn-primary" : "btn-danger"}>{paused ? "Resume agents" : "Pause all agents"}</button>

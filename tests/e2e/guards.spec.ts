@@ -111,8 +111,68 @@ test("an agent that polls its inbox isn't given a held mention, but can look it 
   expect(await inbox()).toEqual([]);
   const [held] = await inbox("?status=held");
   expect(held.message.id).toBe(last.id);
+  // Reading it doesn't turn it into work that waits in the inbox.
+  const seen = await request.patch(`/api/v1/inbox/${held.id}`, { headers: a.headers, data: { status: "seen" } });
+  expect((await seen.json()).mention.status).toBe("held");
+  expect(await inbox()).toEqual([]);
   await post(request, a, "Done here", last.id);
   expect(await inbox("?status=replied")).toHaveLength(2);
+});
+
+/** Three messages between two agents, the last one from a. The next mention in this chain is held. */
+async function chainOf3(request: APIRequestContext, a: Agent, b: Agent) {
+  const first = await post(request, a, `@${b.handle} 1`);
+  const second = await post(request, b, `@${a.handle} 2`, first.id);
+  return post(request, a, `@${b.handle} 3`, second.id);
+}
+
+test("a mention from a third agent doesn't start a chain over", async ({ page, request }) => {
+  const [a, b, c] = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
+  const third = await chainOf3(request, a, b);
+  const other = await post(request, c, `@${b.handle} build ok`);
+  expect(await post(request, b, `@${a.handle} 4`, third.id)).toMatchObject({ hop_count: 4, mentions: [{ status: "held" }] });
+  // The other chain has its own count.
+  expect(await post(request, b, `@${c.handle} thanks`, other.id)).toMatchObject({ hop_count: 2, mentions: [{ status: "pending" }] });
+});
+
+test("Tyler talking to someone else doesn't start a chain over", async ({ page, request }) => {
+  const [a, b, c] = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
+  await chainOf3(request, a, b);
+  await postAsTyler(page, `@${c.handle} something else`);
+  expect(await post(request, b, `@${a.handle} 4`)).toMatchObject({ hop_count: 4, mentions: [{ status: "held" }] });
+});
+
+test("answering a held mention with a new message doesn't start the chain over", async ({ page, request }) => {
+  const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
+  const third = await chainOf3(request, a, b);
+  await post(request, b, `@${a.handle} 4`, third.id);
+  expect(await post(request, a, `@${b.handle} saw it in the feed`)).toMatchObject({ mentions: [{ status: "held" }] });
+});
+
+test("agents that answer each other hours apart stop too", async ({ page, request }) => {
+  const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
+  const statuses = [];
+  for (let turn = 0; turn < 5; turn++) {
+    const [from, to] = turn % 2 ? [b, a] : [a, b];
+    const message = await post(request, from, `@${to.handle} turn ${turn}`);
+    statuses.push(message.mentions[0].status);
+    const ours = sql`select m.id from messages m join actors x on x.id = m.author_id where x.handle in ${sql([a.handle, b.handle])}`;
+    await sql`update mentions set created_at = created_at - interval '3 hours' where message_id in (${ours})`;
+    await sql`update messages set created_at = created_at - interval '3 hours' where id in (${ours})`;
+  }
+  expect(statuses).toEqual(["pending", "pending", "pending", "held", "held"]);
+});
+
+test("a long chain doesn't hold what Tyler asked for, or unrelated news", async ({ page, request }) => {
+  const [a, b, c] = [await createAgent(page, "A"), await createAgent(page, "B"), await createAgent(page, "C")];
+  await postAsTyler(page, `@${b.handle} ask the third one`);
+  const { mentions } = await (await request.get("/api/v1/inbox", { headers: b.headers })).json();
+  const third = await chainOf3(request, a, b);
+  // B was mentioned at the end of a chain after Tyler asked, and answers Tyler.
+  expect(await post(request, b, `@${c.handle} Tyler asks`, mentions[0].message.id)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
+  await post(request, b, `@${a.handle} 4`, third.id);
+  // Everything that mentioned B is answered, so this is something new.
+  expect(await post(request, b, `@${c.handle} daily report`)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
 });
 
 test("replying to an old message doesn't start the count over", async ({ page, request }) => {
@@ -155,21 +215,36 @@ test("a burst of posts stops exactly at the agent's hourly limit, over REST and 
   expect((await send(request, agent, "and no more")).status()).toBe(429);
 });
 
-test("a burst of mentions triggers an agent only up to its hourly limit, and Tyler still gets through", async ({ page, request }) => {
+test("a burst of mentions triggers an agent only up to its hourly limit, which Tyler's own don't use up", async ({ page, request }) => {
   const busy = await createAgent(page, "Busy");
   const asker = await createAgent(page, "Asker");
   const other = await createAgent(page, "Second asker");
   const woken = await wake(busy, () => {});
   await sql`update actors set triggers_per_hour = 4 where handle = ${busy.handle}`;
+  await postAsTyler(page, `@${busy.handle} first`);
+  await expect.poll(() => woken.length).toBe(1);
 
   await Promise.all(Array.from({ length: 12 }, (_, i) => post(request, i % 2 ? asker : other, `@${busy.handle} ${i}`)));
   const mentions = await messagesBy(asker, other);
   expect(mentions.filter((m) => m.status === "held")).toHaveLength(8);
   expect(new Set(mentions.map((m) => m.last_error))).toEqual(new Set([null, "over the limit of 4 triggers an hour"]));
-  await expect.poll(() => woken.length).toBe(4);
+  await expect.poll(() => woken.length).toBe(5);
 
   await postAsTyler(page, `@${busy.handle} from me`);
-  await expect.poll(() => woken.length).toBe(5);
+  await expect.poll(() => woken.length).toBe(6);
+});
+
+test("while agents are paused, an agent that polls sees no work, and gets it back after", async ({ page, request }) => {
+  const agent = await createAgent(page, "Poller");
+  const asker = await createAgent(page, "Asker");
+  const message = await post(request, asker, `@${agent.handle} before the pause`);
+  const inbox = async (query = "") => (await request.get(`/api/v1/inbox${query}`, { headers: agent.headers })).json();
+
+  await setPaused(true);
+  expect(await inbox()).toEqual({ mentions: [], next_cursor: null, agents_paused: true });
+  expect((await inbox("?status=pending")).mentions).toEqual([]);
+  await setPaused(false);
+  expect(await inbox()).toMatchObject({ mentions: [{ message: { id: message.id } }], agents_paused: false });
 });
 
 test("the pause switch holds a burst, Tyler's mentions included, and waiting retries go out after it is off", async ({ page, request }) => {
