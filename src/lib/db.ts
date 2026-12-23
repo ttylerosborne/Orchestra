@@ -28,9 +28,21 @@ export function db(): postgres.Sql {
 
 export type Via = "web" | "api" | "mcp" | "system";
 
-/** Run work in a transaction that tags activity rows with how the change arrived. */
+/** Every write holds this lock, shared with other writes. listChanges takes it alone to wait for them. */
+export const WRITERS_LOCK = 7215;
+
+/** Waits until every write in progress has finished, and holds off new ones until this transaction ends. Keep that short. */
+export async function lockOutWriters(sql: postgres.TransactionSql) {
+  await sql`select pg_advisory_xact_lock(${WRITERS_LOCK})`;
+}
+
+/**
+ * Run work in a transaction that tags activity rows with how the change arrived. All writes to user data go
+ * through here. The lock comes first, before any row is locked, so waiting for it can't cause a deadlock.
+ */
 export async function tx<T>(via: Via, fn: (sql: postgres.TransactionSql) => Promise<T>): Promise<T> {
   return (await db().begin(async (sql) => {
+    await sql`select pg_advisory_xact_lock_shared(${WRITERS_LOCK})`;
     await sql`select set_config('orchestra.via', ${via}, true)`;
     return fn(sql);
   })) as T;

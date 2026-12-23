@@ -25,6 +25,12 @@ export async function getList(id: string): Promise<List> {
   return l;
 }
 
+/** Internal, not re-exported. Archived ones too. */
+export async function listsById(ids: string[]): Promise<List[]> {
+  const sql = db();
+  return sql<List[]>`select ${sql.unsafe(LIST_SELECT)} from lists l where l.id in ${sql(ids)}`;
+}
+
 /** For putting tasks in a list: an archived list doesn't take new ones. */
 export async function requireOpenList(id: string): Promise<List> {
   const list = await getList(id);
@@ -51,7 +57,7 @@ export async function updateList(actor: Actor, id: string, patch: ListUpdate, vi
     if (after_id !== undefined) {
       const siblings = await sql<{ id: string; position: number }[]>`
         select id, position from lists where not archived and id <> ${list.id} order by position, created_at for update`;
-      values.position = await positionAfter(sql, "lists", siblings, after_id, "after_id must be another list that isn't archived");
+      values.position = await positionAfter(sql, actor.id, "lists", siblings, after_id, "after_id must be another list that isn't archived");
     }
     await sql`update lists set ${sql(values)} where id = ${list.id}`;
   });

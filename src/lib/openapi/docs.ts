@@ -4,7 +4,7 @@ import { docActivityQuerySchema, docBodySchema, docCreateSchema, docQuerySchema,
 import { activitySchema, actorSchema, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
-const docSummarySchema = z.strictObject({
+export const docSummarySchema = z.strictObject({
   id: uuid,
   number: z.int(),
   title: z.string(),

@@ -29,6 +29,7 @@ const REST_ONLY = [
   "GET /api/v1",
   "GET /api/v1/openapi.json",
   "GET /api/v1/me",
+  "GET /api/v1/changes",
   "GET /api/v1/lists",
   "POST /api/v1/lists",
   "GET /api/v1/lists/:id",

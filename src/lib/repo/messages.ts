@@ -17,7 +17,8 @@ const MESSAGE_SELECT = `
     where n.message_id = m.id
   ), '[]'::json) as mentions`;
 
-async function messagesById(ids: string[]): Promise<Map<string, Message>> {
+/** Internal, not re-exported. */
+export async function messagesById(ids: string[]): Promise<Map<string, Message>> {
   if (!ids.length) return new Map();
   const sql = db();
   const rows = await sql<Message[]>`

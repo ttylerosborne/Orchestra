@@ -52,6 +52,8 @@ export const GET = withAgent(async (_req, actor) =>
       "POST /api/v1/docs/:id/files": "Attach a file up to 4 MB. Body: multipart form with one field, file",
       "POST /api/v1/docs/:id/files/upload-url": "Attach a file up to 10 MB, step 1. Works like the one for tasks",
       "GET /api/v1/docs/:id/activity": "Change history, newest first. An edit has the old body in changes.body_md.from, so PATCH that back to undo it. Query: limit (default 20, max 100)",
+      "GET /api/v1/changes":
+        "What changed since your last call, oldest first, deletions included. Send the cursor it returns as since next time, and call again right away while has_more is true. Query: since (a cursor, or latest to start from now; everything if left out), types (comma separated: list,task,comment,attachment,doc,message), limit (default 100, max 500)",
     },
     values: {
       search_type: ["task", "doc", "comment", "message"],
