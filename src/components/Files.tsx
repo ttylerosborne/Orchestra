@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { deleteFileAction, finishUploadAction, startUploadAction } from "@/app/actions";
 import { formatBytes } from "@/lib/file-types";
 import type { Attachment, FileOwner } from "@/lib/repo";
@@ -20,9 +21,30 @@ function send(target: { url: string; method: string; headers: Record<string, str
   });
 }
 
+/** The file may be attached even when the answer gets lost, so ask again. The same token never attaches it twice. */
+async function finish(token: string) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await finishUploadAction(token);
+    } catch (e) {
+      if (tries === 3) throw e;
+      await new Promise((done) => setTimeout(done, tries * 1000));
+    }
+  }
+}
+
+function RemoveButton({ filename }: { filename: string }) {
+  const { pending } = useFormStatus();
+  return (
+    <button className="btn-danger disabled:opacity-40" aria-label={`Remove ${filename}`} disabled={pending}>
+      Remove
+    </button>
+  );
+}
+
 const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
 
-/** The files on a task: pick, drag onto the page, or paste a picture to add one. */
+/** The files on a task or a doc: pick, drag onto the page, or paste a picture to add one. */
 export function Files({ owner: { type, id }, files }: { owner: FileOwner; files: Attachment[] }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -39,7 +61,7 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
           const start = await startUploadAction({ type, id }, { filename: file.name, size_bytes: file.size });
           if ("error" in start) return change({ error: start.error });
           await send(start.upload, file, (percent) => change({ percent }));
-          const { error } = await finishUploadAction(start.upload_token);
+          const { error } = await finish(start.upload_token);
           if (error) return change({ error });
           setUploads((all) => all.filter((u) => u.key !== key));
         } catch {
@@ -53,8 +75,12 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
 
   // The whole page takes drops and pastes, so there's no small target to aim for.
   useEffect(() => {
+    // Dragging a preview that is already on the page also counts as carrying a file. Leave those alone.
+    let fromThisPage = false;
+    const reset = () => (fromThisPage = false);
+    const startDrag = () => (fromThisPage = true);
     const over = (e: DragEvent) => {
-      if (!carriesFiles(e)) return;
+      if (fromThisPage || !carriesFiles(e)) return;
       e.preventDefault();
       setDragging(true);
     };
@@ -62,23 +88,33 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
       if (!e.relatedTarget) setDragging(false);
     };
     const drop = (e: DragEvent) => {
-      if (!carriesFiles(e)) return;
+      if (fromThisPage || !carriesFiles(e)) return;
       e.preventDefault();
       setDragging(false);
       add([...e.dataTransfer!.files]);
     };
     const paste = (e: ClipboardEvent) => {
       const data = e.clipboardData;
+      if (!data?.files.length) return;
       // Office apps copy text together with a picture of it. That paste is meant as text.
-      if (!data?.files.length || data.types.includes("text/plain")) return;
+      // Finder also adds text, but only the names of the files.
+      const names = [...data.files].map((f) => f.name.normalize());
+      const lines = data.getData("text/plain").normalize().split(/[\r\n]+/).filter(Boolean);
+      if (!lines.every((line) => names.includes(line.split("/").pop()!))) return;
       e.preventDefault();
       add([...data.files]);
     };
+    window.addEventListener("pointerdown", reset);
+    window.addEventListener("dragend", reset);
+    window.addEventListener("dragstart", startDrag);
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
     window.addEventListener("drop", drop);
     window.addEventListener("paste", paste);
     return () => {
+      window.removeEventListener("pointerdown", reset);
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("dragstart", startDrag);
       window.removeEventListener("dragover", over);
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
@@ -113,9 +149,7 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
                 </div>
                 <form action={deleteFileAction}>
                   <input type="hidden" name="id" value={f.id} />
-                  <button className="btn-danger" aria-label={`Remove ${f.filename}`}>
-                    Remove
-                  </button>
+                  <RemoveButton filename={f.filename} />
                 </form>
               </div>
               {picture && (

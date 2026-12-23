@@ -72,7 +72,7 @@ export type InboxItem = {
   reply_to: Message | null; // what the message answers, for context
 };
 
-export type FileOwner = { type: "task"; id: string };
+export type FileOwner = { type: "task" | "doc"; id: string };
 
 export type Attachment = {
   id: string;

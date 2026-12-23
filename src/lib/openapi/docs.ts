@@ -23,7 +23,7 @@ export const docSummarySchema = z.strictObject({
 const docSchema = docSummarySchema.extend({ body_md: z.string() }) satisfies z.ZodType<Doc>;
 
 export const docComponents = { Doc: docSchema, DocSummary: docSummarySchema };
-const docRef = "The doc's uuid or its number (docs and tasks are numbered separately)";
+export const docRef = "The doc's uuid or its number (docs and tasks are numbered separately)";
 
 export const docOperations = {
   "GET /api/v1/docs": {
