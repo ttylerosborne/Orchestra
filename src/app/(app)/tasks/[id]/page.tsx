@@ -1,3 +1,4 @@
+import { DoneShortcut } from "@/components/CommandPalette";
 import { HashFocus } from "@/components/HashFocus";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -175,6 +176,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       <section className="mt-8" data-testid="comments">
         <h2 className="section-title">Comments</h2>
         <HashFocus prefix="comment-" />
+        <DoneShortcut id={task.id} done={task.status === "done"} />
         <ul className="space-y-3">
           {comments.map((c) => (
             <li
