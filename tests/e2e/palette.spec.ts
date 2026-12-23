@@ -37,7 +37,8 @@ test("open with Cmd-K, create a task and jump to a doc, all without the mouse", 
 
   // Create a task: pick the command, type the title, choose the list, press Enter.
   await page.keyboard.type("new ta");
-  await expect(page.getByRole("option")).toHaveCount(3); // New task, Search everything for, New task "new ta"
+  await expect(option(page, "New doc")).toHaveCount(0);
+  await expect(option(page, "New task N")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   const title = page.getByRole("dialog", { name: "New task" }).getByLabel("Task title");
   await expect(title).toBeFocused();
@@ -45,7 +46,8 @@ test("open with Cmd-K, create a task and jump to a doc, all without the mouse", 
   await page.keyboard.press("Tab");
   const list = page.getByRole("dialog", { name: "New task" }).getByLabel("List");
   await expect(list).toBeFocused();
-  await list.selectOption({ label: listName });
+  await page.keyboard.type(listName); // typing a name picks it, as in any select
+  await expect(list.locator("option:checked")).toHaveText(listName);
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
 
@@ -162,6 +164,17 @@ test("Escape, Cmd-K again and a click outside all close the palette, and focus g
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("Escape");
 
+  // Escape still closes it after a click on plain text inside, which takes the focus off the fields.
+  await page.keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await help.getByText("Show these shortcuts").click();
+  await page.keyboard.press("Escape");
+  await expect(anyDialog(page)).toHaveCount(0);
+  await page.keyboard.press("n");
+  await page.getByRole("dialog", { name: "New task" }).getByText("New task", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(anyDialog(page)).toHaveCount(0);
+
   // The sidebar button opens it too.
   await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /Jump to/ }).click();
   await expect(palette(page)).toBeVisible();
@@ -185,6 +198,14 @@ test("one-key shortcuts: N for a new task in this list, / for search, ? for the 
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("palette-note")).toHaveText(`Added "${taskTitle}" to ${listName}.`);
   await expect(page.getByRole("link", { name: taskTitle })).toBeVisible();
+
+  // Caps Lock on: the key arrives as a capital without Shift, and still works. With Shift held it does not.
+  await page.keyboard.press("Shift+N");
+  await expect(anyDialog(page)).toHaveCount(0);
+  await page.keyboard.press("N");
+  await expect(page.getByRole("dialog", { name: "New task" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(anyDialog(page)).toHaveCount(0);
 
   await page.keyboard.press("?");
   const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
@@ -236,14 +257,18 @@ test("D marks the open task done and not done, and shortcuts do not fire while t
   await title.fill(taskTitle);
   await page.keyboard.press("Enter");
 
-  // A select is a field too: D there picks an option that starts with D, which is the browser's own doing.
-  // Outside any field, D marks the task done.
+  // Outside any field, D marks the task done. The notes typed above were never saved, and they are still there.
   await page.getByRole("heading", { name: "Comments" }).click();
   await expect(status).toHaveValue("todo");
   await page.keyboard.press("d");
   await expect(status).toHaveValue("done");
+  await expect(notes).toHaveValue(keys);
   await page.keyboard.press("d");
   await expect(status).toHaveValue("todo");
+  await expect(notes).toHaveValue(keys);
+  // Saving them still works, and shows them as text.
+  await page.getByRole("button", { name: "Save notes" }).click();
+  await expect(page.getByTestId("notes-view")).toHaveText(keys);
 
   // With the shortcut list open, D does nothing to the task behind it.
   await page.keyboard.press("?");
@@ -272,4 +297,79 @@ test("D marks the open task done and not done, and shortcuts do not fire while t
   await expect(message).toHaveValue("n/d?");
   await expect(anyDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/feed$/);
+});
+
+test("Enter never opens something found for an earlier query, and results arriving do not move the highlight", async ({ page }) => {
+  const listId = await createList(page, unique("Slow list"));
+  await page.goto(`/lists/${listId}`);
+  const stem = unique("zorilla").replace(" ", "");
+  const first = `${stem} one`;
+  await page.getByLabel("New task title").fill(first);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("link", { name: first })).toBeVisible();
+
+  // Hold back the answers to the palette's lookups until the test lets them go.
+  let held = false;
+  let waiting: (() => void)[] = [];
+  const release = () => {
+    for (const go of waiting) go();
+    waiting = [];
+  };
+  await page.route("**/search/data?**", async (route) => {
+    // Only the palette asks for six at a time. The search screen's own lookups go straight through.
+    if (held && route.request().url().includes("limit=6")) await new Promise<void>((done) => waiting.push(done));
+    await route.continue().catch(() => {}); // the palette may have given up on this lookup by now
+  });
+
+  await openPalette(page);
+  await page.keyboard.type(stem);
+  const hit = page.getByRole("option", { name: new RegExp(`^#\\d+ ${first}`) });
+  await expect(hit).toHaveAttribute("aria-selected", "true");
+
+  // Type on. The old result goes at once, although the new answer has not come back, so Enter runs the search.
+  held = true;
+  await page.keyboard.type(" ferry");
+  await expect(hit).toHaveCount(0);
+  await expect(option(page, `Search everything for "${stem} ferry"`)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/search\\?q=${stem}%20ferry`));
+  release();
+
+  // Pick the last option while the answer is held back. When the result lands above it, the pick stays.
+  await openPalette(page);
+  await page.keyboard.type(stem);
+  await page.keyboard.press("ArrowUp");
+  const newTask = option(page, `New task "${stem}"`);
+  await expect(newTask).toHaveAttribute("aria-selected", "true");
+  await expect(hit).toHaveCount(0);
+  await expect.poll(() => waiting.length).toBeGreaterThan(0); // the lookup is on its way and held
+  release();
+  await expect(hit).toBeVisible();
+  await expect(newTask).toHaveAttribute("aria-selected", "true");
+  await expect(hit).toHaveAttribute("aria-selected", "false");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "New task" }).getByLabel("Task title")).toHaveValue(stem);
+});
+
+test("a finished task can still be found by its title", async ({ page }) => {
+  const listId = await createList(page, unique("Done list"));
+  await page.goto(`/lists/${listId}`);
+  const title = unique("Finished errand");
+  await page.getByLabel("New task title").fill(title);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("link", { name: title }).click();
+  await expect(page.getByLabel("Task title", { exact: true })).toHaveValue(title);
+  await page.getByRole("heading", { name: "Comments" }).click();
+  await page.keyboard.press("d");
+  await expect(page.getByLabel("Status")).toHaveValue("done");
+
+  await page.goto("/");
+  await openPalette(page);
+  await page.keyboard.type(title);
+  const hit = page.getByRole("option", { name: new RegExp(`^#\\d+ ${title}`) });
+  await expect(hit).toHaveAttribute("aria-selected", "true");
+  await expect(hit).toContainText("Done");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Task title", { exact: true })).toHaveValue(title);
+  await expect(page.getByLabel("Status")).toHaveValue("done");
 });

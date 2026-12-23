@@ -156,7 +156,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
 
       <section className="mt-6">
         <h2 className="section-title">Notes</h2>
-        <NotesEditor key={task.updated_at} taskId={task.id} initial={task.notes_md} />
+        {/* Keyed on the notes, not on updated_at: a status change must not throw away notes being typed. */}
+        <NotesEditor key={task.notes_md} taskId={task.id} initial={task.notes_md} />
       </section>
 
       <Files owner={{ type: "task", id: task.id }} files={files} />

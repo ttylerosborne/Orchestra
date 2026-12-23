@@ -28,6 +28,11 @@ function Key({ children }: { children: ReactNode }) {
   );
 }
 
+/** A letter shortcut, also with Caps Lock on, but not with Shift held. */
+function isLetter(e: KeyboardEvent, letter: string) {
+  return e.key.toLowerCase() === letter && !e.shiftKey;
+}
+
 /** Cmd-K palette and the one-key shortcuts. It sits in the app layout, so it works on every screen. */
 export function CommandPalette({ lists }: { lists: NavList[] }) {
   const router = useRouter();
@@ -61,16 +66,23 @@ export function CommandPalette({ lists }: { lists: NavList[] }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Cmd-K works anywhere, also while typing. The one-key shortcuts below never fire in a field.
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      // On the Mac only Cmd-K opens it, because Ctrl-K there deletes to the end of the line in a text field.
+      const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+      if ((mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (mode) close();
         else open("jump");
         return;
       }
-      if (mode || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (mode) {
+        // Escape closes it wherever the focus is. The dialog handles the key itself while focus is inside.
+        if (e.key === "Escape" && !e.defaultPrevented) close();
+        return;
+      }
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       if (isTyping(e.target as HTMLElement | null)) return;
       if (e.key === "?") open("help");
-      else if (e.key === "n") open("task");
+      else if (isLetter(e, "n")) open("task");
       else if (e.key === "/") {
         const box = document.querySelector<HTMLInputElement>('input[type="search"]');
         if (box) box.focus();
@@ -104,7 +116,13 @@ export function CommandPalette({ lists }: { lists: NavList[] }) {
   const addDoc = (fd: FormData) => {
     if (!String(fd.get("title") ?? "").trim()) return;
     close(false);
-    startTransition(() => createDocAction(fd)); // the action opens the new doc
+    startTransition(async () => {
+      try {
+        await createDocAction(fd); // the action opens the new doc
+      } catch {
+        say("That doc could not be created. Try again.");
+      }
+    });
   };
 
   /** Keeps Tab inside the palette while it is open. */
@@ -136,8 +154,9 @@ export function CommandPalette({ lists }: { lists: NavList[] }) {
             role="dialog"
             aria-modal="true"
             aria-label={title[mode]}
+            tabIndex={-1} // a click on plain text inside keeps the focus in the dialog, so the keys keep working
             onKeyDown={trap}
-            className="w-full max-w-xl overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-900"
+            className="w-full max-w-xl overflow-hidden outline-none rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-900"
           >
             {mode === "jump" && <Jump lists={lists} go={go} open={open} />}
             {mode === "task" && (
@@ -219,42 +238,53 @@ export function CommandPalette({ lists }: { lists: NavList[] }) {
 /** The first view: type to filter commands and lists, and to find tasks and docs. */
 function Jump({ lists, go, open }: { lists: NavList[]; go: (href: string) => void; open: (mode: Mode, title?: string) => void }) {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<Hit[]>([]);
-  const [active, setActive] = useState(0);
+  // The results, with the query they answer. They only show while that is still what is typed,
+  // so Enter can never open something found for an earlier query.
+  const [found, setFound] = useState<{ q: string; hits: Hit[] }>({ q: "", hits: [] });
+  // The highlighted option by id, not by position: results arriving above it must not move the highlight.
+  const [active, setActive] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const request = useRef<AbortController>(undefined);
+
+  // Closing the palette drops a lookup that is waiting to start or on its way.
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      request.current?.abort();
+    },
+    [],
+  );
 
   const find = async (text: string) => {
     request.current?.abort();
     const mine = (request.current = new AbortController());
     try {
-      const res = await fetch(`/search/data?${new URLSearchParams({ q: text, type: "task,doc", limit: "6" })}`, { signal: mine.signal });
+      const res = await fetch(`/search/data?${new URLSearchParams({ q: text, type: "task,doc", include_done: "true", limit: "6" })}`, { signal: mine.signal });
       // Signed out: the server sent us to the sign-in page. Reload so the browser goes there too.
       if (res.redirected) return window.location.reload();
       if (!res.ok) throw new Error("search failed");
       const view: SearchView = await res.json();
       if (mine.signal.aborted) return;
-      setHits(
-        view.results.map((r) => ({
+      setFound({
+        q: text,
+        hits: view.results.map((r) => ({
           id: `${r.type}-${r.id}`,
           label: r.type === "task" ? `#${r.number} ${r.title}` : r.title,
-          hint: r.type === "task" ? (r.list?.name ?? "Task") : "Doc",
+          hint: r.type === "task" ? [r.list?.name ?? "Task", r.status === "done" ? "Done" : ""].filter(Boolean).join(", ") : "Doc",
           url: r.url,
         })),
-      );
+      });
     } catch {
-      if (!mine.signal.aborted) setHits([]); // the commands still work without search
+      // The commands still work without search.
     }
   };
 
   const change = (text: string) => {
     setQ(text);
-    setActive(0);
+    setActive(null);
     clearTimeout(timer.current);
-    if (!text.trim()) {
-      request.current?.abort();
-      setHits([]);
-    } else timer.current = setTimeout(() => find(text.trim()), 150);
+    request.current?.abort(); // an answer to the old query must not land now
+    if (text.trim()) timer.current = setTimeout(() => find(text.trim()), 150);
   };
 
   const typed = q.trim();
@@ -272,20 +302,20 @@ function Jump({ lists, go, open }: { lists: NavList[]; go: (href: string) => voi
     ...matchCommands(typed, commands),
     ...(typed
       ? [
-          ...hits.map((h) => ({ id: h.id, label: h.label, hint: h.hint, run: () => go(h.url) })),
+          ...(found.q === typed ? found.hits : []).map((h) => ({ id: h.id, label: h.label, hint: h.hint, run: () => go(h.url) })),
           { id: "search-for", label: `Search everything for "${typed}"`, run: () => go(`/search?q=${encodeURIComponent(typed)}`) },
           { id: "new-task-titled", label: `New task "${typed}"`, run: () => open("task", typed) },
         ]
       : []),
   ];
-  const at = Math.min(active, items.length - 1);
+  const at = Math.max(0, items.findIndex((i) => i.id === active)); // the first option until one is picked
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const next = (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-      setActive(next);
+      setActive(items[next].id);
       document.getElementById(`palette-${items[next].id}`)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
@@ -318,7 +348,7 @@ function Jump({ lists, go, open }: { lists: NavList[]; go: (href: string) => voi
             id={`palette-${item.id}`}
             role="option"
             aria-selected={i === at}
-            onMouseMove={() => setActive(i)}
+            onMouseMove={() => setActive(item.id)}
             onMouseDown={(e) => e.preventDefault()} // keep the caret in the box
             onClick={item.run}
             className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-2 text-sm ${i === at ? "bg-indigo-600 text-white" : ""}`}
@@ -337,7 +367,7 @@ export function DoneShortcut({ id, done }: { id: string; done: boolean }) {
   const [, startTransition] = useTransition();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "d" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (!isLetter(e, "d") || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       if (isTyping(e.target as HTMLElement | null) || document.querySelector("[data-palette]")) return;
       e.preventDefault();
       const fd = new FormData();
