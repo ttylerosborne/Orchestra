@@ -7,6 +7,7 @@ import {
   createTask,
   getDoc,
   getTask,
+  listBacklinks,
   listComments,
   listDocs,
   listInbox,
@@ -123,15 +124,19 @@ export const MCP_TOOLS = [
     name: "get_task",
     title: "Get a task",
     description:
-      "Read one task in full before you work on it or change it. Returns task (with its notes in notes_md), its subtasks, and its comments, oldest first. " +
+      "Read one task in full before you work on it or change it. Returns task (with its notes in notes_md), its subtasks, its comments, oldest first, and backlinks: the tasks and docs that mention it. " +
       "Each comment names its author.",
     input: z.object({ task: taskRef }),
     readOnly: true,
     rest: ["GET /api/v1/tasks/:id", "GET /api/v1/tasks/:id/comments"],
     run: async (_actor, { task: ref }) => {
       const task = await getTask(ref);
-      const [subtasks, comments] = await Promise.all([task.parent_id ? [] : listTasks({ parentId: task.id }), listComments(task.id)]);
-      return { task, subtasks, comments };
+      const [subtasks, comments, backlinks] = await Promise.all([
+        task.parent_id ? [] : listTasks({ parentId: task.id }),
+        listComments(task.id),
+        listBacklinks("task", task.id),
+      ]);
+      return { task, subtasks, comments, backlinks };
     },
   }),
 
@@ -179,7 +184,7 @@ export const MCP_TOOLS = [
     name: "get_doc",
     title: "Get a doc",
     description:
-      "Read a doc. Docs hold longer, lasting writing: notes, plans, shared memory. Returns doc, with its title, number and whole body in body_md. " +
+      "Read a doc. Docs hold longer, lasting writing: notes, plans, shared memory. Returns doc, with its title, number and whole body in body_md, and backlinks: the tasks and docs that mention it. " +
       "Pass doc (its number or id, from search) or title (the exact title, upper and lower case don't matter), not both. " +
       "Docs and tasks are numbered separately, so doc 3 and task 3 are different things.",
     input: z.object({
@@ -190,10 +195,14 @@ export const MCP_TOOLS = [
     rest: ["GET /api/v1/docs/:id", "GET /api/v1/docs"],
     run: async (_actor, { doc: ref, title }) => {
       if (!ref === !title) throw new z.ZodError([{ code: "custom", path: [], message: "pass doc or title, one of them", input: undefined }]);
-      if (ref) return { doc: await getDoc(ref) };
+      const read = async (r: string) => {
+        const doc = await getDoc(r);
+        return { doc, backlinks: await listBacklinks("doc", doc.id) };
+      };
+      if (ref) return read(ref);
       const [found] = await listDocs({ title, limit: 1 });
       if (!found) throw new NotFoundError("doc not found");
-      return { doc: await getDoc(found.id) };
+      return read(found.id);
     },
   }),
 
@@ -261,6 +270,7 @@ export const MCP_TOOLS = [
 /** Sent to every client when it connects, as the server's instructions. */
 export const MCP_INSTRUCTIONS =
   "Orchestra is the shared tracker for Tyler (the owner) and his agents: tasks, docs and one chat feed. Everything you write is recorded under your agent name. " +
-  "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. " +
+  "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. In notes, comments and docs you can also mention a doc, as [[doc:7]]. " +
+  "Tasks and docs list what mentions them as backlinks. " +
   "A good loop: get_inbox, then search or list_tasks to find the work, get_task before changing it, update_task to set it doing and later done, " +
   "add_comment for what happened, and post_message with an @handle when someone else needs to act. Nothing here deletes anything.";

@@ -465,6 +465,19 @@ for (const kind of ERAS) {
       expect((await call(client, "get_doc", { title })).doc.body_md).toBe("Version two");
     });
 
+    test("get_task and get_doc say what mentions them", async ({ page, baseURL }) => {
+      const { client } = await setup(page, baseURL);
+      const { task } = await call(client, "create_task", { title: unique("Linked task") });
+      const { doc } = await call(client, "upsert_doc", { title: unique("Linked doc"), body_md: `Do #${task.number}` });
+      await call(client, "add_comment", { task: String(task.number), body_md: `Read [[doc:${doc.number}]]` });
+
+      const { backlinks: toTask } = await call(client, "get_task", { task: String(task.number) });
+      expect(toTask).toEqual([{ type: "doc", id: doc.id, number: doc.number, title: doc.title }]);
+      const { backlinks: toDoc } = await call(client, "get_doc", { doc: String(doc.number) });
+      expect(toDoc).toEqual([{ type: "task", id: task.id, number: task.number, title: task.title }]);
+      expect((await call(client, "get_doc", { title: doc.title })).backlinks).toEqual(toDoc);
+    });
+
     test("get_doc reads a doc by number, id or title", async ({ page, baseURL }) => {
       const { client } = await setup(page, baseURL);
       const title = unique("Runbook");
