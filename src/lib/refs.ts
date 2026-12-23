@@ -1,6 +1,8 @@
 // References to tasks and docs in markdown: #12, [[task:12]], [[doc:7]] and [[doc:House rules]].
 import type { Nodes, Parent, PhrasingContent, Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
 
 export type RefType = "task" | "doc";
 /** The value is a number, or a doc's title in lowercase. */
@@ -13,8 +15,8 @@ export const refKey = (r: Ref) => `${r.type}:${r.value}`;
 
 // In order: a whole URL, which is skipped so its #fragment doesn't count, then [[...]], then #12.
 // A # counts only when it doesn't continue a word or path (repo#12, page/#12), and only with
-// nothing but digits after it (#12px and #12.5 don't count).
-const PATTERN = /(?:https?:\/\/|www\.)\S+|\[\[(task|doc):([^[\]\n]+)\]\]|(?<![\w/#&=?%@.])#(\d{1,9})(?!\w|[./-]\w)/gi;
+// nothing but digits after it (#12px and #12.5 don't count). 500 is the longest a title can be.
+const PATTERN = /(?:https?:\/\/|www\.)\S+|\[\[(task|doc):([^[\]\n]{1,500})\]\]|(?<![\w/#&=?%@.])#(\d{1,9})(?!\w|[./-]\w)/gi;
 
 type Found = { ref: Ref; start: number; end: number; short: boolean };
 
@@ -39,15 +41,22 @@ function findRefs(text: string): Found[] {
 // Code, raw HTML and link targets are not text nodes. Links are skipped because a link can't hold another one.
 const isLink = (node: Nodes) => node.type === "link" || node.type === "linkReference";
 
-/** Every reference in some markdown, once each, in order. */
+/** Every reference in some markdown, once each, in order. Reads it the way <Markdown> does, so both agree. */
 export function parseRefs(markdown: string): Ref[] {
   if (!markdown.includes("#") && !markdown.includes("[[")) return [];
+  let tree: Root;
+  try {
+    tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+  } catch {
+    return []; // Thousands of nested quotes overflow the parser. That must not stop the text from being saved.
+  }
   const refs = new Map<string, Ref>();
-  const visit = (node: Nodes) => {
+  const queue: Nodes[] = [tree];
+  while (queue.length) {
+    const node = queue.pop()!;
     if (node.type === "text") for (const { ref } of findRefs(node.value)) refs.set(refKey(ref), ref);
-    else if ("children" in node && !isLink(node)) node.children.forEach(visit);
-  };
-  visit(fromMarkdown(markdown));
+    else if ("children" in node && !isLink(node)) for (let i = node.children.length - 1; i >= 0; i--) queue.push(node.children[i]);
+  }
   return [...refs.values()];
 }
 

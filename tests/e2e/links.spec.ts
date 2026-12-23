@@ -1,4 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import postgres from "postgres";
+import { TEST_DB } from "../../playwright.config";
 import { createAgent, unique } from "./helpers";
 
 type Headers = Record<string, string>;
@@ -93,6 +96,105 @@ test("a reference written while a doc is deleted works once the doc is restored"
   expect(await backlinksOf(request, headers, "docs", doc.id)).toEqual([`task ${task.number}`]);
   await page.reload();
   await expect(page.getByTestId("notes-view").getByRole("link", { name: doc.title })).toBeVisible();
+});
+
+test("a reference to a task that doesn't exist yet works once it does", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Planner Bot");
+  const first = await newTask(request, headers, "First");
+  // A number can be skipped, so mention the next few.
+  const numbers = Array.from({ length: 5 }, (_, i) => `#${first.number + 1 + i}`);
+  const doc = await newDoc(request, headers, "Plan", numbers.join(" "));
+  const next = await newTask(request, headers, "Next");
+  expect(numbers).toContain(`#${next.number}`);
+  expect(await backlinksOf(request, headers, "tasks", next.id)).toEqual([`doc ${doc.number}`]);
+  await request.delete(`/api/v1/docs/${doc.id}`, { headers }); // or it would show up in the tests after this one
+});
+
+test("a doc and the text that names it can be saved at the same moment", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Racing Bot");
+  const pairs = Array.from({ length: 15 }, () => unique("Raced"));
+  const results = await Promise.all(
+    pairs.map((title) =>
+      Promise.all([
+        request.post("/api/v1/docs", { headers, data: { title } }),
+        request.post("/api/v1/tasks", { headers, data: { title: `Names ${title}`, notes_md: `[[doc:${title}]]` } }),
+      ]),
+    ),
+  );
+  for (const [docRes, taskRes] of results) {
+    const [{ doc }, { task }] = [await docRes.json(), await taskRes.json()];
+    expect(await backlinksOf(request, headers, "docs", doc.id)).toEqual([`task ${task.number}`]);
+  }
+});
+
+test("when docs share a title the older one is meant, on both sides", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Twin Bot");
+  const older = await newDoc(request, headers, "Twin");
+  const { doc: newer } = await (await request.post("/api/v1/docs", { headers, data: { title: older.title } })).json();
+  const task = await newTask(request, headers, "Read it", `[[doc:${older.title}]]`);
+  const shows = async () => {
+    await page.goto(`/tasks/${task.id}`);
+    return page.getByTestId("notes-view").getByRole("link").getAttribute("href");
+  };
+  expect(await shows()).toBe(`/docs/${older.id}`);
+  expect(await backlinksOf(request, headers, "docs", older.id)).toEqual([`task ${task.number}`]);
+  expect(await backlinksOf(request, headers, "docs", newer.id)).toEqual([]);
+
+  await request.delete(`/api/v1/docs/${older.id}`, { headers });
+  expect(await shows()).toBe(`/docs/${newer.id}`);
+  expect(await backlinksOf(request, headers, "docs", newer.id)).toEqual([`task ${task.number}`]);
+});
+
+test("text that is hard to read as markdown still saves", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Odd Bot");
+  for (const notes_md of ["[[doc:12345678901234567890]]", `[[doc:${"x".repeat(5000)}]] #1`, `${">".repeat(20_000)} #1`]) {
+    const res = await request.post("/api/v1/tasks", { headers, data: { title: unique("Odd"), notes_md } });
+    expect(res.status(), notes_md.slice(0, 40)).toBe(201);
+  }
+  const doc = await newDoc(request, headers, "Long number", "See [[doc:12345678901234567890]]");
+  await page.goto(`/docs/${doc.id}`);
+  await expect(page.getByTestId("doc-view")).toContainText("[[doc:12345678901234567890]]");
+});
+
+test("the migration finds the links in text written before it", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Backfill Bot");
+  const texts = [
+    "See #12, then (#7). #007 [[task:12]] [[task:#8]]",
+    "[[doc:7]] [[doc:#8]] [[doc: House Rules ]] [[DOC:Q&A: what's next?]]",
+    "# 123\n\n## Follow up on #12\n\n- **#2**\n> #3",
+    "`#12` and\n\n```\n#13\n[[task:14]]\n```\n\nthen #15",
+    "https://example.com/page#12 acme/app#13 #12px #12.5 #1234567890 #1a2b3c [#16](https://example.com) [x](https://example.com/#17) #18",
+    "[[doc: ]] [[task:soon]] [[12]] [[doc:12345678901234567890]]",
+    "```\nnever closed #12",
+    `[[doc:${"y".repeat(500)}]] [[doc:${"z".repeat(501)}]] #19`,
+    "nothing here",
+  ];
+  const ids: string[] = [];
+  for (const text of texts) ids.push((await newDoc(request, headers, "Old", text)).id);
+  const task = await newTask(request, headers, "Old task", "#1 [[doc:1]]");
+  await request.post(`/api/v1/tasks/${task.id}/comments`, { headers, data: { body_md: "#2 [[doc:Two]]" } });
+
+  const backfill = readFileSync("db/migrations/010_links.sql", "utf8").split("-- backfill:")[1].replace(/^[^\n]*\n(--[^\n]*\n)*/, "");
+  const sql = postgres(TEST_DB, { max: 1 });
+  try {
+    await sql
+      .begin(async (tx) => {
+        const comments = await tx`select id from comments where task_id = ${task.id}`;
+        const mine = [...ids, task.id, comments[0].id];
+        const rows = () => tx`select from_type, from_id, to_type, to_ref from links where from_id = any(${mine}::uuid[]) order by 1, 2, 3, 4`;
+        const fromApp = [...(await rows())];
+        expect(fromApp.length).toBeGreaterThan(15);
+        await tx`delete from links`;
+        await tx.unsafe(backfill);
+        expect([...(await rows())]).toEqual(fromApp);
+        throw new Error("undo");
+      })
+      .catch((e) => {
+        if (e.message !== "undo") throw e;
+      });
+  } finally {
+    await sql.end();
+  }
 });
 
 test("every way of saving text updates its links", async ({ page, request }) => {

@@ -1,7 +1,7 @@
 import { db, tx, type Via } from "../db";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
-import { relinkTitles, saveLinks } from "./links";
+import { saveLinks } from "./links";
 import { requireOpenList } from "./lists";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, Doc, DocFilter, DocHistoryEntry, DocSummary, DocVersion } from "./types";
@@ -64,7 +64,6 @@ export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promi
       values (${input.title}, ${input.body_md ?? ""}, ${input.list_id ?? null}, ${actor.id}, ${actor.id})
       returning id`;
     await saveLinks(sql, { type: "doc", id: row.id }, input.body_md ?? "");
-    await relinkTitles(sql, [input.title]);
     return row.id;
   });
   return getDoc(id);
@@ -76,9 +75,8 @@ export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];
   await tx(via, async (sql) => {
-    await sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`;
-    if (patch.body_md !== undefined) await saveLinks(sql, { type: "doc", id: doc.id }, patch.body_md);
-    if (patch.title !== undefined && patch.title !== doc.title) await relinkTitles(sql, [doc.title, patch.title]);
+    const { count } = await sql`update docs set ${sql(values)} where id = ${doc.id} and deleted_at is null`;
+    if (count && patch.body_md !== undefined) await saveLinks(sql, { type: "doc", id: doc.id }, patch.body_md);
   });
   return getDoc(doc.id);
 }
@@ -184,7 +182,6 @@ export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promi
         values (${input.title}, ${input.body_md}, ${input.list_id ?? null}, ${actor.id}, ${actor.id})
         returning id`;
       await saveLinks(sql, { type: "doc", id: row.id }, input.body_md);
-      await relinkTitles(sql, [input.title]);
       return { id: row.id, created: true };
     }
     if (plan.action === "update") {
@@ -200,18 +197,12 @@ export async function upsertDoc(actor: Actor, input: DocUpsert, via: Via): Promi
 
 export async function deleteDoc(actor: Actor, ref: string, via: Via) {
   const doc = await getDoc(ref);
-  await tx(via, async (sql) => {
-    await sql`update docs set deleted_at = now(), updated_by = ${actor.id} where id = ${doc.id} and deleted_at is null`;
-    await relinkTitles(sql, [doc.title]);
-  });
+  await tx(via, (sql) => sql`update docs set deleted_at = now(), updated_by = ${actor.id} where id = ${doc.id} and deleted_at is null`);
 }
 
 /** Brings a deleted doc back. Does nothing to one that isn't deleted. */
 export async function restoreDoc(actor: Actor, ref: string, via: Via): Promise<Doc> {
   const doc = await getDoc(ref, { includeDeleted: true });
-  await tx(via, async (sql) => {
-    await sql`update docs set deleted_at = null, updated_by = ${actor.id} where id = ${doc.id} and deleted_at is not null`;
-    await relinkTitles(sql, [doc.title]);
-  });
+  await tx(via, (sql) => sql`update docs set deleted_at = null, updated_by = ${actor.id} where id = ${doc.id} and deleted_at is not null`);
   return getDoc(doc.id);
 }

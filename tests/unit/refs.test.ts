@@ -15,6 +15,8 @@ describe("parseRefs", () => {
     ["inside bold, lists, quotes and tables", "**#1**\n\n- #2\n\n> #3\n\n|a|\n|-|\n|#4|", ["task:1", "task:2", "task:3", "task:4"]],
     ["a reference inside a heading's text", "## Follow up on #12", ["task:12"]],
     ["a range and a leading zero", "#12-#14, #007", ["task:12", "task:14", "task:7"]],
+    ["inside a footnote", "Text[^1]\n\n[^1]: #12", ["task:12"]],
+    ["a number too long to be one, as a title", "[[doc:12345678901234567890]]", ["doc:12345678901234567890"]],
     ["one after a URL", "https://example.com/#5 and #6", ["task:6"]],
   ])("finds %s", (_name, markdown, expected) => {
     expect(parse(markdown)).toEqual(expected);
@@ -32,10 +34,16 @@ describe("parseRefs", () => {
     ["references to other repos", "acme/app#12"],
     ["numbers that go on", "#12px #12.5 #12-inch #1234567890"],
     ["hex colors with letters", "#1a2b3c #fff"],
+    ["a title that holds an email address, which shows as a link of its own", "[[doc:Ask me@example.com]]"],
+    ["a title longer than any doc has", `[[doc:${"x".repeat(501)}]]`],
     ["raw HTML", '<a href="#12">x</a>'],
     ["empty and unknown brackets", "[[doc: ]] [[task:soon]] [[user:1]] [[12]]"],
     ["an escaped heading-like line with no number", "#hashtag"],
   ])("ignores %s", (_name, markdown) => {
     expect(parse(markdown)).toEqual([]);
+  });
+
+  it("survives markdown nested too deep to read", () => {
+    expect(parse(`${">".repeat(20_000)} #1`)).toEqual([]);
   });
 });
