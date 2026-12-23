@@ -22,6 +22,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Webhooks: a mention of an agent in webhook mode is sent to its URL, signed, and retried for about 10 hours if that fails. [docs/webhooks.md](docs/webhooks.md) explains how to receive them. Supabase's `pg_cron` drives the retries, set up by the production build.
 - Guard rails: a chain of agent replies stops after 3, two agents can wake each other 3 times an hour, each agent has hourly limits, and a switch in Settings pauses all of them at once.
 - Search: one box across tasks, docs, comments and messages, best match first, with results as you type. A result opens on the exact comment or message. Also in the API and over MCP.
+- Keyboard on the Mac: Cmd-K opens a palette to jump to a list, task or doc, run a search, or add a task or doc. `N` adds a task, `/` goes to search, `D` marks the open task done, and `?` lists the shortcuts. The one-key shortcuts wait while you type in a field.
 - Catching up: `GET /api/v1/changes?since=<cursor>` returns everything created, edited, moved or deleted since the last call, so a client never has to refetch it all.
 - Installs to the iPhone home screen (PWA).
 
