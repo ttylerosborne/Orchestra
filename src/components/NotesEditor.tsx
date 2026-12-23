@@ -4,8 +4,9 @@ import { useState } from "react";
 import { updateTaskAction } from "@/app/actions";
 import { Markdown } from "@/components/Markdown";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
+import type { RefMap } from "@/lib/refs";
 
-export function NotesEditor({ taskId, initial }: { taskId: string; initial: string }) {
+export function NotesEditor({ taskId, initial, refs }: { taskId: string; initial: string; refs: RefMap }) {
   const [editing, setEditing] = useState(initial.trim() === "");
   const [value, setValue] = useState(initial);
   const [saved, setSaved] = useState(initial);
@@ -15,7 +16,7 @@ export function NotesEditor({ taskId, initial }: { taskId: string; initial: stri
     return (
       <div>
         <div className="rounded-lg border border-transparent p-1" data-testid="notes-view">
-          <Markdown>{saved}</Markdown>
+          <Markdown refs={refs}>{saved}</Markdown>
         </div>
         <button type="button" className="btn-ghost mt-2" onClick={() => setEditing(true)}>
           Edit notes

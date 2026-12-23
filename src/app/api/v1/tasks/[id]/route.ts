@@ -1,13 +1,16 @@
 import { json, readJson, withAgent } from "@/lib/api";
-import { deleteTask, getTask, listTasks, updateTask } from "@/lib/repo";
+import { deleteTask, getTask, listBacklinks, listTasks, updateTask } from "@/lib/repo";
 import { taskUpdateSchema } from "@/lib/schemas";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = withAgent<Ctx>(async (_req, _actor, { params }) => {
   const task = await getTask((await params).id);
-  const subtasks = task.parent_id ? [] : await listTasks({ parentId: task.id });
-  return json({ task, subtasks });
+  const [subtasks, backlinks] = await Promise.all([
+    task.parent_id ? [] : listTasks({ parentId: task.id }),
+    listBacklinks("task", task.id),
+  ]);
+  return json({ task, subtasks, backlinks });
 });
 
 export const PATCH = withAgent<Ctx>(async (req, actor, { params }) => {

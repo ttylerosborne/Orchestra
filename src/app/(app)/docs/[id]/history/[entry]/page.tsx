@@ -4,7 +4,7 @@ import { restoreDocVersionAction } from "@/app/actions";
 import { ActorName } from "@/components/ActorName";
 import { Markdown } from "@/components/Markdown";
 import { formatTimestamp } from "@/lib/dates";
-import { getDoc, getDocVersion, NotFoundError } from "@/lib/repo";
+import { getDoc, getDocVersion, NotFoundError, resolveRefs } from "@/lib/repo";
 
 export const metadata = { title: "Earlier version" };
 
@@ -19,6 +19,7 @@ export default async function DocVersionPage({ params }: { params: Promise<{ id:
     if (e instanceof NotFoundError) notFound();
     throw e;
   });
+  const refs = await resolveRefs([version.body_md]);
 
   return (
     <article>
@@ -41,7 +42,7 @@ export default async function DocVersionPage({ params }: { params: Promise<{ id:
         <button className="btn-primary">Restore this version</button>
       </form>
       <div className="mt-4" data-testid="doc-version">
-        {version.body_md.trim() ? <Markdown>{version.body_md}</Markdown> : <p className="text-sm text-zinc-500">The doc was empty.</p>}
+        {version.body_md.trim() ? <Markdown refs={refs}>{version.body_md}</Markdown> : <p className="text-sm text-zinc-500">The doc was empty.</p>}
       </div>
     </article>
   );

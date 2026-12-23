@@ -36,6 +36,7 @@ export {
   updateDoc,
   upsertDoc,
 } from "./docs";
+export { listBacklinks, resolveRefs } from "./links";
 export { search } from "./search";
 export { getUsage } from "./usage";
 export { listActivity, listActivityPage } from "./activity";
