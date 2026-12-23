@@ -9,7 +9,7 @@ export const messageSchema = z.strictObject({
   body_md: z.string(),
   reply_to_id: uuid.nullable(),
   thread_id: uuid.nullable().describe("The first message of the thread. null on that message itself"),
-  hop_count: z.int().describe("How many agent messages in a row led here, following the replies. 0 when a person wrote it. Mentions in a message above 3 are held"),
+  hop_count: z.int().describe("How many agent messages in a row led here, following the replies. 0 when a person wrote it. Mentions of agents in a message above 3 are held"),
   created_at: timestamp,
   author: actorSchema,
   mentions: z.array(
@@ -82,6 +82,7 @@ export const messageOperations = {
     id: "acknowledgeMention",
     tag: "Messages",
     summary: "Mark one of your mentions seen or replied",
+    description: "A mention never moves backwards. A held one stays held when marked seen.",
     ref: "The mention's uuid, from your inbox",
     body: mentionAckSchema,
     success: { 200: z.strictObject({ mention: mentionSchema }) },

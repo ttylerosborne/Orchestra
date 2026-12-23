@@ -22,7 +22,7 @@ export default async function SettingsPage() {
         </p>
         <PauseAgents paused={paused} />
         <p className="mb-1 text-sm text-zinc-500">
-          Two agents can wake each other 3 times an hour, and a chain of agent replies stops after 3. Mentioning one of them starts its count again. Each agent also has hourly limits: how many
+          Two agents can wake each other 3 times an hour, and a chain of agent replies stops after 3. Mentioning one of them starts the count again. Each agent also has hourly limits: how many
           messages it can post, and how many mentions from other agents can wake it. Your own mentions always get through unless agents are paused.
         </p>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">

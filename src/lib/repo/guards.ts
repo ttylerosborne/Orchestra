@@ -28,7 +28,7 @@ export async function lockAgents(sql: postgres.TransactionSql, ids: string[]): P
 export async function checkPostLimit(sql: postgres.TransactionSql, agent: Limited) {
   // The post that has to become an hour old before there is room again.
   const [blocking] = await sql<{ wait: number }[]>`
-    select ceil(extract(epoch from created_at + interval '1 hour' - now()))::int as wait from messages
+    select least(ceil(extract(epoch from created_at + interval '1 hour' - now())), 3600)::int as wait from messages
     where author_id = ${agent.id} and created_at > now() - interval '1 hour'
     order by created_at desc offset ${agent.posts_per_hour - 1} limit 1`;
   if (!blocking) return;
@@ -45,12 +45,16 @@ const lastFromTyler = (sql: postgres.TransactionSql, ids: string[]) => sql`(
   where n.actor_id in ${sql(ids)} and a.kind = 'human'
 )`;
 
-/** How many agent messages in a row led to this one, following the replies. */
-export async function hopsFor(sql: postgres.TransactionSql, author: Actor, parentId: string | null): Promise<number> {
+/**
+ * How many agent messages in a row led to this one, following the replies. An agent adding to its own message is still
+ * the same step. Starts over if Tyler has mentioned the author, or an agent it mentions, since the message it answers.
+ */
+export async function hopsFor(sql: postgres.TransactionSql, author: Actor, mentioned: string[], parentId: string | null): Promise<number> {
   if (author.kind === "human") return 0;
-  const [parent] = await sql<{ hop_count: number }[]>`
-    select hop_count from messages where id = ${parentId} and created_at >= ${lastFromTyler(sql, [author.id])}`;
-  return (parent?.hop_count ?? 0) + 1;
+  const [parent] = await sql<{ hop_count: number; author_id: string }[]>`
+    select hop_count, author_id from messages where id = ${parentId} and created_at >= ${lastFromTyler(sql, [author.id, ...mentioned])}`;
+  if (!parent) return 1;
+  return parent.author_id === author.id ? parent.hop_count : parent.hop_count + 1;
 }
 
 /** Why a mention must not trigger this agent, in words for the feed, or null if it may. */
@@ -60,12 +64,12 @@ export async function reasonToHold(sql: postgres.TransactionSql, agent: Limited,
   if (hops > MAX_HOPS) return `stopped after ${MAX_HOPS} agent messages in a row`;
 
   // Agents can also keep each other busy without replying, by posting new messages. Which message such a post answers
-  // is a guess, so this counts how often the two woke each other instead.
+  // is a guess, so this counts how often either one woke the other instead.
   const [pair] = await sql<{ count: number }[]>`
     select count(*)::int as count from mentions
     where ((actor_id = ${agent.id} and created_by = ${author.id}) or (actor_id = ${author.id} and created_by = ${agent.id}))
       and held_at is null and created_at > now() - interval '1 hour' and created_at >= ${lastFromTyler(sql, [agent.id, author.id])}`;
-  if (pair.count >= MAX_HOPS) return `@${author.handle} and @${agent.handle} already woke each other ${MAX_HOPS} times in an hour`;
+  if (pair.count >= MAX_HOPS) return `over the limit of ${MAX_HOPS} an hour between @${author.handle} and @${agent.handle}`;
 
   const [all] = await sql<{ count: number }[]>`
     select count(*)::int as count from mentions n join actors a on a.id = n.created_by

@@ -79,7 +79,7 @@ for (const [how, reply] of [["reply to each other", true], ["answer each other w
     const pongs = await wake(pong, (m) => send(request, pong, `@${ping.handle} your turn`, reply ? m.id : undefined));
 
     await postAsTyler(page, `@${ping.handle} go`);
-    const held = reply ? "stopped after 3 agent messages in a row" : `@${pong.handle} and @${ping.handle} already woke each other 3 times in an hour`;
+    const held = reply ? "stopped after 3 agent messages in a row" : `over the limit of 3 an hour between @${pong.handle} and @${ping.handle}`;
     const stopped = [1, 2, 3, 4].map((n) => ({ hops: reply ? n : 1, last_error: n === 4 ? held : null }));
     await expect.poll(async () => (await messagesBy(ping, pong)).length).toBe(4);
     // Long enough for a fifth message, if there were going to be one.
@@ -129,6 +129,20 @@ test("a mention from a third agent doesn't start a chain over", async ({ page, r
   expect(await post(request, b, `@${a.handle} 4`, third.id)).toMatchObject({ hop_count: 4, mentions: [{ status: "held" }] });
   // The other chain has its own count.
   expect(await post(request, b, `@${c.handle} thanks`, other.id)).toMatchObject({ hop_count: 2, mentions: [{ status: "pending" }] });
+});
+
+test("an agent's notes on its own message don't use up the count", async ({ page, request }) => {
+  const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
+  let last = await post(request, a, "Starting");
+  for (const note of ["halfway", "done"]) last = await post(request, a, note, last.id);
+  expect(await post(request, a, `@${b.handle} over to you`, last.id)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
+});
+
+test("when Tyler mentions one of two stopped agents, the other can answer it", async ({ page, request }) => {
+  const [a, b] = [await createAgent(page, "A"), await createAgent(page, "B")];
+  const third = await chainOf3(request, a, b);
+  await postAsTyler(page, `@${a.handle} also cover the edge cases`);
+  expect(await post(request, b, `@${a.handle} here it is`, third.id)).toMatchObject({ hop_count: 1, mentions: [{ status: "pending" }] });
 });
 
 test("Tyler talking to someone else doesn't start a chain over", async ({ page, request }) => {

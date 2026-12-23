@@ -99,7 +99,7 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
     const agents = await lockAgents(sql, [actor.id, ...named.map((n) => n.id)]);
     const author = agents.get(actor.id);
     if (author) await checkPostLimit(sql, author);
-    const hops = await hopsFor(sql, actor, parent?.id ?? null);
+    const hops = await hopsFor(sql, actor, named.map((n) => n.id), parent?.id ?? null);
     const [row] = await sql<{ id: string }[]>`
       insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count)
       values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops})
