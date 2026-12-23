@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps, type Ref } from "react";
-import { flushSync } from "react-dom";
 import { tokenAt, type Token } from "@/lib/suggest-token";
 
 export type Suggestion = { insert: string; label: string; detail?: string };
@@ -10,35 +9,48 @@ export type SuggestSource = (query: string) => Suggestion[] | Promise<Suggestion
 /** Where the list goes, in pixels from the top or bottom of the box. */
 type Spot = { top?: number; bottom?: number; maxHeight: number };
 
-const isMatch = (o: Suggestion, query: string) =>
-  `${o.label} ${o.insert}`.toLowerCase().includes(query.replace(/^(task|doc):/i, "").trim().toLowerCase());
+const splitKind = (query: string) => {
+  const [, kind = "", words] = /^(?:(task|doc):)?(.*)$/i.exec(query.toLowerCase())!;
+  return { kind, words: words.trim() };
+};
+
+/** Whether a result found for an earlier search is also what this one asks for. */
+function stillMatches(o: Suggestion, earlier: string, query: string): boolean {
+  const { kind, words } = splitKind(query);
+  return words !== "" && kind === splitKind(earlier).kind && `${o.label} ${o.insert}`.toLowerCase().includes(words);
+}
 
 const LIST_HEIGHT = 240;
 
-/** A spot just under the line being typed, or above it when the keyboard or the screen's edge is in the way. */
-function spotAtCursor(el: HTMLTextAreaElement, index: number): Spot {
+/** A spot just under the line being typed, or above the token when the keyboard or the screen's edge is in the way. */
+function spotAtCursor(el: HTMLTextAreaElement, start: number): Spot {
   // A textarea doesn't say where its text is, so lay the same text out in a hidden copy and measure that.
   const style = getComputedStyle(el);
   const copy = document.createElement("div");
-  for (const p of ["font", "letterSpacing", "tabSize", "padding", "borderWidth", "borderStyle", "boxSizing"] as const) copy.style[p] = style[p];
-  Object.assign(copy.style, { position: "absolute", visibility: "hidden", top: "0", left: "0", whiteSpace: "pre-wrap", overflowWrap: "break-word" });
-  copy.style.width = `${el.offsetWidth}px`;
-  copy.textContent = el.value.slice(0, index);
-  const mark = document.createElement("span");
-  mark.textContent = "#";
-  copy.append(mark);
+  for (const p of ["font", "letterSpacing", "tabSize", "padding", "borderWidth", "borderStyle"] as const) copy.style[p] = style[p];
+  Object.assign(copy.style, { boxSizing: "border-box", position: "absolute", visibility: "hidden", top: "0", left: "0", whiteSpace: "pre-wrap", overflowWrap: "break-word" });
+  // Without the scrollbar, which leaves the text less room.
+  copy.style.width = `${el.clientWidth + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)}px`;
+  const first = document.createElement("span");
+  first.textContent = el.value[start];
+  const cursor = document.createElement("span");
+  cursor.textContent = "\u200b";
+  copy.append(el.value.slice(0, start), first, el.value.slice(start + 1, el.selectionStart), cursor);
   document.body.append(copy);
-  const line = mark.offsetHeight;
-  const top = Math.min(Math.max(mark.offsetTop - el.scrollTop, 0), Math.max(el.offsetHeight - line, 0));
+  const line = first.offsetHeight;
+  const inBox = (y: number) => Math.min(Math.max(y - el.scrollTop, 0), Math.max(el.offsetHeight - line, 0));
+  // A search can wrap, so the token's line and the cursor's line can differ.
+  const top = inBox(first.offsetTop);
+  const bottom = inBox(cursor.offsetTop) + line;
   copy.remove();
 
   const vv = window.visualViewport;
   const screenTop = vv?.offsetTop ?? 0;
   const screenBottom = screenTop + (vv?.height ?? window.innerHeight);
-  const lineTop = el.getBoundingClientRect().top + top;
-  const above = lineTop - screenTop - 8;
-  const below = screenBottom - lineTop - line - 8;
-  if (below >= LIST_HEIGHT || below >= above) return { top: top + line + 4, maxHeight: Math.min(LIST_HEIGHT, below) };
+  const boxTop = el.getBoundingClientRect().top;
+  const above = boxTop + top - screenTop - 8;
+  const below = screenBottom - boxTop - bottom - 8;
+  if (below >= LIST_HEIGHT || below >= above) return { top: bottom + 4, maxHeight: Math.min(LIST_HEIGHT, below) };
   return { bottom: el.offsetHeight - top + 4, maxHeight: Math.min(LIST_HEIGHT, above) };
 }
 
@@ -88,22 +100,30 @@ export function SuggestTextarea({
   // While the next search runs, keep showing the last results for the same trigger.
   const options = token && found?.token.start === token.start ? found.options : [];
 
-  const read = (el: HTMLTextAreaElement) => {
+  // Only typing opens the list. Moving the cursor past a link that is already there must leave the arrows and Enter alone.
+  const read = (el: HTMLTextAreaElement, typing: boolean) => {
     const next = el.selectionStart === el.selectionEnd ? tokenAt(el.value, el.selectionStart) : null;
-    setToken((prev) => (prev?.start === next?.start && prev?.query === next?.query && prev?.trigger === next?.trigger ? prev : next));
+    setToken((prev) => {
+      const same = prev?.start === next?.start && prev?.trigger === next?.trigger;
+      if (same && prev?.query === next?.query) return prev;
+      return typing || (prev && same) ? next : null;
+    });
   };
 
   const choose = (option: Suggestion) => {
     const el = box.current?.querySelector("textarea");
     if (!el || !token) return;
-    const before = value.slice(0, token.start) + option.insert + " ";
-    // Put the text in the box now, so the cursor is in place before the next key arrives.
-    flushSync(() => {
-      onValueChange(before + value.slice(el.selectionStart).replace(token.trigger === "[[" ? /^(\]\])? ?/ : /^ /, ""));
-      setToken(null);
-    });
+    // Inside an existing [[link]], replace all of it.
+    const rest = (token.trigger === "[[" ? /^(?:[^[\]\n]*\]\])? ?/ : /^ ?/).exec(el.value.slice(el.selectionStart))![0];
+    const end = el.selectionStart + rest.length;
+    const text = option.insert + " ";
     el.focus();
-    el.setSelectionRange(before.length, before.length);
+    el.setSelectionRange(token.start, end);
+    // Insert it the way typing does, so undo works. This calls onChange, which closes the list.
+    if (!document.execCommand("insertText", false, text)) {
+      el.setRangeText(text, token.start, end, "end");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
   };
 
   return (
@@ -141,21 +161,24 @@ export function SuggestTextarea({
         aria-activedescendant={options.length ? `${id}-${active}` : undefined}
         onChange={(e) => {
           onValueChange(e.target.value);
-          read(e.target);
+          setActive(0); // what the arrows picked belongs to the earlier search
+          read(e.target, true);
         }}
-        onSelect={(e) => read(e.currentTarget)}
+        onSelect={(e) => read(e.currentTarget, false)}
         onBlur={() => setToken(null)}
         onKeyDown={(e) => {
           if (options.length && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (step) {
               e.preventDefault();
-              return setActive((active + step + options.length) % options.length);
+              const next = (active + step + options.length) % options.length;
+              document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: "nearest" });
+              return setActive(next);
             }
             // "#12" is already a link, so Enter is a new line there, unless the arrows picked something. The list can also
             // lag behind fast typing, and Enter must not insert a leftover that doesn't match.
             const typed = token?.trigger === "#" && active === 0 && /^\d+$/.test(token.query);
-            const matches = found?.token === token || isMatch(options[active], token!.query);
+            const matches = found!.token === token || stillMatches(options[active], found!.token.query, token!.query);
             if ((e.key === "Enter" && !typed && matches) || (e.key === "Tab" && matches)) {
               e.preventDefault();
               return choose(options[active]);
