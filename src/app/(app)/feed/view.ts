@@ -22,3 +22,20 @@ export async function feedPage(before?: string): Promise<FeedPage> {
     next_cursor,
   };
 }
+
+const MAX_PAGES_BACK = 25;
+
+/**
+ * The feed from the newest thread back to the one that holds this message, for a link from search.
+ * An unknown message, or one more than 500 threads back, gets the ordinary newest page.
+ */
+export async function feedPageWith(messageId: string): Promise<{ page: FeedPage; found: boolean }> {
+  const first = await feedPage();
+  const holds = (page: FeedPage) => page.threads.some((t) => t.message.id === messageId || t.replies.some((r) => r.id === messageId));
+  let all = first;
+  for (let pages = 1; !holds(all) && all.next_cursor && pages < MAX_PAGES_BACK; pages++) {
+    const older = await feedPage(all.next_cursor);
+    all = { threads: [...older.threads, ...all.threads], next_cursor: older.next_cursor };
+  }
+  return holds(all) ? { page: all, found: true } : { page: first, found: false };
+}

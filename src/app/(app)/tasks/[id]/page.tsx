@@ -1,3 +1,4 @@
+import { HashFocus } from "@/components/HashFocus";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
@@ -173,9 +174,15 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
 
       <section className="mt-8" data-testid="comments">
         <h2 className="section-title">Comments</h2>
+        <HashFocus prefix="comment-" />
         <ul className="space-y-3">
           {comments.map((c) => (
-            <li key={c.id} className="card" data-testid="comment">
+            <li
+              key={c.id}
+              id={`comment-${c.id}`}
+              className="card data-[focused]:border-amber-400 data-[focused]:bg-amber-50 dark:data-[focused]:border-amber-500 dark:data-[focused]:bg-amber-950/40"
+              data-testid="comment"
+            >
               <div className="mb-1 flex items-center gap-2 text-xs text-zinc-500">
                 <span className={`font-medium ${c.author.kind === "agent" ? "text-violet-600 dark:text-violet-400" : "text-zinc-800 dark:text-zinc-200"}`}>
                   {c.author.display_name}

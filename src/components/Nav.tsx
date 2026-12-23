@@ -31,6 +31,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
   return (
     <nav aria-label="Main" className="hidden w-60 shrink-0 flex-col gap-1 border-r border-zinc-200 bg-zinc-50 p-3 md:flex dark:border-zinc-800 dark:bg-zinc-950">
       <div className="px-2.5 pb-3 pt-1 text-base font-semibold tracking-tight">Orchestra</div>
+      {item("/search", "Search")}
       {item("/", "Today")}
       {item("/feed", "Feed")}
       {item("/docs", "Docs")}
@@ -56,6 +57,7 @@ export function TabBar() {
     { href: "/feed", label: "Feed" },
     { href: "/lists", label: "Lists" },
     { href: "/docs", label: "Docs" },
+    { href: "/search", label: "Search" },
     { href: "/settings", label: "Settings" },
   ];
   return (
