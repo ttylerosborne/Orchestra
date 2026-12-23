@@ -41,6 +41,13 @@ export function SuggestTextarea({
   const [found, setFound] = useState<{ token: Token; options: Suggestion[] } | null>(null);
   const [active, setActive] = useState(0);
 
+  // On a slow connection someone can type before the page's code has loaded. React doesn't hear about that text, so take it over.
+  useEffect(() => {
+    const early = box.current?.querySelector("textarea")?.value;
+    if (early && early !== value) onValueChange(early);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page's code takes over
+  }, []);
+
   useEffect(() => {
     const source = token && sources[token.trigger];
     if (!token || !source) return;

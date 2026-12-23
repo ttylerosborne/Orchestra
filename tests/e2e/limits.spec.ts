@@ -23,9 +23,17 @@ test("Tyler changes an agent's hourly limits", async ({ page }) => {
   await expect(row.getByLabel("Posts per hour")).toHaveValue("12");
 });
 
-test("Tyler pauses all agents, the feed says why a mention was held, and he resumes them", async ({ page }) => {
-  const agent = await createAgent(page, "Paused");
-  try {
+test.describe("pausing", () => {
+  // Also after a failure, so the pause can't hold up the retry or the tests that follow.
+  test.afterEach(async ({ page }) => {
+    await page.goto("/settings");
+    const resume = page.getByRole("button", { name: "Resume agents" });
+    if (await resume.isVisible()) await resume.click();
+    await expect(page.getByRole("button", { name: "Pause all agents" })).toBeVisible();
+  });
+
+  test("Tyler pauses all agents, the feed says why a mention was held, and he resumes them", async ({ page }) => {
+    const agent = await createAgent(page, "Paused");
     await page.getByRole("button", { name: "Pause all agents" }).click();
     await expect(page.getByText("All agents are paused")).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -35,9 +43,9 @@ test("Tyler pauses all agents, the feed says why a mention was held, and he resu
     await page.getByLabel("Message", { exact: true }).fill(`@${agent.handle} are you there? `);
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText(`@${agent.handle} held: all agents are paused`)).toBeVisible();
-  } finally {
+
     await page.goto("/settings");
     await page.getByRole("button", { name: "Resume agents" }).click();
     await expect(page.getByRole("button", { name: "Pause all agents" })).toBeVisible();
-  }
+  });
 });
