@@ -1,7 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { actorForApiKey, ConflictError, FileRefusedError, NotFoundError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
+import { actorForApiKey, ConflictError, FileRefusedError, NotFoundError, RateLimitError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -29,6 +29,11 @@ export function withAgent<C>(handler: Handler<C>) {
       if (e instanceof ValidationError) return apiError(400, "invalid_request", e.message);
       if (e instanceof NotFoundError) return apiError(404, "not_found", e.message);
       if (e instanceof ConflictError) return apiError(409, "conflict", e.message);
+      if (e instanceof RateLimitError) {
+        const res = apiError(429, "rate_limited", e.message);
+        res.headers.set("retry-after", String(e.retryAfterSeconds));
+        return res;
+      }
       if (e instanceof SyntaxError) return apiError(400, "invalid_json", "Body must be valid JSON");
       console.error(e);
       return apiError(500, "internal", "Something went wrong");

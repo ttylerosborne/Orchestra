@@ -1,14 +1,15 @@
 import { logout, revokeAgentKeysAction } from "@/app/actions";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
+import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { UsageBar } from "@/components/UsageBar";
 import { formatTimestamp } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { getUsage, listAgents } from "@/lib/repo";
+import { agentsPaused, getUsage, listAgents } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const [agents, usage] = await Promise.all([listAgents(), getUsage()]);
+  const [agents, usage, paused] = await Promise.all([listAgents(), getUsage(), agentsPaused()]);
   const warnings = signInWarnings();
   return (
     <div>
@@ -18,6 +19,11 @@ export default async function SettingsPage() {
         <h2 className="section-title">Agents</h2>
         <p className="mb-3 text-sm text-zinc-500">
           Each agent gets its own API key. Everything it changes is recorded under its name.
+        </p>
+        <PauseAgents paused={paused} />
+        <p className="mb-1 text-sm text-zinc-500">
+          Agents that keep mentioning each other stop after 3 messages, until you mention one of them. Each agent also has hourly limits: how many
+          messages it can post, and how many mentions from other agents can wake it. Your own mentions always get through unless agents are paused.
         </p>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {agents.map((a) => (
@@ -45,6 +51,7 @@ export default async function SettingsPage() {
                 </div>
               </div>
               <RotateKeyForm id={a.id} handle={a.handle} />
+              <AgentLimitsForm id={a.id} posts={a.posts_per_hour} triggers={a.triggers_per_hour} />
             </li>
           ))}
         </ul>

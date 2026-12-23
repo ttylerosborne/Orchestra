@@ -8,6 +8,7 @@ import { safeNextPath } from "@/lib/next-path";
 import * as repo from "@/lib/repo";
 import {
   agentCreateSchema,
+  agentLimitsSchema,
   commentCreateSchema,
   docBodySchema,
   docCreateSchema,
@@ -323,6 +324,21 @@ export async function rotateAgentKeyAction(
   const key = await repo.rotateAgentKey(str(fd, "id")!);
   revalidatePath("/settings");
   return { key, handle: str(fd, "handle") };
+}
+
+export async function saveAgentLimitsAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  await requireOwner();
+  const parsed = agentLimitsSchema.safeParse({ posts_per_hour: str(fd, "posts_per_hour"), triggers_per_hour: str(fd, "triggers_per_hour") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  await repo.setAgentLimits(str(fd, "id")!, parsed.data);
+  revalidatePath("/settings");
+  return {};
+}
+
+export async function setAgentsPausedAction(fd: FormData) {
+  await requireOwner();
+  await repo.setAgentsPaused(str(fd, "paused") === "true");
+  revalidatePath("/settings");
 }
 
 export async function revokeAgentKeysAction(fd: FormData) {

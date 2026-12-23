@@ -232,7 +232,7 @@ export const MCP_TOOLS = [
       "Returns mentions. Each has its own id (for ack_mention), a status, the message that mentioned you (answer with post_message and reply_to_id set to message.id), " +
       "and reply_to, the message that one was answering, for context. Reading the inbox changes nothing.",
     input: z.object({
-      status: z.array(z.enum(MENTION_STATUSES)).min(1).optional().describe('Default is everything except "replied". Pass ["replied"] to look back at what you answered.'),
+      status: z.array(z.enum(MENTION_STATUSES)).min(1).optional().describe('Default is everything except "replied" and "held". Pass ["replied"] to look back at what you answered.'),
       limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
     }),
     readOnly: true,

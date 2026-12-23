@@ -43,11 +43,18 @@ function useKeyboard() {
   return box;
 }
 
-const STATE_LABEL = { pending: "sent", delivered: "sent", seen: "seen", replied: "replied", failed: "failed" } as const;
+const STATE_LABEL = { pending: "sent", delivered: "sent", seen: "seen", replied: "replied", failed: "failed", held: "held" } as const;
 
 function MentionState({ mention }: { mention: FeedMessage["mentions"][number] }) {
   const [open, setOpen] = useState(false);
   const text = `@${mention.actor.handle} ${STATE_LABEL[mention.status]}`;
+  if (mention.status === "held") {
+    return (
+      <span data-testid="mention-state" className="text-amber-700 dark:text-amber-400">
+        {text}: {mention.last_error}
+      </span>
+    );
+  }
   if (mention.status !== "failed") {
     return (
       <span data-testid="mention-state" className={mention.status === "replied" ? "text-emerald-700 dark:text-emerald-400" : ""}>
