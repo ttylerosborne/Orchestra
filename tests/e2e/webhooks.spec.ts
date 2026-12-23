@@ -1,49 +1,23 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
 import { newWebhookSecret, verifyWebhook, type WebhookHeaders } from "../../src/lib/webhook-signature";
 import { createAgent, revokeAgent } from "./helpers";
+import { closeReceivers, receiver } from "./webhook-receiver";
 
 const CRON_KEY = "e2e-cron-key";
 const sql = postgres(TEST_DB, { max: 2, onnotice: () => {} });
 
-type Received = { headers: IncomingMessage["headers"]; body: string };
 type Agent = Awaited<ReturnType<typeof createAgent>>;
-
-/** A stand-in for an agent's server. It answers each request with the next status, repeating the last one. */
-async function receiver(...statuses: (number | "hang")[]) {
-  const received: Received[] = [];
-  const server: Server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const answer = statuses[Math.min(received.length, statuses.length - 1)];
-      received.push({ headers: req.headers, body });
-      if (answer !== "hang") res.writeHead(answer, { location: "/elsewhere" }).end();
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  open.push(server);
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`, received };
-}
-let open: Server[] = [];
 
 test.beforeAll(async () => {
   await sql`insert into server_settings (name, value) values ('cron_key', ${CRON_KEY}) on conflict (name) do update set value = excluded.value`;
 });
-test.afterEach(() => {
-  for (const server of open) {
-    server.closeAllConnections();
-    server.close();
-  }
-  open = [];
-});
+test.afterEach(closeReceivers);
 test.afterAll(() => sql.end());
 
-/** An agent in webhook mode. Settings gets a form for this in P5.5. */
+/** An agent in webhook mode. triggers.spec.ts does this on the Settings screen. */
 async function webhookAgent(page: Page, url: string) {
   const agent = await createAgent(page, "Hooked");
   const secret = newWebhookSecret();
@@ -143,7 +117,7 @@ test("a failed delivery is tried again and keeps its id", async ({ page, request
 test("after six failures the mention is marked failed and stays in the inbox", async ({ page, request }) => {
   const hook = await receiver(200);
   const dead = hook.url;
-  open.pop()!.close(); // nothing listens on that port any more
+  closeReceivers(); // nothing listens on that port any more
   const agent = await webhookAgent(page, dead);
   const asker = await createAgent(page, "Asker");
   const message = await post(request, asker, `@${agent.handle} anyone there?`);

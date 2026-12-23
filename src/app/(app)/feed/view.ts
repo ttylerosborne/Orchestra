@@ -1,24 +1,27 @@
 import "server-only";
 import { formatTimestamp } from "@/lib/dates";
-import { listThreads, type Message } from "@/lib/repo";
+import { parseRefs, refKey, type RefMap } from "@/lib/refs";
+import { listThreads, resolveRefs, type Message } from "@/lib/repo";
 
 // Times are formatted here because the owner's time zone is a server setting.
-export type FeedMessage = Pick<Message, "id" | "body_md" | "author" | "mentions"> & { when: string };
+export type FeedMessage = Pick<Message, "id" | "body_md" | "author" | "mentions"> & { when: string; refs: RefMap };
 export type FeedThread = { message: FeedMessage; replies: FeedMessage[]; last_activity_at: string };
 export type FeedPage = { threads: FeedThread[]; next_cursor: string | null };
 
-const view = ({ id, body_md, author, mentions, created_at }: Message): FeedMessage => ({
+const view = ({ id, body_md, author, mentions, created_at }: Message, known: RefMap): FeedMessage => ({
   id,
   body_md,
   author,
   mentions,
   when: formatTimestamp(created_at),
+  refs: Object.fromEntries(parseRefs(body_md).map(refKey).filter((key) => Object.hasOwn(known, key)).map((key) => [key, known[key]])),
 });
 
 export async function feedPage(before?: string): Promise<FeedPage> {
   const { threads, next_cursor } = await listThreads({ before, limit: 20 });
+  const refs = await resolveRefs(threads.flatMap((t) => [t.message, ...t.replies]).map((m) => m.body_md));
   return {
-    threads: threads.map((t) => ({ message: view(t.message), replies: t.replies.map(view), last_activity_at: t.last_activity_at })),
+    threads: threads.map((t) => ({ message: view(t.message, refs), replies: t.replies.map((r) => view(r, refs)), last_activity_at: t.last_activity_at })),
     next_cursor,
   };
 }

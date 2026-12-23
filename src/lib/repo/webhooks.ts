@@ -2,7 +2,7 @@
 import { after } from "next/server";
 import type postgres from "postgres";
 import { db, tx } from "../db";
-import { taskRefs } from "../feed-refs";
+import { parseRefs } from "../refs";
 import { safeEqual } from "../session";
 import { siteUrl } from "../site-url";
 import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webhook-send";
@@ -47,7 +47,7 @@ async function claimDue(): Promise<Due[]> {
         -- Checked again here, because a key can be revoked between the two statements.
         select d.id from webhook_deliveries d join mentions n on n.id = d.mention_id join actors a on a.id = n.actor_id
         where d.status = 'pending' and d.next_attempt_at <= now() and d.attempts < ${MAX_ATTEMPTS}
-          and n.status = 'pending' and ${sql.unsafe(TAKES_WEBHOOKS)}
+          and n.status = 'pending' and ${sql.unsafe(TAKES_WEBHOOKS)} and not a.paused -- waits until Tyler resumes it
         order by d.next_attempt_at limit ${BATCH} for update of d skip locked
       )
       update webhook_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '1 minute'
@@ -58,7 +58,7 @@ async function claimDue(): Promise<Due[]> {
 }
 
 async function tasksNamedIn(message: Message) {
-  const numbers = taskRefs(message.body_md);
+  const numbers = parseRefs(message.body_md).filter((r) => r.type === "task").map((r) => Number(r.value));
   if (!numbers.length) return [];
   const rows = await db()<Pick<Task, "id" | "number" | "title" | "status">[]>`
     select id, number::int as number, title, status from tasks where deleted_at is null and number in ${db()(numbers)} order by number`;

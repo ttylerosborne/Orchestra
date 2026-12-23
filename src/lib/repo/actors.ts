@@ -20,16 +20,34 @@ export async function getOwner(): Promise<Actor> {
   return again;
 }
 
-export async function listAgents() {
+export type AgentSettings = Actor & {
+  posts_per_hour: number;
+  triggers_per_hour: number;
+  webhook_url: string | null;
+  paused: boolean;
+  last_inbox_at: string | null;
+  key_prefix: string | null;
+  last_used_at: string | null;
+  /** The newest webhook that was sent, or is about to be. */
+  last_delivery: { status: "pending" | "delivered" | "failed"; attempts: number; error: string | null; at: string } | null;
+};
+
+export async function listAgents(): Promise<AgentSettings[]> {
   const sql = db();
-  return sql<(Actor & { posts_per_hour: number; triggers_per_hour: number; key_prefix: string | null; last_used_at: string | null })[]>`
+  return sql<AgentSettings[]>`
     select a.id, a.kind, a.handle, a.display_name, a.trigger_mode, a.active, a.posts_per_hour, a.triggers_per_hour,
-      k.prefix as key_prefix, k.last_used_at
+      a.webhook_url, a.paused, a.last_inbox_at, k.prefix as key_prefix, k.last_used_at, w.last_delivery
     from actors a
     left join lateral (
       select prefix, last_used_at from api_keys where actor_id = a.id and revoked_at is null
       order by created_at desc limit 1
     ) k on true
+    left join lateral (
+      select json_build_object('status', d.status, 'attempts', d.attempts, 'error', d.last_error, 'at', coalesce(d.finished_at, d.created_at)) as last_delivery
+      from mentions n join webhook_deliveries d on d.mention_id = n.id
+      where n.actor_id = a.id and d.status <> 'cancelled'
+      order by n.created_at desc limit 1
+    ) w on true
     where a.kind = 'agent'
     order by a.display_name`;
 }
