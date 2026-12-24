@@ -126,7 +126,7 @@ export function TabBar() {
             href={t.href}
             aria-label={t.label}
             aria-current={active ? "page" : undefined}
-            className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "grow-[2] bg-sun px-3 text-ink" : "grow text-white"}`}
+            className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink" : "flex-1 text-white"}`}
           >
             <Icon name={t.label} />
             {active && <span>{t.label}</span>}

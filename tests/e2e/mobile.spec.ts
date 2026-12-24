@@ -31,30 +31,41 @@ test("text inputs are 16px so iPhone Safari doesn't zoom", async ({ page }) => {
 
 test("the tab bar shows which screen is open, and every tab is big enough to tap", async ({ page, isMobile }) => {
   test.skip(!isMobile, "phone only");
-  await page.goto("/docs");
   const tabs = page.getByRole("navigation", { name: "Tabs" });
-  await expect(tabs.getByRole("link", { name: "Docs" })).toHaveAttribute("aria-current", "page");
-  await expect(tabs.locator('[aria-current="page"]')).toHaveCount(1);
-  for (const name of ["Today", "Feed", "Lists", "Docs", "Search", "Settings"]) {
-    const box = await tabs.getByRole("link", { name, exact: true }).boundingBox();
-    expect(box!.height, name).toBeGreaterThanOrEqual(44);
-    expect(box!.width, name).toBeGreaterThanOrEqual(44);
+  const names = ["Today", "Feed", "Lists", "Docs", "Search", "Settings"];
+  // Settings has the longest name, so it leaves the least room for the other tabs.
+  for (const path of ["/docs", "/settings"]) {
+    await page.goto(path);
+    await expect(tabs.locator('[aria-current="page"]')).toHaveCount(1);
+    for (const name of names) {
+      const box = await tabs.getByRole("link", { name, exact: true }).boundingBox();
+      expect(box!.height, `${name} on ${path}`).toBeGreaterThanOrEqual(44);
+      expect(box!.width, `${name} on ${path}`).toBeGreaterThanOrEqual(44);
+    }
   }
+  await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
 });
 
 test("the look is the same whether the device is set to light or dark", async ({ page }) => {
+  // The Tasks chip on the search screen still carries dark mode colors, so it
+  // changes if dark mode is ever switched back on by accident.
   const look = async () => {
-    await page.goto("/");
-    return page.evaluate(() => ({
-      ground: getComputedStyle(document.body).backgroundColor,
-      text: getComputedStyle(document.body).color,
-      field: getComputedStyle(document.querySelector('input[name="title"]')!).backgroundColor,
-    }));
+    await page.goto("/search");
+    const chip = page.getByRole("group", { name: "Show" }).getByRole("button", { pressed: false }).first();
+    await expect(chip).toBeVisible();
+    const chipLook = await chip.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { text: s.color, edge: s.borderTopColor };
+    });
+    const body = await page.evaluate(() => {
+      const s = getComputedStyle(document.body);
+      return { ground: s.backgroundColor, text: s.color };
+    });
+    return { ...body, chip: chipLook };
   };
   await page.emulateMedia({ colorScheme: "light" });
   const light = await look();
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await look()).toEqual(light);
-  expect(light.field).toBe("rgb(255, 255, 255)");
-  expect(light.ground).not.toBe(light.field);
+  expect(light.ground).toBe("rgb(237, 230, 255)");
 });
