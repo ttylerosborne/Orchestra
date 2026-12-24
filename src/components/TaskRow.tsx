@@ -6,21 +6,21 @@ import type { Task } from "@/lib/repo";
 import type { Status } from "@/lib/schemas";
 
 export const PRIORITY_STYLE: Record<string, string> = {
-  urgent: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
-  high: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-  normal: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
-  low: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
+  urgent: "bg-tomato text-ink",
+  high: "bg-sun text-ink",
+  normal: "bg-sky-soft text-ink",
+  low: "bg-white text-zinc-600",
 };
 
 export const STATUS_STYLE: Record<Status, string> = {
-  todo: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
-  doing: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300",
-  waiting: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300",
-  done: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+  todo: "bg-white text-ink",
+  doing: "bg-mint text-ink",
+  waiting: "bg-bubblegum text-ink",
+  done: "bg-zinc-100 text-zinc-600",
 };
 
 /** A chip with nothing set, or nothing to shout about. */
-export const CHIP_EMPTY = "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300";
+export const CHIP_EMPTY = "border-2 border-ink bg-white text-ink";
 
 export function TaskRow({
   task,
@@ -48,9 +48,7 @@ export function TaskRow({
         <button
           type="submit"
           aria-label={done ? `Mark "${task.title}" not done` : `Mark "${task.title}" done`}
-          className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 ${
-            done ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-300 hover:border-emerald-600 dark:border-zinc-600"
-          }`}
+          className={`flex size-6 shrink-0 items-center justify-center rounded-lg border-2 border-ink ${done ? "bg-ink text-white" : "bg-white hover:bg-mint"}`}
         >
           {done && (
             <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -60,7 +58,7 @@ export function TaskRow({
         </button>
       </form>
       <div className="min-w-0 flex-1">
-        <Link href={`/tasks/${task.id}`} className={`block truncate ${done ? "text-zinc-400 line-through" : ""}`}>
+        <Link href={`/tasks/${task.id}`} className={`block truncate font-bold ${done ? "text-zinc-400 line-through" : ""}`}>
           {task.title}
         </Link>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
@@ -74,7 +72,7 @@ export function TaskRow({
             </span>
           )}
           {showList && <span className="text-zinc-400">{task.list_name}</span>}
-          <span className="text-zinc-300 dark:text-zinc-600">#{task.number}</span>
+          <span className="text-zinc-400">#{task.number}</span>
         </div>
       </div>
       {handle}
