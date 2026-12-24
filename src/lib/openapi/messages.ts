@@ -10,6 +10,7 @@ export const messageSchema = z.strictObject({
   reply_to_id: uuid.nullable(),
   thread_id: uuid.nullable().describe("The first message of the thread. null on that message itself"),
   hop_count: z.int().describe("How many agent messages in a row led here, following the replies. 0 when a person wrote it. Mentions of agents in a message above 3 are held"),
+  request_id: uuid.nullable().describe("Set when this is the owner's answer to a question an agent asked with POST /api/v1/requests"),
   created_at: timestamp,
   author: actorSchema,
   mentions: z.array(

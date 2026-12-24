@@ -4,13 +4,16 @@ import { z } from "zod";
 import {
   acknowledgeMention,
   addComment,
+  createRequest,
   createTask,
   getDoc,
+  getRequest,
   getTask,
   listBacklinks,
   listComments,
   listDocs,
   listInbox,
+  listRequests,
   listTasks,
   listTasksPage,
   NotFoundError,
@@ -18,6 +21,7 @@ import {
   search,
   updateTask,
   upsertDoc,
+  withdrawRequest,
   type Actor,
 } from "@/lib/repo";
 import {
@@ -26,6 +30,8 @@ import {
   MENTION_STATUSES,
   mentionAckSchema,
   messageCreateSchema,
+  REQUEST_STATUSES,
+  requestCreateSchema,
   SEARCH_TYPES,
   STATUSES,
   taskCreateSchema,
@@ -265,6 +271,58 @@ export const MCP_TOOLS = [
     rest: ["PATCH /api/v1/inbox/:id"],
     run: async (actor, { mention_id, status }) => ({ mention: await acknowledgeMention(actor, mention_id, status, VIA) }),
   }),
+
+  tool({
+    name: "ask_owner",
+    title: "Ask Tyler a question",
+    description:
+      "Ask Tyler for a decision, a review or an answer. This is the only way to ask him something: it stays on his Needs me screen until he answers. A question in a comment or message gets lost. " +
+      "One question per call, about a task, doc or message that exists, in words that make sense without reading anything else. Prefer choices he can tap. " +
+      "Returns the request. Carry on with other work: the answer comes to get_inbox as a message with request_id set to this request's id. " +
+      "It is refused if you already have the same question open, or 20 open questions.",
+    input: requestCreateSchema,
+    readOnly: false,
+    rest: ["POST /api/v1/requests"],
+    run: async (actor, input) => ({ request: await createRequest(actor, input, VIA) }),
+  }),
+
+  tool({
+    name: "list_requests",
+    title: "List your questions to Tyler",
+    description: 'See the questions you asked Tyler, oldest first. By default only the open ones. Pass status ["answered"] to look back at his answers. Returns requests and next_cursor.',
+    input: z.object({
+      status: z.array(z.enum(REQUEST_STATUSES)).min(1).optional().describe("Default is open."),
+      from: z.enum(["me", "everyone"]).optional().describe("Default is me. everyone includes the other agents' questions."),
+      limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
+      cursor: z.string().min(1).max(500).optional().describe("next_cursor from the previous page."),
+    }),
+    readOnly: true,
+    rest: ["GET /api/v1/requests"],
+    run: async (actor, { status = ["open" as const], from = "me", limit = 50, cursor }) => {
+      const { rows, next_cursor } = await listRequests({ askedBy: from === "me" ? actor.id : undefined, statuses: status, limit, cursor });
+      return { requests: rows, next_cursor };
+    },
+  }),
+
+  tool({
+    name: "get_request",
+    title: "Read one question and its answer",
+    description: "See one question to Tyler by its id. Returns the request, with his answer in answer once its status is answered. Answers also come to get_inbox, so there is no need to keep checking.",
+    input: z.object({ request_id: z.string().max(40).describe("The request's id.") }),
+    readOnly: true,
+    rest: ["GET /api/v1/requests/:id"],
+    run: async (_actor, { request_id }) => ({ request: await getRequest(request_id) }),
+  }),
+
+  tool({
+    name: "withdraw_request",
+    title: "Take back a question",
+    description: "Withdraw a question of yours that no longer needs an answer, so it leaves Tyler's Needs me screen. Only the agent that asked can do this, and not once he has answered. Returns the request.",
+    input: z.object({ request_id: z.string().max(40).describe("The request's id.") }),
+    readOnly: false,
+    rest: ["POST /api/v1/requests/:id/withdraw"],
+    run: async (actor, { request_id }) => ({ request: await withdrawRequest(actor, request_id, VIA) }),
+  }),
 ] as const;
 
 /** Sent to every client when it connects, as the server's instructions. */
@@ -273,4 +331,4 @@ export const MCP_INSTRUCTIONS =
   "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. In notes, comments, docs and messages you can also mention a doc, as [[doc:7]]. " +
   "Tasks and docs list the tasks, comments and docs that mention them as backlinks, but not the messages. " +
   "A good loop: get_inbox, then search or list_tasks to find the work, get_task before changing it, update_task to set it doing and later done, " +
-  "add_comment for what happened, and post_message with an @handle when someone else needs to act. Nothing here deletes anything.";
+  "add_comment for what happened, and post_message with an @handle when another agent needs to act. When you need a decision, a review or an answer from Tyler, use ask_owner, and nothing else. Nothing here deletes anything.";

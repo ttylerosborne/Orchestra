@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, SearchType, Status, TriggerMode } from "../schemas";
+import type { AboutType, DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, RequestKind, RequestStatus, SearchType, Status, TriggerMode } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -52,6 +52,7 @@ export type Message = {
   reply_to_id: string | null;
   thread_id: string | null; // the top message of the thread, null on a top message
   hop_count: number;
+  request_id: string | null; // the question this answers, when Tyler answered one
   created_at: string;
   author: ActorRef;
   mentions: { id: string; status: MentionStatus; last_error: string | null; actor: ActorRef }[];
@@ -131,6 +132,7 @@ export type ChangeItems = {
   attachment: Attachment;
   doc: Omit<DocSummary, "list_name">;
   message: Message;
+  request: OwnerRequest;
 };
 
 /** One thing that changed. Item is null when it was deleted. */
@@ -152,10 +154,28 @@ export type DocVersion = { entry_id: number; body_md: string; replaced_at: strin
 
 export type Backlink = { type: "task" | "doc"; id: string; number: number; title: string };
 
-/** The agent replies the owner has not read: how many, and the id of the newest. */
-export type UnreadSummary = { count: number; newest: string | null };
+/** A question an agent asked the owner. */
+export type OwnerRequest = {
+  id: string;
+  kind: RequestKind;
+  question: string;
+  choices: string[];
+  status: RequestStatus;
+  answer: string | null;
+  about: { type: AboutType; id: string; number: number | null; title: string; deleted: boolean };
+  asked_by: ActorRef;
+  created_at: string;
+  answered_at: string | null;
+  answer_message_id: string | null;
+};
 
-export type TodayView = { date: string; agent_replies: Message[]; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
+/** With the reason when the agent was not told, for example because it is paused. */
+export type AnsweredRequest = OwnerRequest & { not_told: string | null };
+
+/** What waits for the owner: agent replies he has not read and questions he has not answered. How many, and the id of the newest. */
+export type UnreadSummary = { count: number; newest: string | null; open_requests: number; newest_request: string | null };
+
+export type TodayView = { date: string; open_requests: number; agent_replies: Message[]; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
 
 export type TaskFilter = {
   listId?: string;

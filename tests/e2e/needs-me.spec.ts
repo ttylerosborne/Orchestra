@@ -1,0 +1,203 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { createAgent, unique } from "./helpers";
+
+type Agent = Awaited<ReturnType<typeof createAgent>>;
+type Json = Record<string, unknown>;
+
+const card = (page: Page, question: string) => page.getByTestId("request").filter({ hasText: question });
+const answered = (page: Page, question: string) => page.getByTestId("answered-request").filter({ hasText: question });
+const count = (page: Page, isMobile: boolean) => page.getByRole("navigation", { name: isMobile ? "Tabs" : "Main" }).getByTestId("needs-me-count");
+
+async function createTask(request: APIRequestContext, agent: Agent, title = unique("Fix the gate")) {
+  const res = await request.post("/api/v1/tasks", { headers: agent.headers, data: { title } });
+  return (await res.json()).task as { id: string; number: number; title: string };
+}
+
+async function ask(request: APIRequestContext, agent: Agent, data: Json) {
+  const res = await request.post("/api/v1/requests", { headers: agent.headers, data });
+  expect(res.status(), await res.text()).toBe(201);
+  return (await res.json()).request as { id: string };
+}
+
+async function read(request: APIRequestContext, agent: Agent, id: string) {
+  return (await (await request.get(`/api/v1/requests/${id}`, { headers: agent.headers })).json()).request;
+}
+
+const inbox = async (request: APIRequestContext, agent: Agent, query = "") =>
+  (await (await request.get(`/api/v1/inbox${query}`, { headers: agent.headers })).json()).mentions;
+
+test("an agent asks yes or no, Tyler taps Yes, and the agent reads the answer", async ({ page, request, isMobile }) => {
+  const agent = await createAgent(page, "Gate Bot");
+  const other = await createAgent(page, "Bystander");
+  const task = await createTask(request, agent);
+  // A handle in the question is not Tyler calling that agent.
+  const question = `${unique("Buy a new latch?")} @${other.handle} thinks so`;
+  const openNow = async () => (await (await request.get("/api/v1/today", { headers: agent.headers })).json()).open_requests as number;
+  const before = await openNow(); // other tests leave some
+  const { id } = await ask(request, agent, { kind: "decide", question, about_type: "task", about_id: String(task.number) });
+
+  await page.goto("/");
+  await expect(count(page, isMobile)).toHaveText(`${before + 1} open`);
+  await page.getByTestId("needs-me-banner").click();
+  await expect(page.getByRole("heading", { name: "Needs me" })).toBeVisible();
+  const decide = page.getByTestId("needs-me-decide");
+  await expect(decide.getByTestId("request").filter({ hasText: question })).toBeVisible();
+  await expect(card(page, question).getByRole("link", { name: task.title })).toHaveAttribute("href", `/tasks/${task.id}`);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await card(page, question).getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(card(page, question)).toHaveCount(0);
+  await expect(answered(page, question)).toContainText("Yes");
+  await expect(count(page, isMobile)).toHaveText(before ? [`${before} open`] : []);
+  expect(await openNow()).toBe(before);
+
+  const now = await read(request, agent, id);
+  expect(now).toMatchObject({ status: "answered", answer: "Yes", answered_at: expect.any(String) });
+  const [mention, ...rest] = await inbox(request, agent);
+  expect(rest).toEqual([]);
+  expect(mention.message).toMatchObject({ id: now.answer_message_id, request_id: id, author: { kind: "human" } });
+  expect(mention.message.body_md).toContain("Yes");
+  expect(mention.message.body_md).toContain(question);
+  expect(await inbox(request, other)).toEqual([]);
+
+  await page.goto(`/tasks/${task.id}`);
+  await expect(answered(page, question)).toContainText("Yes");
+  const history = page.getByTestId("history-item");
+  await expect(history.filter({ hasText: "Gate Bot asked Tyler a question via API" })).toHaveCount(1);
+  await expect(history.filter({ hasText: 'answered "Yes"' })).toHaveCount(1);
+  const { activity } = await (await request.get(`/api/v1/tasks/${task.number}/activity`, { headers: agent.headers })).json();
+  const about = activity.filter((a: { entity_type: string }) => a.entity_type === "request");
+  expect(about.map((a: { actor: { kind: string }; via: string }) => [a.actor.kind, a.via])).toEqual([["human", "web"], ["agent", "api"]]);
+});
+
+test("questions are grouped, and a review of a doc and a free answer about a message work", async ({ page, request }) => {
+  const agent = await createAgent(page, "Writer Bot");
+  const docTitle = unique("Launch plan");
+  const { doc } = await (await request.post("/api/v1/docs", { headers: agent.headers, data: { title: docTitle } })).json();
+  const { message } = await (await request.post("/api/v1/messages", { headers: agent.headers, data: { body_md: unique("Shelf day") } })).json();
+  const [review, open] = [unique("Is the plan right?"), unique("How tall is the shelf?")];
+  await ask(request, agent, { kind: "review", question: review, about_type: "doc", about_id: String(doc.number) });
+  const free = await ask(request, agent, { kind: "answer", question: open, about_type: "message", about_id: message.id });
+
+  await page.goto("/needs-me");
+  await expect(page.getByTestId("needs-me-review").getByText(review)).toBeVisible();
+  await expect(card(page, review).getByRole("button")).toHaveText(["Approve", "Needs changes", "Answer"]);
+  await expect(card(page, open).getByRole("button")).toHaveText(["Answer"]);
+  await card(page, open).getByLabel("Your answer").fill("Two meters");
+  await card(page, open).getByLabel("Your answer").press("Enter");
+  await expect(answered(page, open)).toContainText("Two meters");
+  expect(await read(request, agent, free.id)).toMatchObject({ answer: "Two meters", about: { type: "message", id: message.id } });
+  // It lands in the thread of the message it is about.
+  const [mention] = await inbox(request, agent);
+  expect(mention.message.reply_to_id).toBe(message.id);
+
+  // On the doc itself too.
+  await page.goto(`/docs/${doc.id}`);
+  await card(page, review).getByRole("button", { name: "Needs changes" }).click();
+  await expect(answered(page, review)).toContainText("Needs changes");
+  await expect(page.getByTestId("history-item").filter({ hasText: 'answered "Needs changes"' })).toHaveCount(1);
+});
+
+test("an agent cannot answer its own question, or touch another agent's", async ({ page, request }) => {
+  const agent = await createAgent(page, "Eager Bot");
+  const other = await createAgent(page, "Nosy Bot");
+  const task = await createTask(request, agent);
+  const { id } = await ask(request, agent, { kind: "decide", question: "May I?", about_type: "task", about_id: task.id });
+  for (const [method, path] of [["PATCH", ""], ["PUT", ""], ["POST", ""], ["POST", "/answer"], ["DELETE", ""]]) {
+    const res = await request.fetch(`/api/v1/requests/${id}${path}`, { method, headers: agent.headers, data: { status: "answered", answer: "Yes" } });
+    expect([404, 405], `${method} ${path}`).toContain(res.status());
+  }
+  const sneaky = await request.post("/api/v1/requests", {
+    headers: agent.headers,
+    data: { kind: "decide", question: "Already fine?", about_type: "task", about_id: task.id, status: "answered", answer: "Yes" },
+  });
+  expect((await sneaky.json()).request).toMatchObject({ status: "open", answer: null });
+  // Withdrawing takes no answer along.
+  expect((await request.post(`/api/v1/requests/${id}/withdraw`, { headers: other.headers })).status()).toBe(404);
+  expect(await read(request, agent, id)).toMatchObject({ status: "open", answer: null });
+  const withdrawn = await request.post(`/api/v1/requests/${id}/withdraw`, { headers: agent.headers, data: { answer: "Yes" } });
+  expect((await withdrawn.json()).request).toMatchObject({ status: "withdrawn", answer: null });
+});
+
+test("a question withdrawn while Tyler looks at it says so, and one that was answered can't be withdrawn", async ({ page, request }) => {
+  const agent = await createAgent(page, "Fickle Bot");
+  const task = await createTask(request, agent);
+  const [gone, kept] = [unique("Never mind?"), unique("Keep it?")];
+  const first = await ask(request, agent, { kind: "decide", question: gone, about_type: "task", about_id: task.id });
+  const second = await ask(request, agent, { kind: "decide", question: kept, about_type: "task", about_id: task.id });
+  await page.goto("/needs-me");
+  await expect(card(page, gone)).toBeVisible();
+  await request.post(`/api/v1/requests/${first.id}/withdraw`, { headers: agent.headers });
+  await card(page, gone).getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(card(page, gone)).toHaveCount(0);
+  expect(await read(request, agent, first.id)).toMatchObject({ status: "withdrawn", answer: null });
+  expect(await inbox(request, agent)).toEqual([]);
+
+  await card(page, kept).getByRole("button", { name: "No", exact: true }).click();
+  await expect(answered(page, kept)).toBeVisible();
+  expect((await request.post(`/api/v1/requests/${second.id}/withdraw`, { headers: agent.headers })).status()).toBe(409);
+});
+
+test("a new question appears while the page is open, and a half-written answer stays", async ({ page, request }) => {
+  const agent = await createAgent(page, "Late Bot");
+  const task = await createTask(request, agent);
+  const [first, second] = [unique("First?"), unique("Second?")];
+  await ask(request, agent, { kind: "answer", question: first, about_type: "task", about_id: task.id });
+  await page.goto("/needs-me");
+  await card(page, first).getByLabel("Your answer").fill("Well, it");
+  await ask(request, agent, { kind: "answer", question: second, about_type: "task", about_id: task.id });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(card(page, second)).toBeVisible();
+  await expect(card(page, first).getByLabel("Your answer")).toHaveValue("Well, it");
+});
+
+test("asking needs something that exists, isn't repeated, and stops at 20", async ({ page, request }) => {
+  const agent = await createAgent(page, "Chatty Bot");
+  const task = await createTask(request, agent);
+  const data = { kind: "decide", question: "Now?", about_type: "task", about_id: task.id };
+  const status = async (extra: Json) => (await request.post("/api/v1/requests", { headers: agent.headers, data: { ...data, ...extra } })).status();
+  for (const about of [
+    { about_type: "task", about_id: "999999" },
+    { about_type: "doc", about_id: "999999" },
+    { about_type: "message", about_id: "not-an-id" },
+    { about_type: "message", about_id: task.id },
+  ]) {
+    expect(await status(about), JSON.stringify(about)).toBe(404);
+  }
+  const both = await Promise.all([status({}), status({})]);
+  expect(both.sort()).toEqual([201, 409]);
+  for (let i = 1; i < 20; i++) expect(await status({ question: `Now ${i}?` })).toBe(201);
+  expect(await status({ question: "One more?" })).toBe(409);
+  const { requests } = await (await request.get("/api/v1/requests", { headers: agent.headers })).json();
+  expect(requests).toHaveLength(20);
+  for (const { id } of requests) await request.post(`/api/v1/requests/${id}/withdraw`, { headers: agent.headers });
+  expect(await status({ question: "One more?" })).toBe(201);
+});
+
+test("a question about a task that was deleted since can still be answered", async ({ page, request }) => {
+  const agent = await createAgent(page, "Tidy Bot");
+  const task = await createTask(request, agent);
+  const question = unique("Still needed?");
+  await ask(request, agent, { kind: "decide", question, about_type: "task", about_id: task.id });
+  await request.delete(`/api/v1/tasks/${task.id}`, { headers: agent.headers });
+  await page.goto("/needs-me");
+  await expect(card(page, question)).toContainText("(deleted)");
+  await expect(card(page, question).getByRole("link")).toHaveCount(0);
+  await card(page, question).getByRole("button", { name: "No", exact: true }).click();
+  await expect(answered(page, question)).toBeVisible();
+});
+
+test("Tyler sees when a paused agent did not get the answer, and the agent can still read it", async ({ page, request }) => {
+  const agent = await createAgent(page, "Sleepy Bot");
+  const task = await createTask(request, agent);
+  const question = unique("Wake you?");
+  const { id } = await ask(request, agent, { kind: "decide", question, about_type: "task", about_id: task.id });
+  await page.goto("/settings");
+  await page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByRole("button", { name: /^Pause/ }).click();
+  await expect(page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByRole("button", { name: /^Resume/ })).toBeVisible();
+  await page.goto("/needs-me");
+  await card(page, question).getByRole("button", { name: "No", exact: true }).click();
+  await expect(answered(page, question)).toContainText(`@${agent.handle} was not told: @${agent.handle} is paused`);
+  expect(await read(request, agent, id)).toMatchObject({ answer: "No" });
+});

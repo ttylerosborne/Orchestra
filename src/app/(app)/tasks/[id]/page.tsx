@@ -8,6 +8,7 @@ import { Backlinks } from "@/components/Backlinks";
 import { CommentForm } from "@/components/CommentForm";
 import { DueChip } from "@/components/DueChip";
 import { Files } from "@/components/Files";
+import { Requests } from "@/components/Requests";
 import { Markdown } from "@/components/Markdown";
 import { NotesEditor } from "@/components/NotesEditor";
 import { ParentForm } from "@/components/ParentForm";
@@ -15,10 +16,12 @@ import { QuickAdd } from "@/components/QuickAdd";
 import { SortableTasks } from "@/components/SortableTasks";
 import { CHIP_EMPTY, PRIORITY_STYLE, STATUS_STYLE } from "@/components/TaskRow";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
-import { attachmentIds, getTask, listActivity, listBacklinks, listComments, listFiles, listLists, listTasks, NotFoundError, resolveRefs, type Activity } from "@/lib/repo";
+import { attachmentIds, getTask, listActivity, listBacklinks, listComments, listFiles, listLists, listRequestsAbout, listTasks, NotFoundError, resolveRefs, type Activity } from "@/lib/repo";
+import { describeRequest } from "@/lib/request-text";
 import { PRIORITIES, STATUSES, STATUS_LABEL } from "@/lib/schemas";
 
 function describe(a: Activity): string {
+  if (a.entity_type === "request") return describeRequest(a);
   if (a.entity_type === "attachment") return a.action === "created" ? "attached a file" : a.action === "deleted" ? "removed a file" : "updated a file";
   if (a.action === "created") return a.entity_type === "comment" ? "commented" : `created this ${a.entity_type === "task" ? "task" : a.entity_type}`;
   if (a.action === "deleted") return "deleted this";
@@ -57,7 +60,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const today = todayInOwnerTz();
-  const [subtasks, comments, lists, parent, siblings, files, fileIds] = await Promise.all([
+  const [subtasks, comments, lists, parent, siblings, files, fileIds, requests] = await Promise.all([
     task.parent_id ? Promise.resolve([]) : listTasks({ parentId: task.id, sort: "manual", limit: 500 }),
     listComments(task.id),
     listLists(),
@@ -67,12 +70,13 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       : listTasks({ listId: task.list_id, parentId: null, statuses: ["todo", "doing", "waiting"], sort: "manual", limit: 500 }),
     listFiles({ type: "task", id: task.id }),
     attachmentIds({ type: "task", id: task.id }),
+    listRequestsAbout("task", task.id),
   ]);
   const candidates = siblings.filter((t) => t.id !== task.id).map((t) => ({ id: t.id, title: t.title }));
   const [activity, backlinks, refs] = await Promise.all([
-    listActivity([task.id, ...comments.map((c) => c.id), ...fileIds]),
+    listActivity([task.id, ...comments.map((c) => c.id), ...fileIds, ...requests.map((r) => r.id)]),
     listBacklinks("task", task.id),
-    resolveRefs([task.notes_md, ...comments.map((c) => c.body_md)]),
+    resolveRefs([task.notes_md, ...comments.map((c) => c.body_md), ...requests.map((r) => r.question)]),
   ]);
 
   return (
@@ -159,6 +163,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           </form>
         )}
       </div>
+
+      <Requests requests={requests} refs={refs} />
 
       <section className="mt-6">
         <h2 className="section-title">Notes</h2>

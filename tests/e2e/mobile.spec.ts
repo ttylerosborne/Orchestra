@@ -19,7 +19,8 @@ test("phone layout uses the bottom tab bar", async ({ page, isMobile }) => {
   await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
   await tabs.getByRole("link", { name: "Lists" }).click();
   await expect(page.getByRole("heading", { name: "Lists" })).toBeVisible();
-  await tabs.getByRole("link", { name: "Settings" }).click();
+  await tabs.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Agents & settings" })).toBeVisible();
 });
 
@@ -32,9 +33,9 @@ test("text inputs are 16px so iPhone Safari doesn't zoom", async ({ page }) => {
 test("the tab bar shows which screen is open, and every tab is big enough to tap", async ({ page, isMobile }) => {
   test.skip(!isMobile, "phone only");
   const tabs = page.getByRole("navigation", { name: "Tabs" });
-  const names = ["Today", "Feed", "Lists", "Docs", "Search", "Settings"];
-  // Settings has the longest name, so it leaves the least room for the other tabs.
-  for (const path of ["/docs", "/settings"]) {
+  const names = ["Today", "Needs me", "Feed", "Lists", "Docs", "Search"];
+  // Needs me has the longest name, so it leaves the least room for the other tabs.
+  for (const path of ["/docs", "/needs-me"]) {
     await page.goto(path);
     await expect(tabs.locator('[aria-current="page"]')).toHaveCount(1);
     for (const name of names) {
@@ -43,12 +44,14 @@ test("the tab bar shows which screen is open, and every tab is big enough to tap
       expect(box!.width, `${name} on ${path}`).toBeGreaterThanOrEqual(44);
     }
   }
-  await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  // The smallest phones drop the open tab's name so that every tab stays wide enough.
-  await page.setViewportSize({ width: 320, height: 568 });
-  for (const name of names) {
-    const box = await tabs.getByRole("link", { name, exact: true }).boundingBox();
-    expect(box!.width, `${name} at 320px`).toBeGreaterThanOrEqual(44);
+  await expect(tabs.getByRole("link", { name: "Needs me" })).toHaveAttribute("aria-current", "page");
+  // Smaller phones drop the open tab's name so that every tab stays wide enough.
+  for (const width of [320, 375, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const name of names) {
+      const box = await tabs.getByRole("link", { name, exact: true }).boundingBox();
+      expect(box!.width, `${name} at ${width}px`).toBeGreaterThanOrEqual(44);
+    }
   }
 });
 

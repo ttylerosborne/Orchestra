@@ -5,6 +5,7 @@ import { docSummarySchema } from "./docs";
 import { fileSchema } from "./files";
 import { listSchema } from "./lists";
 import { messageSchema } from "./messages";
+import { requestSchema } from "./requests";
 import { actorSchema, timestamp, uuid } from "./shared";
 import { commentSchema, taskSchema } from "./tasks";
 import type { Operations } from "./types";
@@ -27,6 +28,7 @@ const changeSchema = z.discriminatedUnion("type", [
   entry("attachment", fileSchema),
   entry("doc", docSummarySchema.omit({ list_name: true })),
   entry("message", messageSchema),
+  entry("request", requestSchema),
 ]) satisfies z.ZodType<Change>;
 
 export const changeComponents = { Change: changeSchema };

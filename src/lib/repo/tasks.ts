@@ -8,7 +8,7 @@ import { defaultListId, requireOpenList } from "./lists";
 import { fetchPage, type Page, type Sort } from "./page";
 import { positionAfter } from "./position";
 import type { Actor, DeletedTask, Task, TaskFilter, TodayView } from "./types";
-import { unreadReplies } from "./unread";
+import { unreadReplies, unreadSummary } from "./unread";
 
 const TASK_SELECT = `
   t.id, t.number::int as number, t.list_id, l.name as list_name, t.parent_id, t.title, t.notes_md, t.status, t.priority,
@@ -215,7 +215,8 @@ export async function restoreTask(actor: Actor, ref: string, via: Via): Promise<
 /** Each task shows once, in the first group it fits. */
 export async function todayView(today = todayInOwnerTz()): Promise<TodayView> {
   const open: Status[] = ["todo", "doing", "waiting"];
-  const [agent_replies, overdue, due_today, doing, waiting] = await Promise.all([
+  const [{ open_requests }, agent_replies, overdue, due_today, doing, waiting] = await Promise.all([
+    unreadSummary(),
     unreadReplies(),
     listTasks({ statuses: open, dueOnOrBefore: shiftDate(today, -1) }),
     listTasks({ statuses: open, due: "today" }),
@@ -225,6 +226,7 @@ export async function todayView(today = todayInOwnerTz()): Promise<TodayView> {
   const shown = new Set([...overdue, ...due_today].map((t) => t.id));
   return {
     date: today,
+    open_requests,
     agent_replies,
     overdue,
     due_today,

@@ -7,6 +7,7 @@ import { docsById } from "./docs";
 import { filesById } from "./files";
 import { listsById } from "./lists";
 import { messagesById } from "./messages";
+import { requestsById } from "./requests";
 import { tasksById } from "./tasks";
 import type { ActorRef, Change, ChangeItems } from "./types";
 
@@ -22,6 +23,7 @@ const LOAD: { [T in ChangeType]: (ids: string[]) => Promise<ChangeItems[T][]> } 
   attachment: filesById,
   doc: async (ids) => (await docsById(ids)).map((d) => omit(d, "list_name")),
   message: async (ids) => [...(await messagesById(ids)).values()],
+  request: requestsById,
 };
 
 type Row = { log_id: number; type: ChangeType; id: string; is_new: boolean; via: Change["via"]; changed_at: string; actor: ActorRef };

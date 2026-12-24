@@ -8,5 +8,6 @@ export * from "./docs";
 export * from "./lists";
 export * from "./messages";
 export * from "./paging";
+export * from "./requests";
 export * from "./search";
 export * from "./tasks";

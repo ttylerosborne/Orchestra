@@ -76,6 +76,7 @@ export async function sendTestWebhook(owner: Actor, id: string): Promise<SendRes
         reply_to_id: null,
         thread_id: null,
         hop_count: 0,
+        request_id: null,
         created_at: now,
         author: person(owner),
         mentions: [{ id: mentionId, status: "pending", last_error: null, actor: person({ ...agent, id, kind: "agent" }) }],

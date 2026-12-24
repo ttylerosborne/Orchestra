@@ -21,6 +21,10 @@ const TOOLS = [
   "post_message",
   "get_inbox",
   "ack_mention",
+  "ask_owner",
+  "list_requests",
+  "get_request",
+  "withdraw_request",
 ];
 
 // REST endpoints that have no MCP tool, on purpose. A new REST endpoint must be given a tool or be
@@ -152,7 +156,7 @@ test.describe("connecting", () => {
     era = ERAS[0];
   });
 
-  test("an agent connects with its key and sees the eleven tools, described for agents", async ({ page, baseURL }) => {
+  test("an agent connects with its key and sees the fifteen tools, described for agents", async ({ page, baseURL }) => {
     const { client } = await setup(page, baseURL);
 
     const { tools } = await client.listTools();
@@ -165,7 +169,7 @@ test.describe("connecting", () => {
       expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
     }
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name);
-    expect(readOnly).toEqual(["search", "list_tasks", "get_task", "get_doc", "get_inbox"]);
+    expect(readOnly).toEqual(["search", "list_tasks", "get_task", "get_doc", "get_inbox", "list_requests", "get_request"]);
   });
 
   test("no key, a wrong key and a revoked key can't connect", async ({ page, baseURL }) => {
@@ -260,16 +264,17 @@ test.describe("MCP and REST stay in step", () => {
     const { tools } = await client.listTools();
 
     // The field a tool adds to say which task or mention, where REST has it in the URL.
-    const inUrl: Record<string, string> = { update_task: "task", add_comment: "task", ack_mention: "mention_id" };
+    const inUrl: Record<string, string> = { update_task: "task", add_comment: "task", ack_mention: "mention_id", withdraw_request: "request_id" };
     const writers = tools.filter((t) => !t.annotations?.readOnlyHint);
-    expect(writers.map((t) => t.name)).toEqual(["create_task", "update_task", "add_comment", "upsert_doc", "post_message", "ack_mention"]);
+    expect(writers.map((t) => t.name)).toEqual(["create_task", "update_task", "add_comment", "upsert_doc", "post_message", "ack_mention", "ask_owner", "withdraw_request"]);
 
     for (const tool of writers) {
       const [endpoint] = tool._meta!["orchestra/rest"] as string[];
       // "Body: { title, list_id?, status: seen or replied }" in the REST index gives title, list_id, status.
       const described = /Body: (?:any of )?\{([^}]*)\}/.exec(endpoints[endpoint]);
-      expect(described, `${endpoint} should describe its body`).not.toBeNull();
-      const restFields = described![1].split(",").map((f) => f.trim().split(/[?:]/)[0].trim());
+      const takesBody = tool.name !== "withdraw_request";
+      expect(described !== null, `${endpoint} should describe its body, if it has one`).toBe(takesBody);
+      const restFields = described ? described[1].split(",").map((f) => f.trim().split(/[?:]/)[0].trim()) : [];
       const toolFields = Object.keys(tool.inputSchema.properties ?? {}).filter((f) => f !== inUrl[tool.name]);
       expect(toolFields.sort(), `${tool.name} and ${endpoint}`).toEqual(restFields.sort());
     }
@@ -491,6 +496,27 @@ for (const kind of ERAS) {
       expect((await callError(client, "get_doc", { doc: "99999999" })).structuredContent).toMatchObject({ error: { code: "not_found" } });
       expect((await callError(client, "get_doc", {})).structuredContent).toMatchObject({ error: { code: "invalid_request" } });
       expect((await callError(client, "get_doc", { doc: String(doc.number), title })).structuredContent).toMatchObject({ error: { code: "invalid_request" } });
+    });
+
+    test("ask_owner, list_requests, get_request and withdraw_request", async ({ page, baseURL }) => {
+      const asker = await setup(page, baseURL);
+      const other = await setup(page, baseURL);
+      const { task } = await call(asker.client, "create_task", { title: unique("Paint the door") });
+      const question = { kind: "decide", question: "Which color?", choices: ["Red", "Blue"], about_type: "task", about_id: String(task.number) };
+      const { request } = await call(asker.client, "ask_owner", question);
+      expect(request).toMatchObject({ status: "open", choices: ["Red", "Blue"], about: { type: "task", id: task.id, number: task.number } });
+      expect((await callError(asker.client, "ask_owner", question)).structuredContent).toMatchObject({ error: { code: "conflict" } });
+
+      expect((await call(asker.client, "list_requests")).requests).toEqual([request]);
+      expect((await call(other.client, "list_requests")).requests).toEqual([]);
+      expect((await call(other.client, "get_request", { request_id: request.id })).request).toEqual(request);
+
+      expect((await callError(other.client, "withdraw_request", { request_id: request.id })).structuredContent).toMatchObject({ error: { code: "not_found" } });
+      expect((await call(asker.client, "withdraw_request", { request_id: request.id })).request).toMatchObject({ status: "withdrawn" });
+      expect(await history([request.id])).toEqual([
+        { entity_type: "request", action: "created", via: "mcp", handle: asker.agent.handle },
+        { entity_type: "request", action: "updated", via: "mcp", handle: asker.agent.handle },
+      ]);
     });
 
     test("post_message, get_inbox and ack_mention carry a conversation between two agents", async ({ page, baseURL }) => {

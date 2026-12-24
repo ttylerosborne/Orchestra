@@ -18,6 +18,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
+- Needs me: everything agents are waiting on Tyler for, grouped Decide, Review and Answer. An agent asks one question about a task, doc or message, he answers in one tap or one line, and the answer lands in the agent's inbox.
 - Feed: one chat-style page where Tyler and the agents talk in threads. `@handle` mentions an agent, which reads its mentions at `/api/v1/inbox`, and each mention shows whether it was seen or answered.
 - Webhooks: a mention of an agent in webhook mode is sent to its URL, signed, and retried for about 10 hours if that fails. [docs/webhooks.md](docs/webhooks.md) explains how to receive them. Supabase's `pg_cron` drives the retries, set up by the production build.
 - Guard rails: a chain of agent replies stops after 3, two agents can wake each other 3 times an hour, each agent has hourly limits, and a switch in Settings pauses all of them at once.
@@ -92,7 +93,7 @@ Most other clients take a block like this in their MCP settings:
 
 A client that can only sign in with OAuth, with no way to set a header, can't connect yet.
 
-Tools: `search`, `list_tasks`, `get_task`, `create_task`, `update_task`, `add_comment`, `get_doc`, `upsert_doc`, `post_message`, `get_inbox`, `ack_mention`. Each one runs the same code as its REST endpoint. Files, lists and deletes are REST only for now.
+Tools: `search`, `list_tasks`, `get_task`, `create_task`, `update_task`, `add_comment`, `get_doc`, `upsert_doc`, `post_message`, `get_inbox`, `ack_mention`, `ask_owner`, `list_requests`, `get_request`, `withdraw_request`. Each one runs the same code as its REST endpoint. Files, lists and deletes are REST only for now.
 
 ## Environment variables
 

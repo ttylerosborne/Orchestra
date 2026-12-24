@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { SettingsLink } from "@/components/Nav";
+import { NeedsMeBanner } from "@/components/NeedsMeBanner";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
-import { KeepRepliesFresh } from "@/components/UnreadReplies";
+import { KeepFresh } from "@/components/UnreadReplies";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { listLists, todayView, type Message, type Task } from "@/lib/repo";
 
@@ -59,12 +61,18 @@ export default async function TodayPage() {
   const heading = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Today</h1>
-      <p className="text-sm text-zinc-500">{heading}</p>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Today</h1>
+          <p className="text-sm text-zinc-500">{heading}</p>
+        </div>
+        <SettingsLink />
+      </div>
       <div className="mt-4">
         <QuickAdd placeholder={lists.length ? `Add to ${lists[0].name}` : "Add a task to Inbox"} />
       </div>
-      <KeepRepliesFresh shown={{ count: view.agent_replies.length, newest: view.agent_replies.at(-1)?.id ?? null }} />
+      <NeedsMeBanner />
+      <KeepFresh shown={{ count: view.agent_replies.length, newest: view.agent_replies.at(-1)?.id ?? null }} />
       <AgentReplies messages={view.agent_replies} />
       <Section title="Overdue" tasks={view.overdue} today={today} testId="section-overdue" />
       <Section title="Due today" tasks={view.due_today} today={today} testId="section-due-today" />

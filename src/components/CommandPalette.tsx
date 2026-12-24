@@ -292,6 +292,7 @@ function Jump({ lists, go, open }: { lists: NavList[]; go: (href: string) => voi
     { id: "new-task", label: "New task", keywords: "add create todo", hint: "N", run: () => open("task") },
     { id: "new-doc", label: "New doc", keywords: "add create document page", run: () => open("doc") },
     { id: "go-today", label: "Go to Today", keywords: "home", run: () => go("/") },
+    { id: "go-needs-me", label: "Go to Needs me", keywords: "questions decide review answer inbox", run: () => go("/needs-me") },
     { id: "go-feed", label: "Go to Feed", keywords: "chat messages", run: () => go("/feed") },
     { id: "go-docs", label: "Go to Docs", keywords: "documents", run: () => go("/docs") },
     { id: "go-search", label: "Go to Search", hint: "/", run: () => go("/search") },

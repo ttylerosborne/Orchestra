@@ -8,6 +8,7 @@ import { linkComponents } from "./links";
 import { listComponents, listOperations } from "./lists";
 import { messageComponents, messageOperations } from "./messages";
 import { metaOperations } from "./meta";
+import { requestComponents, requestOperations } from "./requests";
 import { searchComponents, searchOperations } from "./search";
 import { sharedComponents } from "./shared";
 import { taskComponents, taskOperations } from "./tasks";
@@ -20,6 +21,7 @@ export const operations = {
   ...fileOperations,
   ...docOperations,
   ...messageOperations,
+  ...requestOperations,
   ...searchOperations,
   ...changeOperations,
   ...usageOperations,
@@ -34,6 +36,7 @@ const components = {
   ...docComponents,
   ...linkComponents,
   ...messageComponents,
+  ...requestComponents,
   ...searchComponents,
   ...changeComponents,
   ...usageComponents,
