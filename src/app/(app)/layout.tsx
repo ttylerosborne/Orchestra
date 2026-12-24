@@ -2,11 +2,11 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { Sidebar, TabBar } from "@/components/Nav";
 import { UnreadProvider } from "@/components/UnreadReplies";
 import { requireOwner } from "@/lib/auth";
-import { countUnreadReplies, listLists } from "@/lib/repo";
+import { listLists, unreadSummary } from "@/lib/repo";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireOwner();
-  const [lists, unread] = await Promise.all([listLists(), countUnreadReplies()]);
+  const [lists, unread] = await Promise.all([listLists(), unreadSummary()]);
   return (
     <UnreadProvider initial={unread}>
       <div className="flex min-h-dvh">

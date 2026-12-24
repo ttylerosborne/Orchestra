@@ -14,6 +14,9 @@ const POLL_MS = 4000;
 
 const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
 
+/** A window can be on screen while he works in another one. Phones show one app at a time. */
+const isLooking = () => document.visibilityState === "visible" && (document.hasFocus() || window.matchMedia("(pointer: coarse)").matches);
+
 /** Adds or updates threads, the most recently active last. */
 function mergeThreads(old: FeedThread[], fresh: FeedThread[]): FeedThread[] {
   const byId = new Map(old.map((t) => [t.message.id, t]));
@@ -86,6 +89,7 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
         </span>
         {author.kind === "agent" && <span className="chip bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">agent</span>}
         <span>{message.when}</span>
+        {message.unread && <span className="chip bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">new</span>}
       </div>
       <div className="break-words">
         <Markdown refs={message.refs} plugins={plugins}>{message.body_md}</Markdown>
@@ -122,26 +126,25 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   const heightBeforeOlder = useRef<number | null>(null);
   const latest = useRef(initial.threads);
   const { markRead } = useUnread();
-  const readUpTo = useRef<string | null>(null);
+  const marked = useRef(new Set<string>());
 
   const toBottom = useCallback(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
-  /** Tells the server how far Tyler has read, once per message. */
-  const read = useCallback(
-    (messageId: string | undefined) => {
-      if (!messageId || messageId === readUpTo.current || document.visibilityState !== "visible") return;
-      readUpTo.current = messageId;
-      markRead(messageId).catch(() => (readUpTo.current = null)); // the next refresh tries again
-    },
-    [markRead],
-  );
-  const readAll = useCallback(() => {
-    const newest = latest.current.at(-1);
-    read((newest?.replies.at(-1) ?? newest?.message)?.id);
-  }, [read]);
+  /** Marks what he has seen as read: the message he opened, and all that is loaded once he is at the bottom. */
+  const markSeen = useCallback(() => {
+    if (!isLooking()) return;
+    const ids = latest.current
+      .flatMap((t) => [t.message, ...t.replies])
+      .filter((m) => m.unread && !marked.current.has(m.id) && (atBottom.current || m.id === focus))
+      .map((m) => m.id);
+    if (!ids.length) return;
+    ids.forEach((id) => marked.current.add(id));
+    // After a failure, the next refresh tries again.
+    markRead(ids).catch(() => ids.forEach((id) => marked.current.delete(id)));
+  }, [focus, markRead]);
 
   const refresh = useCallback(async () => {
     const page = await getJson<FeedPage>("/feed/data").catch(() => null);
@@ -197,12 +200,6 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
     atBottom.current = isAtBottom(el);
   }, [focus]);
 
-  // Opened on one message, the ones after it stay unread until he gets to the bottom.
-  useEffect(() => read(focus), [focus, read]);
-  useEffect(() => {
-    if (atBottom.current) readAll();
-  }, [threads, readAll]);
-
   // Keep the reader's place: at the bottom when they were there, or on the same message when older ones load above.
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -212,6 +209,13 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
       heightBeforeOlder.current = null;
     } else if (atBottom.current) toBottom();
   }, [threads, toBottom]);
+
+  // Every refresh sets new threads, so this also runs a few seconds after he comes back to the window.
+  useEffect(() => {
+    markSeen();
+    window.addEventListener("focus", markSeen);
+    return () => window.removeEventListener("focus", markSeen);
+  }, [threads, markSeen]);
 
   // The same when the keyboard opens or the composer grows.
   useEffect(() => {
@@ -280,7 +284,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
             atBottom.current = isAtBottom(el);
             if (atBottom.current) {
               setHasNew(false);
-              readAll();
+              markSeen();
             }
             if (el.scrollTop < 200) void loadOlder();
           }}

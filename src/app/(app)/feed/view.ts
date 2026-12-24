@@ -1,10 +1,10 @@
 import "server-only";
 import { formatTimestamp } from "@/lib/dates";
 import { parseRefs, refKey, type Ref, type RefMap } from "@/lib/refs";
-import { findTargets, listThreads, type Message } from "@/lib/repo";
+import { findTargets, listThreads, unreadAmong, type Message } from "@/lib/repo";
 
 // Times are formatted here because the owner's time zone is a server setting.
-export type FeedMessage = Pick<Message, "id" | "body_md" | "author" | "mentions"> & { when: string; refs: RefMap };
+export type FeedMessage = Pick<Message, "id" | "body_md" | "author" | "mentions"> & { when: string; refs: RefMap; unread: boolean };
 export type FeedThread = { message: FeedMessage; replies: FeedMessage[]; last_activity_at: string };
 export type FeedPage = { threads: FeedThread[]; next_cursor: string | null };
 
@@ -21,20 +21,22 @@ function refsIn({ id, body_md }: Message): Ref[] {
   return refs;
 }
 
-const view = (m: Message, known: RefMap): FeedMessage => ({
+const view = (m: Message, known: RefMap, unread: Set<string>): FeedMessage => ({
   id: m.id,
   body_md: m.body_md,
   author: m.author,
   mentions: m.mentions,
   when: formatTimestamp(m.created_at),
+  unread: unread.has(m.id),
   refs: Object.fromEntries(refsIn(m).map(refKey).filter((key) => Object.hasOwn(known, key)).map((key) => [key, known[key]])),
 });
 
 export async function feedPage(before?: string): Promise<FeedPage> {
   const { threads, next_cursor } = await listThreads({ before, limit: 20 });
-  const refs = await findTargets(threads.flatMap((t) => [t.message, ...t.replies]).flatMap(refsIn));
+  const messages = threads.flatMap((t) => [t.message, ...t.replies]);
+  const [refs, unread] = await Promise.all([findTargets(messages.flatMap(refsIn)), unreadAmong(messages.map((m) => m.id))]);
   return {
-    threads: threads.map((t) => ({ message: view(t.message, refs), replies: t.replies.map((r) => view(r, refs)), last_activity_at: t.last_activity_at })),
+    threads: threads.map((t) => ({ message: view(t.message, refs, unread), replies: t.replies.map((r) => view(r, refs, unread)), last_activity_at: t.last_activity_at })),
     next_cursor,
   };
 }

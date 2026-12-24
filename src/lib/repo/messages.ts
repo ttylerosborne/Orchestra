@@ -6,6 +6,7 @@ import { NotFoundError } from "./errors";
 import { agentsPaused, checkPostLimit, hopsFor, lockAgents, reasonToHold } from "./guards";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
+import { noteReplyToOwner } from "./unread";
 import { queueWebhooks } from "./webhooks";
 
 const MESSAGE_SELECT = `
@@ -113,6 +114,7 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
         values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
     }
     if (named.length) await queueWebhooks(sql, row.id);
+    await noteReplyToOwner(sql, row.id);
     if (parent) {
       await sql`
         update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}

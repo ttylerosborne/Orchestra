@@ -59,7 +59,7 @@ function Icon({ name }: { name: string }) {
 
 /** Unread agent replies. */
 function FeedCount({ id, className }: { id?: string; className: string }) {
-  const { count } = useUnread();
+  const { count } = useUnread().summary;
   if (!count) return null;
   return (
     <span id={id} data-testid="feed-count" className={`rounded-full border-2 border-ink bg-white px-1.5 text-xs font-bold leading-4 text-ink ${className}`}>

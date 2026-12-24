@@ -298,14 +298,11 @@ export async function deleteFileAction(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
-/** Everything up to this message has been on Tyler's screen. */
-export async function markFeedReadAction(messageId: string): Promise<{ unread: number }> {
+/** These messages have been on Tyler's screen. */
+export async function markRepliesReadAction(messageIds: string[]): Promise<repo.UnreadSummary> {
   await requireOwner();
-  const before = await repo.countUnreadReplies();
-  await repo.markFeedRead(messageId);
-  const unread = await repo.countUnreadReplies();
-  if (unread !== before) revalidatePath("/");
-  return { unread };
+  await repo.markRepliesRead(messageIds);
+  return repo.unreadSummary();
 }
 
 // ---------- agents ----------

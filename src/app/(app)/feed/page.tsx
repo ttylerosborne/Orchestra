@@ -12,5 +12,6 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
     wanted ? feedPageWith(wanted) : feedPage().then((newest) => ({ page: newest, found: false })),
     listAgents(),
   ]);
-  return <Feed initial={page} focus={found ? wanted : undefined} agents={agents.filter((a) => a.active).map((a) => ({ handle: a.handle, name: a.display_name }))} />;
+  // The key makes Feed start over when only ?message changes.
+  return <Feed key={wanted} initial={page} focus={found ? wanted : undefined} agents={agents.filter((a) => a.active).map((a) => ({ handle: a.handle, name: a.display_name }))} />;
 }

@@ -71,7 +71,8 @@ test("a mention of Tyler counts, and Today picks it up when he comes back to it"
   await expect(replies(page)).toContainText(text);
 });
 
-test("opening an older reply leaves the newer ones unread until he scrolls down to them", async ({ page, request, isMobile }) => {
+/** Two replies in different threads, with a long message between them, so only one fits on the screen. */
+async function twoReplies(page: Page, request: APIRequestContext, isMobile: boolean) {
   const agent = await createAgent(page, "Long Bot");
   await readFeed(page, isMobile);
   const owner = await ownerHandle(request, agent.headers);
@@ -79,14 +80,83 @@ test("opening an older reply leaves the newer ones unread until he scrolls down 
   await post(request, agent.headers, `@${owner} ${first}`);
   await post(request, agent.headers, `Log\n\n${"- a line\n".repeat(80)}`);
   await post(request, agent.headers, `@${owner} ${second}`);
-
   await page.goto("/");
   await expect(replies(page).getByRole("link")).toHaveText([new RegExp(first), new RegExp(second)]);
+  return { first, second };
+}
+
+test("opening one reply leaves the others unread, and the Feed tab shows and clears them", async ({ page, request, isMobile }) => {
+  const { first, second } = await twoReplies(page, request, isMobile);
   await replies(page).getByRole("link", { name: first }).click();
   await expect(page.getByTestId("message").filter({ hasText: first })).toBeInViewport();
   await expect(count(page, isMobile)).toHaveText("1 unread");
+  await expect(page.getByTestId("message").filter({ hasText: second }).getByText("new", { exact: true })).toHaveCount(1);
+  await page.getByRole("navigation", { name: isMobile ? "Tabs" : "Main" }).getByRole("link", { name: /^Feed( 1 unread)?$/ }).click();
+  await expect(page.getByTestId("message").filter({ hasText: second })).toBeInViewport();
+  await expect(count(page, isMobile)).toHaveCount(0);
+});
+
+test("scrolling to the bottom reads the rest", async ({ page, request, isMobile }) => {
+  const { first } = await twoReplies(page, request, isMobile);
+  await replies(page).getByRole("link", { name: first }).click();
+  await expect(count(page, isMobile)).toHaveText("1 unread");
   await page.getByTestId("feed").evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(count(page, isMobile)).toHaveCount(0);
+});
+
+test("opening the feed on an old message, as search does, reads only that one", async ({ page, request, isMobile }) => {
+  const agent = await createAgent(page, "Old Bot");
+  const old = await post(request, agent.headers, unique("old note"));
+  const { first, second } = await twoReplies(page, request, isMobile);
+  await page.goto(`/feed?message=${old.id}`);
+  await page.waitForTimeout(500); // long enough for a wrong mark to arrive
+  await page.goto("/");
+  await expect(replies(page)).toContainText(first);
+  await expect(replies(page)).toContainText(second);
+});
+
+test("Today swaps a reply that was read elsewhere for a new one, though the count stays the same", async ({ page, request, context, isMobile }) => {
+  const agent = await createAgent(page, "Swap Bot");
+  await readFeed(page, isMobile);
+  const owner = await ownerHandle(request, agent.headers);
+  const [before, after] = [unique("before"), unique("after")];
+  await post(request, agent.headers, `@${owner} ${before}`);
+  await page.goto("/");
+  await expect(replies(page)).toContainText(before);
+  const phone = await context.newPage();
+  await readFeed(phone, isMobile);
+  await phone.close();
+  await post(request, agent.headers, `@${owner} ${after}`);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(replies(page)).toContainText(after);
+  await expect(replies(page)).not.toContainText(before);
+});
+
+test("a feed that is open behind another window doesn't read for him", async ({ page, request, isMobile }) => {
+  test.skip(isMobile, "a phone shows one app at a time");
+  const agent = await createAgent(page, "Quiet Bot");
+  await readFeed(page, isMobile);
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+  });
+  const text = unique("anyone there?");
+  await post(request, agent.headers, `@${await ownerHandle(request, agent.headers)} ${text}`);
+  const message = page.getByTestId("message").filter({ hasText: text });
+  await expect(message.getByText("new", { exact: true })).toBeVisible({ timeout: 12_000 });
+  await page.evaluate(() => {
+    document.hasFocus = () => true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(message.getByText("new", { exact: true })).toHaveCount(0, { timeout: 12_000 });
+});
+
+test("the feed offers docs after #", async ({ page, request }) => {
+  const agent = await createAgent(page, "Doc Bot");
+  const title = unique("Porch plan");
+  await request.post("/api/v1/docs", { headers: agent.headers, data: { title } });
+  await page.goto("/feed");
+  await page.getByLabel("Message", { exact: true }).pressSequentially(`see #${title}`);
+  await expect(page.getByRole("option", { name: title })).toBeVisible();
 });
 
 test("the app icon shows the count where the browser can", async ({ page, request, isMobile }) => {

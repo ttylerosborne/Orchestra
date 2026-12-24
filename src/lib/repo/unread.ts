@@ -1,37 +1,46 @@
 // What agents said to Tyler that he hasn't read: replies to his messages, and mentions of him.
-import type postgres from "postgres";
 import { db, tx } from "../db";
 import { messagesById } from "./messages";
-import type { Message } from "./types";
+import type { Message, UnreadSummary } from "./types";
 
+type Tx = Parameters<Parameters<typeof tx>[1]>[0];
 const MAX_SHOWN = 200;
 
-// He has read everything up to actors.feed_read_at.
-const unread = (sql: postgres.Sql) => sql`
-  from messages m
-  join actors o on o.kind = 'human' and m.created_at > o.feed_read_at and m.author_id <> o.id
-  where m.channel is null and (
-    exists (select 1 from messages p where p.id = m.reply_to_id and p.author_id = o.id)
-    or exists (select 1 from mentions n where n.message_id = m.id and n.actor_id = o.id)
-  )`;
+/** Internal to the repo folder. Call it in the transaction that posts a message, after its mentions are saved. */
+export async function noteReplyToOwner(sql: Tx, messageId: string) {
+  await sql`
+    insert into owner_replies (message_id)
+    select m.id from messages m join actors o on o.kind = 'human' and o.id <> m.author_id
+    where m.id = ${messageId} and (
+      exists (select 1 from messages p where p.id = m.reply_to_id and p.author_id = o.id)
+      or exists (select 1 from mentions n where n.message_id = m.id and n.actor_id = o.id)
+    )`;
+}
 
 /** Oldest first, up to 200. */
 export async function unreadReplies(): Promise<Message[]> {
   const sql = db();
-  const rows = await sql<{ id: string }[]>`select m.id ${unread(sql)} order by m.created_at, m.id limit ${MAX_SHOWN}`;
+  const rows = await sql<{ id: string }[]>`
+    select message_id as id from owner_replies where read_at is null order by created_at, message_id limit ${MAX_SHOWN}`;
   const messages = await messagesById(rows.map((r) => r.id));
   return rows.map((r) => messages.get(r.id)!);
 }
 
-export async function countUnreadReplies(): Promise<number> {
-  const sql = db();
-  const [row] = await sql<{ count: number }[]>`select count(*)::int as count ${unread(sql)}`;
-  return row.count;
+export async function unreadSummary(): Promise<UnreadSummary> {
+  const [row] = await db()<UnreadSummary[]>`
+    select count(*)::int as count, (array_agg(message_id order by created_at desc, message_id desc))[1] as newest
+    from owner_replies where read_at is null`;
+  return row;
 }
 
-/** Marks this message and everything before it as read. It never goes back. */
-export async function markFeedRead(messageId: string) {
+/** Which of these messages he hasn't read. */
+export async function unreadAmong(messageIds: string[]): Promise<Set<string>> {
+  const rows = await db()<{ id: string }[]>`
+    select message_id as id from owner_replies where read_at is null and message_id = any(${messageIds}::uuid[])`;
+  return new Set(rows.map((r) => r.id));
+}
+
+export async function markRepliesRead(messageIds: string[]) {
   await tx("web", (sql) => sql`
-    update actors set feed_read_at = m.created_at from messages m
-    where actors.kind = 'human' and m.id = ${messageId} and m.created_at > actors.feed_read_at`);
+    update owner_replies set read_at = now() where read_at is null and message_id = any(${messageIds}::uuid[])`);
 }
