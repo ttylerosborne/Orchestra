@@ -1,13 +1,13 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, SearchType, Status } from "../schemas";
+import type { DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, SearchType, Status, TriggerMode } from "../schemas";
 
 export type Actor = {
   id: string;
   kind: "human" | "agent";
   handle: string;
   display_name: string;
-  trigger_mode: "manual" | "poll" | "webhook";
+  trigger_mode: TriggerMode;
   active: boolean;
 };
 

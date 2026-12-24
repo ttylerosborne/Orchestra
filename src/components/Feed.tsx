@@ -5,9 +5,9 @@ import type { FeedMessage, FeedPage, FeedThread } from "@/app/(app)/feed/view";
 import { postMessageAction } from "@/app/actions";
 import { Markdown } from "@/components/Markdown";
 import { SuggestTextarea, type SuggestSource } from "@/components/SuggestTextarea";
-import { remarkFeedRefs } from "@/lib/feed-refs";
 import { getJson } from "@/lib/get-json";
 import { suggestTaskLinks } from "@/lib/link-suggestions";
+import { remarkMentions } from "@/lib/remark-mentions";
 
 const POLL_MS = 4000;
 
@@ -68,7 +68,7 @@ function MentionState({ mention }: { mention: FeedMessage["mentions"][number] })
 
 function MessageView({ message, onReply, focused = false }: { message: FeedMessage; onReply: (m: FeedMessage) => void; focused?: boolean }) {
   const { author, mentions } = message;
-  const plugins = useMemo(() => [remarkFeedRefs(mentions.map((m) => m.actor.handle))], [mentions]);
+  const plugins = useMemo(() => [remarkMentions(mentions.map((m) => m.actor.handle))], [mentions]);
   const agentMentions = mentions.filter((m) => m.actor.kind === "agent");
   return (
     <div
@@ -85,7 +85,7 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
         <span>{message.when}</span>
       </div>
       <div className="break-words">
-        <Markdown plugins={plugins}>{message.body_md}</Markdown>
+        <Markdown refs={message.refs} plugins={plugins}>{message.body_md}</Markdown>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 text-xs text-zinc-500">
         {agentMentions.map((m) => (

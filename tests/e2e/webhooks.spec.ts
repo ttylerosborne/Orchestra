@@ -1,49 +1,23 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
 import { newWebhookSecret, verifyWebhook, type WebhookHeaders } from "../../src/lib/webhook-signature";
 import { createAgent, revokeAgent } from "./helpers";
+import { closeReceivers, receiver } from "./webhook-receiver";
 
 const CRON_KEY = "e2e-cron-key";
 const sql = postgres(TEST_DB, { max: 2, onnotice: () => {} });
 
-type Received = { headers: IncomingMessage["headers"]; body: string };
 type Agent = Awaited<ReturnType<typeof createAgent>>;
-
-/** A stand-in for an agent's server. It answers each request with the next status, repeating the last one. */
-async function receiver(...statuses: (number | "hang")[]) {
-  const received: Received[] = [];
-  const server: Server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const answer = statuses[Math.min(received.length, statuses.length - 1)];
-      received.push({ headers: req.headers, body });
-      if (answer !== "hang") res.writeHead(answer, { location: "/elsewhere" }).end();
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  open.push(server);
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`, received };
-}
-let open: Server[] = [];
 
 test.beforeAll(async () => {
   await sql`insert into server_settings (name, value) values ('cron_key', ${CRON_KEY}) on conflict (name) do update set value = excluded.value`;
 });
-test.afterEach(() => {
-  for (const server of open) {
-    server.closeAllConnections();
-    server.close();
-  }
-  open = [];
-});
+test.afterEach(closeReceivers);
 test.afterAll(() => sql.end());
 
-/** An agent in webhook mode. Settings gets a form for this in P5.5. */
+/** An agent in webhook mode. triggers.spec.ts does this on the Settings screen. */
 async function webhookAgent(page: Page, url: string) {
   const agent = await createAgent(page, "Hooked");
   const secret = newWebhookSecret();
@@ -113,6 +87,64 @@ test("a mention is sent to the agent straight away, signed, and its reply closes
   ]);
 });
 
+test("a paused agent gets neither a waiting retry nor its inbox, until it is resumed", async ({ page, request }) => {
+  const hook = await receiver(500, 200);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Asker");
+  const message = await post(request, asker, `@${agent.handle} hello`);
+  await expect.poll(async () => (await mention(message.id)).last_error).toBe("The receiver answered 500");
+  const waiting = async () => (await (await request.get("/api/v1/inbox", { headers: agent.headers })).json()).mentions.length;
+  expect(await waiting()).toBe(1);
+
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` });
+  await expect(row.getByTestId("agent-trigger")).toContainText(/last webhook failed .+ \(The receiver answered 500\)/);
+  await row.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await retryNow(request, message.id);
+  expect(hook.received).toHaveLength(1);
+  expect(await waiting()).toBe(0);
+
+  // It can't wake anyone else either.
+  const outgoing = await post(request, agent, `@${asker.handle} hi`);
+  const [held] = await sql`select status, last_error from mentions where message_id = ${outgoing.id}`;
+  expect(held).toEqual({ status: "held", last_error: `@${agent.handle} is paused` });
+
+  // Resuming sends it at once, without the every-minute job.
+  await row.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect.poll(() => hook.received.length).toBe(2);
+  await expect.poll(async () => (await mention(message.id)).status).toBe("delivered");
+});
+
+test("a retry waits while the agent that wrote the mention is paused", async ({ page, request }) => {
+  const hook = await receiver(500, 200);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Runaway");
+  const message = await post(request, asker, `@${agent.handle} hello`);
+  await expect.poll(async () => (await mention(message.id)).last_error).toBe("The receiver answered 500");
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${asker.handle}` });
+  await row.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await retryNow(request, message.id);
+  expect(hook.received).toHaveLength(1);
+  await row.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect.poll(() => hook.received.length).toBe(2);
+});
+
+test("Settings still shows a failed webhook after the agent answered another way", async ({ page, request }) => {
+  const hook = await receiver(500);
+  const agent = await webhookAgent(page, hook.url);
+  const asker = await createAgent(page, "Asker");
+  const message = await post(request, asker, `@${agent.handle} hello`);
+  await expect.poll(async () => (await mention(message.id)).last_error).toBe("The receiver answered 500");
+  await post(request, agent, "done", message.id);
+  await retryNow(request, message.id);
+  expect((await mention(message.id)).delivery).toBe("cancelled");
+  await page.goto("/settings");
+  await expect(page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` })).toContainText(/last webhook failed .+ \(The receiver answered 500\)/);
+});
+
 test("a failed delivery is tried again and keeps its id", async ({ page, request }) => {
   const hook = await receiver(500, 302, 204);
   const agent = await webhookAgent(page, hook.url);
@@ -143,7 +175,7 @@ test("a failed delivery is tried again and keeps its id", async ({ page, request
 test("after six failures the mention is marked failed and stays in the inbox", async ({ page, request }) => {
   const hook = await receiver(200);
   const dead = hook.url;
-  open.pop()!.close(); // nothing listens on that port any more
+  closeReceivers(); // nothing listens on that port any more
   const agent = await webhookAgent(page, dead);
   const asker = await createAgent(page, "Asker");
   const message = await post(request, asker, `@${agent.handle} anyone there?`);

@@ -11,7 +11,11 @@ type Source = { type: "task" | "comment" | "doc" | "message"; id: string };
 
 /** What the references in these texts point at, for <Markdown refs>. */
 export async function resolveRefs(texts: string[]): Promise<RefMap> {
-  const refs = texts.flatMap(parseRefs);
+  return findTargets(texts.flatMap(parseRefs));
+}
+
+/** The same, for references that were parsed before. */
+export async function findTargets(refs: Ref[]): Promise<RefMap> {
   const values = (type: "task" | "doc") => refs.filter((r) => r.type === type).map((r) => r.value);
   const isNumber = (v: string) => /^\d{1,9}$/.test(v); // a longer one can only be a title
   const [taskNumbers, docRefs] = [values("task").map(Number), values("doc")];

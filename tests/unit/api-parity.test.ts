@@ -32,8 +32,8 @@ const ENDPOINT: Record<string, string> = {
 };
 
 // Only for Tyler, signed in. An agent's key must never be able to make, change or revoke keys,
-// or to lift the limits that stop agents from running away.
-const OWNER_ONLY = ["login", "logout", "createAgentAction", "rotateAgentKeyAction", "revokeAgentKeysAction", "saveAgentLimitsAction", "setAgentsPausedAction"];
+// lift the limits that stop agents from running away, or choose where its messages are sent.
+const OWNER_ONLY = ["login", "logout", "createAgentAction", "rotateAgentKeyAction", "revokeAgentKeysAction", "saveAgentLimitsAction", "setAgentsPausedAction", "saveAgentTriggerAction", "webhookSecretAction", "sendTestWebhookAction", "setAgentPausedAction"];
 
 test("every screen action has an endpoint that does the same", () => {
   const source = readFileSync("src/app/actions.ts", "utf8");
