@@ -126,10 +126,11 @@ export function TabBar() {
             href={t.href}
             aria-label={t.label}
             aria-current={active ? "page" : undefined}
-            className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink" : "flex-1 text-white"}`}
+            className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[374px]:flex-1 max-[374px]:px-0" : "flex-1 text-white"}`}
           >
             <Icon name={t.label} />
-            {active && <span>{t.label}</span>}
+            {/* Small phones have no room for the name, so the open tab is the yellow one. */}
+            {active && <span className="max-[374px]:hidden">{t.label}</span>}
           </Link>
         );
       })}

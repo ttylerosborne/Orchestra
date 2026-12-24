@@ -44,6 +44,12 @@ test("the tab bar shows which screen is open, and every tab is big enough to tap
     }
   }
   await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  // The smallest phones drop the open tab's name so that every tab stays wide enough.
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const name of names) {
+    const box = await tabs.getByRole("link", { name, exact: true }).boundingBox();
+    expect(box!.width, `${name} at 320px`).toBeGreaterThanOrEqual(44);
+  }
 });
 
 test("the look is the same whether the device is set to light or dark", async ({ page }) => {
