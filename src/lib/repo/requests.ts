@@ -63,8 +63,9 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
     rows.map((r) => {
       if (r.status && !["pending", "failed"].includes(r.status)) return [r.id, null];
       if (!r.has_key) return [r.id, "has no working key, so it can't read this"];
+      if (r.status === "failed") return [r.id, "could not be reached by webhook. The answer is still in its inbox"];
       if (r.paused || allPaused) return [r.id, "is paused, and gets this when you resume it"];
-      return [r.id, r.status === "failed" ? "could not be reached by webhook. The answer is still in its inbox" : null];
+      return [r.id, null];
     }),
   );
   return requests.map((r) => ({ ...r, delivery_note: notes.get(r.id) ?? null }));

@@ -123,19 +123,21 @@ test("an agent cannot answer its own question, or touch another agent's", async 
 test("a question withdrawn while Tyler looks at it says so, and one that was answered can't be withdrawn", async ({ page, request }) => {
   const agent = await createAgent(page, "Fickle Bot");
   const task = await createTask(request, agent);
-  const [gone, kept] = [unique("Never mind?"), unique("Keep it?")];
+  const [gone, also, kept] = [unique("Never mind?"), unique("Nor this?"), unique("Keep it?")];
+  const third = await ask(request, agent, { kind: "decide", question: also, about_type: "task", about_id: task.id });
   const first = await ask(request, agent, { kind: "decide", question: gone, about_type: "task", about_id: task.id });
   const second = await ask(request, agent, { kind: "decide", question: kept, about_type: "task", about_id: task.id });
   await page.goto("/needs-me");
-  await expect(card(page, gone)).toBeVisible();
-  await request.post(`/api/v1/requests/${first.id}/withdraw`, { headers: agent.headers });
-  await card(page, gone).getByLabel("Your answer").fill("a long story");
-  await card(page, gone).getByRole("button", { name: "Answer", exact: true }).click();
-  await expect(card(page, gone)).toHaveCount(0);
-  const notice = page.getByRole("alert").filter({ hasText: "withdrawn" });
-  await expect(notice).toContainText("a long story");
-  await notice.getByRole("button", { name: "Dismiss" }).click();
-  await expect(notice).toHaveCount(0);
+  const notices = page.getByRole("alert").filter({ hasText: "withdrawn" });
+  for (const [question, id, text] of [[gone, first.id, "a long story"], [also, third.id, "a short one"]]) {
+    await card(page, question).getByLabel("Your answer").fill(text);
+    await request.post(`/api/v1/requests/${id}/withdraw`, { headers: agent.headers });
+    await card(page, question).getByRole("button", { name: "Answer", exact: true }).click();
+    await expect(card(page, question)).toHaveCount(0);
+  }
+  await expect(notices).toHaveText([/a long story/, /a short one/]);
+  await notices.first().getByRole("button", { name: "Dismiss" }).click();
+  await expect(notices).toHaveText([/a short one/]);
   expect(await read(request, agent, first.id)).toMatchObject({ status: "withdrawn", answer: null });
   expect(await inbox(request, agent)).toEqual([]);
 
