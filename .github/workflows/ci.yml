@@ -6,9 +6,38 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Fails on a known high or critical hole in anything that ships. Dev-only tools are left out.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+
+  # The tests in one job outgrew its 20 minutes, so they run in parallel parts, each with its own database.
+  # To add a part, raise the count in every shard of that project. tests/unit/ci-parts.test.ts fails if a
+  # project or a part is missing here, so no test can be left out by accident.
+  e2e:
+    name: e2e (${{ matrix.project }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false # one failing part should not hide what the others find
+      matrix:
+        include:
+          - { project: desktop-chromium, shard: 1/2, browsers: chromium }
+          - { project: desktop-chromium, shard: 2/2, browsers: chromium }
+          # The sign-in setup runs in Chromium, so the iPhone parts need both.
+          - { project: iphone-webkit, shard: 1/2, browsers: chromium webkit }
+          - { project: iphone-webkit, shard: 2/2, browsers: chromium webkit }
     services:
       postgres:
         image: postgres:17
@@ -27,17 +56,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Fails on a known high or critical hole in anything that ships. Dev-only tools are left out.
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run test:unit
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps ${{ matrix.browsers }}
       - run: npx next build
-      - run: npx playwright test
+      - run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.project }}-${{ strategy.job-index }}
           path: playwright-report
           retention-days: 7
