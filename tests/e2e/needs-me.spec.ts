@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { createAgent, unique } from "./helpers";
+import { createAgent, revokeAgent, unique } from "./helpers";
 
 type Agent = Awaited<ReturnType<typeof createAgent>>;
 type Json = Record<string, unknown>;
@@ -129,8 +129,13 @@ test("a question withdrawn while Tyler looks at it says so, and one that was ans
   await page.goto("/needs-me");
   await expect(card(page, gone)).toBeVisible();
   await request.post(`/api/v1/requests/${first.id}/withdraw`, { headers: agent.headers });
-  await card(page, gone).getByRole("button", { name: "Yes", exact: true }).click();
+  await card(page, gone).getByLabel("Your answer").fill("a long story");
+  await card(page, gone).getByRole("button", { name: "Answer", exact: true }).click();
   await expect(card(page, gone)).toHaveCount(0);
+  const notice = page.getByRole("alert").filter({ hasText: "withdrawn" });
+  await expect(notice).toContainText("a long story");
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
   expect(await read(request, agent, first.id)).toMatchObject({ status: "withdrawn", answer: null });
   expect(await inbox(request, agent)).toEqual([]);
 
@@ -188,16 +193,65 @@ test("a question about a task that was deleted since can still be answered", asy
   await expect(answered(page, question)).toBeVisible();
 });
 
-test("Tyler sees when a paused agent did not get the answer, and the agent can still read it", async ({ page, request }) => {
+test("an answer to a paused agent waits, says so, and arrives when it is resumed", async ({ page, request }) => {
   const agent = await createAgent(page, "Sleepy Bot");
   const task = await createTask(request, agent);
   const question = unique("Wake you?");
   const { id } = await ask(request, agent, { kind: "decide", question, about_type: "task", about_id: task.id });
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` });
   await page.goto("/settings");
-  await page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByRole("button", { name: /^Pause/ }).click();
-  await expect(page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByRole("button", { name: /^Resume/ })).toBeVisible();
-  await page.goto("/needs-me");
+  await row.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await page.goto(`/tasks/${task.id}`);
   await card(page, question).getByRole("button", { name: "No", exact: true }).click();
-  await expect(answered(page, question)).toContainText(`@${agent.handle} was not told: @${agent.handle} is paused`);
-  expect(await read(request, agent, id)).toMatchObject({ answer: "No" });
+  await expect(answered(page, question)).toContainText(`@${agent.handle} is paused, and gets this when you resume it`);
+  await page.goto("/needs-me");
+  await expect(answered(page, question)).toContainText("is paused");
+  expect(await inbox(request, agent)).toEqual([]);
+
+  await page.goto("/settings");
+  await row.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  expect((await inbox(request, agent)).map((m: { message: { request_id: string } }) => m.message.request_id)).toEqual([id]);
+  await page.goto("/needs-me");
+  await expect(answered(page, question)).not.toContainText("paused");
+});
+
+test("Tyler sees when the agent that asked has lost its key", async ({ page, request }) => {
+  const agent = await createAgent(page, "Gone Bot");
+  const task = await createTask(request, agent);
+  const question = unique("Anyone home?");
+  await ask(request, agent, { kind: "decide", question, about_type: "task", about_id: task.id });
+  await revokeAgent(page, agent.handle);
+  await page.goto("/needs-me");
+  await card(page, question).getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(answered(page, question)).toContainText(`@${agent.handle} has no working key`);
+});
+
+test("an agent Tyler names in his own words is mentioned, one named in a choice is not", async ({ page, request }) => {
+  const agent = await createAgent(page, "Planner Bot");
+  const helper = await createAgent(page, "Helper Bot");
+  const task = await createTask(request, agent);
+  const [first, second] = [unique("Who paints?"), unique("Who digs?")];
+  const choices = [`@${helper.handle}`, "Nobody"];
+  await ask(request, agent, { kind: "decide", question: first, choices, about_type: "task", about_id: task.id });
+  await ask(request, agent, { kind: "answer", question: second, about_type: "task", about_id: task.id });
+  await page.goto("/needs-me");
+  await card(page, first).getByRole("button", { name: choices[0] }).click();
+  await expect(answered(page, first)).toBeVisible();
+  expect(await inbox(request, helper)).toEqual([]);
+  await card(page, second).getByLabel("Your answer").fill(`@${helper.handle} should`);
+  await card(page, second).getByRole("button", { name: "Answer", exact: true }).click();
+  await expect(answered(page, second)).toBeVisible();
+  expect(await inbox(request, helper)).toHaveLength(1);
+  expect(await inbox(request, agent)).toHaveLength(2);
+});
+
+test("text the database can't store is refused as bad input", async ({ page, request }) => {
+  const agent = await createAgent(page, "Null Bot");
+  const task = await createTask(request, agent);
+  const data = { kind: "decide", question: "a\u0000b", about_type: "task", about_id: task.id };
+  const res = await request.post("/api/v1/requests", { headers: agent.headers, data });
+  expect(res.status()).toBe(400);
+  expect((await res.json()).error.code).toBe("invalid_request");
 });

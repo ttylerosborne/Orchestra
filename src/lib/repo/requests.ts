@@ -1,14 +1,14 @@
 // Questions agents ask Tyler, shown on "Needs me". His answer goes back as a feed message that mentions
 // the agent, so it arrives like any other mention: in its inbox, and by webhook if it uses one.
 import { db, tx, type Via } from "../db";
-import { DEFAULT_CHOICES, type RequestCreate, type RequestStatus } from "../schemas";
+import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
 import { ConflictError, NotFoundError } from "./errors";
-import { lockAgents } from "./guards";
+import { agentsPaused, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
-import type { Actor, AnsweredRequest, OwnerRequest } from "./types";
+import type { Actor, DeliveredRequest, OwnerRequest } from "./types";
 
 /** An agent that has this many open has to wait, so one that runs away can't bury the rest. */
 export const MAX_OPEN_REQUESTS = 20;
@@ -44,8 +44,30 @@ export async function listRequests(q: { askedBy?: string; statuses: RequestStatu
 }
 
 /** Everything asked about one task or doc, oldest first. */
-export async function listRequestsAbout(type: "task" | "doc", id: string): Promise<OwnerRequest[]> {
-  return (await selectRequests(db()`r.about_type = ${type} and r.about_id = ${id}`)).rows;
+export async function listRequestsAbout(type: "task" | "doc", id: string): Promise<DeliveredRequest[]> {
+  return withDelivery((await selectRequests(db()`r.about_type = ${type} and r.about_id = ${id}`)).rows);
+}
+
+/** Adds what Tyler should know when an agent doesn't have his answer yet. */
+async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[]> {
+  const ids = requests.filter((r) => r.status === "answered").map((r) => r.id);
+  if (!ids.length) return requests.map((r) => ({ ...r, delivery_note: null }));
+  const sql = db();
+  const rows = await sql<{ id: string; status: MentionStatus | null; paused: boolean; has_key: boolean }[]>`
+    select r.id, n.status, a.paused, a.active and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null) as has_key
+    from requests r join actors a on a.id = r.asked_by
+      left join mentions n on n.message_id = r.answer_message_id and n.actor_id = r.asked_by
+    where r.id in ${sql(ids)}`;
+  const allPaused = await agentsPaused();
+  const notes = new Map(
+    rows.map((r) => {
+      if (r.status && !["pending", "failed"].includes(r.status)) return [r.id, null];
+      if (!r.has_key) return [r.id, "has no working key, so it can't read this"];
+      if (r.paused || allPaused) return [r.id, "is paused, and gets this when you resume it"];
+      return [r.id, r.status === "failed" ? "could not be reached by webhook. The answer is still in its inbox" : null];
+    }),
+  );
+  return requests.map((r) => ({ ...r, delivery_note: notes.get(r.id) ?? null }));
 }
 
 export async function getRequest(id: string): Promise<OwnerRequest> {
@@ -54,16 +76,13 @@ export async function getRequest(id: string): Promise<OwnerRequest> {
   return found;
 }
 
-/** The last answers Tyler gave, newest first, each with whether the agent has it. */
-export async function recentAnswers(limit = 10): Promise<AnsweredRequest[]> {
+/** The last answers Tyler gave, newest first. */
+export async function recentAnswers(limit = 10): Promise<DeliveredRequest[]> {
   const sql = db();
-  const rows = await sql<{ id: string; held: string | null }[]>`
-    select r.id, case when n.status in ('held', 'failed') then coalesce(n.last_error, n.status) end as held
-    from requests r left join mentions n on n.message_id = r.answer_message_id and n.actor_id = r.asked_by
-    where r.status = 'answered' order by r.answered_at desc, r.id limit ${limit}`;
+  const rows = await sql<{ id: string }[]>`select id from requests where status = 'answered' order by answered_at desc, id limit ${limit}`;
   if (!rows.length) return [];
-  const requests = new Map((await requestsById(rows.map((r) => r.id))).map((r) => [r.id, r]));
-  return rows.map((r) => ({ ...requests.get(r.id)!, not_told: r.held }));
+  const requests = new Map((await withDelivery(await requestsById(rows.map((r) => r.id)))).map((r) => [r.id, r]));
+  return rows.map((r) => requests.get(r.id)!);
 }
 
 async function resolveAbout(type: RequestCreate["about_type"], ref: string): Promise<string> {
@@ -114,11 +133,13 @@ export async function answerRequest(owner: Actor, id: string, answer: string): P
   await tx("web", async (sql) => {
     const [open] = await sql`select 1 from requests where id = ${request.id} and status = 'open' for update`;
     if (!open) throw new ConflictError("This was already answered or withdrawn.");
-    // Only the agent that asked is mentioned: a handle in the question or a choice is not Tyler calling someone.
+    // A handle in the question or in a choice was written by the agent, so it is not Tyler calling someone.
+    const inHisWords = request.choices.includes(answer) ? "" : answer;
     const messageId = await insertMessage(sql, owner, {
       body_md: `@${request.asked_by.handle} ${answer}\n\n${quote(request.question)}`,
       reply_to_id: request.about.type === "message" ? request.about.id : null,
-      mention: [request.asked_by.handle],
+      mentions_in: `@${request.asked_by.handle} ${inHisWords}`,
+      never_hold: request.asked_by.id, // he answers only once, so while the agent is paused the answer has to wait for it
     });
     await sql`
       update requests set status = 'answered', answer = ${answer}, answered_at = now(), answer_message_id = ${messageId}, updated_by = ${owner.id}

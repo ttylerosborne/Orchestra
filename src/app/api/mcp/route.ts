@@ -4,6 +4,7 @@ import { createMcpHandler } from "mcp-handler";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 import { actorForApiKey, ConflictError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
+import { BAD_TEXT, isBadText } from "@/lib/db";
 import { MCP_INSTRUCTIONS, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
 
 function result(data: unknown, isError = false) {
@@ -16,6 +17,7 @@ function result(data: unknown, isError = false) {
 function failure(e: unknown) {
   if (e instanceof ZodError) return result({ error: { code: "invalid_request", message: "The input failed validation", details: e.issues } }, true);
   if (e instanceof ValidationError) return result({ error: { code: "invalid_request", message: e.message } }, true);
+  if (isBadText(e)) return result({ error: { code: "invalid_request", message: BAD_TEXT } }, true);
   if (e instanceof NotFoundError) return result({ error: { code: "not_found", message: e.message } }, true);
   if (e instanceof ConflictError) return result({ error: { code: "conflict", message: e.message } }, true);
   if (e instanceof RateLimitError) return result({ error: { code: "rate_limited", message: e.message } }, true);

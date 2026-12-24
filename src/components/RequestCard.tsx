@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { answerRequestAction } from "@/app/actions";
+import { useNotice } from "@/components/Notice";
 import { useUnread } from "@/components/UnreadReplies";
 import type { OwnerRequest } from "@/lib/repo";
 
@@ -20,6 +21,7 @@ function About({ about }: { about: OwnerRequest["about"] }) {
 /** One open question. The question is passed in as children, because the server renders its markdown. */
 export function RequestCard({ request, when, showAbout, children }: { request: OwnerRequest; when: string; showAbout: boolean; children: React.ReactNode }) {
   const { check } = useUnread();
+  const showNotice = useNotice();
   const [text, setText] = useState("");
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
@@ -29,7 +31,8 @@ export function RequestCard({ request, when, showAbout, children }: { request: O
       setError(undefined);
       try {
         const result = await answerRequestAction({ id: request.id, answer: value });
-        setError(result.error);
+        // By then this card is gone from the page, so the message can't be on it.
+        if (result.error) showNotice(`${result.error} Your answer was not saved: "${value}"`);
       } catch {
         setError("That didn't save. Check your connection and try again.");
       }

@@ -132,7 +132,7 @@ export type ChangeItems = {
   attachment: Attachment;
   doc: Omit<DocSummary, "list_name">;
   message: Message;
-  request: OwnerRequest;
+  request: Omit<OwnerRequest, "about"> & { about: Omit<OwnerRequest["about"], "title" | "deleted"> };
 };
 
 /** One thing that changed. Item is null when it was deleted. */
@@ -169,8 +169,8 @@ export type OwnerRequest = {
   answer_message_id: string | null;
 };
 
-/** With the reason when the agent was not told, for example because it is paused. */
-export type AnsweredRequest = OwnerRequest & { not_told: string | null };
+/** With what to tell the owner when the agent does not have the answer yet, for example "is paused". */
+export type DeliveredRequest = OwnerRequest & { delivery_note: string | null };
 
 /** What waits for the owner: agent replies he has not read and questions he has not answered. How many, and the id of the newest. */
 export type UnreadSummary = { count: number; newest: string | null; open_requests: number; newest_request: string | null };

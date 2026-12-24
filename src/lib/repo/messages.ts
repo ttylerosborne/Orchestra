@@ -90,11 +90,14 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
   return (await messagesById([id])).get(id)!;
 }
 
-/** The same inside a transaction. With mention, only those handles are mentioned, whatever the text says. Internal, not re-exported. */
+/**
+ * The same inside a transaction. mentions_in is the part of the text whose handles count, when that isn't all of it.
+ * never_hold is an agent whose mention waits while it is paused, instead of being held for good. Internal, not re-exported.
+ */
 export async function insertMessage(
   sql: postgres.TransactionSql,
   actor: Actor,
-  input: MessageCreate & { mention?: string[] },
+  input: MessageCreate & { mentions_in?: string; never_hold?: string },
 ): Promise<string> {
   let parent: { id: string; thread_id: string | null } | undefined;
   if (input.reply_to_id) {
@@ -104,7 +107,7 @@ export async function insertMessage(
   }
   // An actor naming itself is not a mention.
   const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
-  const handles = input.mention ?? parseMentions(input.body_md, others.map((o) => o.handle));
+  const handles = parseMentions(input.mentions_in ?? input.body_md, others.map((o) => o.handle));
   const named = others.filter((o) => handles.includes(o.handle));
 
   const agents = await lockAgents(sql, [actor.id, ...named.map((n) => n.id)]);
@@ -118,7 +121,7 @@ export async function insertMessage(
 
   for (const { id: actorId } of named) {
     const agent = agents.get(actorId);
-    const held = !agent ? null : author?.paused ? `@${author.handle} is paused` : await reasonToHold(sql, agent, actor, hops);
+    const held = !agent || actorId === input.never_hold ? null : author?.paused ? `@${author.handle} is paused` : await reasonToHold(sql, agent, actor, hops);
     await sql`
       insert into mentions (message_id, actor_id, created_by, updated_by, status, last_error, held_at)
       values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;

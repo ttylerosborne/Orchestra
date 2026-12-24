@@ -3,7 +3,7 @@ import { ActorName } from "@/components/ActorName";
 import { Markdown } from "@/components/Markdown";
 import { RequestCard } from "@/components/RequestCard";
 import { formatTimestamp } from "@/lib/dates";
-import type { AnsweredRequest, OwnerRequest } from "@/lib/repo";
+import type { DeliveredRequest, OwnerRequest } from "@/lib/repo";
 import type { RefMap } from "@/lib/refs";
 
 export function OpenRequests({ requests, refs, showAbout = false }: { requests: OwnerRequest[]; refs: RefMap; showAbout?: boolean }) {
@@ -18,7 +18,7 @@ export function OpenRequests({ requests, refs, showAbout = false }: { requests: 
   );
 }
 
-export function AnsweredRequests({ requests, refs }: { requests: (OwnerRequest & Partial<AnsweredRequest>)[]; refs: RefMap }) {
+export function AnsweredRequests({ requests, refs }: { requests: DeliveredRequest[]; refs: RefMap }) {
   return (
     <ul className="space-y-3">
       {requests.map((r) => (
@@ -36,9 +36,9 @@ export function AnsweredRequests({ requests, refs }: { requests: (OwnerRequest &
               See it in the feed
             </Link>
           </p>
-          {r.not_told && (
+          {r.delivery_note && (
             <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
-              @{r.asked_by.handle} was not told: {r.not_told}
+              @{r.asked_by.handle} {r.delivery_note}
             </p>
           )}
         </li>
@@ -48,7 +48,7 @@ export function AnsweredRequests({ requests, refs }: { requests: (OwnerRequest &
 }
 
 /** On a task or doc: what agents asked about it. */
-export function Requests({ requests, refs }: { requests: OwnerRequest[]; refs: RefMap }) {
+export function Requests({ requests, refs }: { requests: DeliveredRequest[]; refs: RefMap }) {
   const open = requests.filter((r) => r.status === "open");
   const answered = requests.filter((r) => r.status === "answered");
   if (!open.length && !answered.length) return null;
