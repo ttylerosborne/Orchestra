@@ -19,6 +19,7 @@ export {
   todayView,
   updateTask,
 } from "./tasks";
+export { countUnreadReplies, markFeedRead, unreadReplies } from "./unread";
 export { addComment, listComments, listCommentsPage } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
 export { getWebhookSecret, rotateWebhookSecret, sendTestWebhook, setAgentPaused, setAgentTrigger } from "./agent-triggers";

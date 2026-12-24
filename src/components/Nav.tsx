@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListDot } from "@/components/ListColor";
+import { useUnread } from "@/components/UnreadReplies";
 import { OPEN_PALETTE } from "@/lib/palette";
 import type { ListColor } from "@/lib/schemas";
 
@@ -56,6 +57,18 @@ function Icon({ name }: { name: string }) {
   );
 }
 
+/** Unread agent replies. */
+function FeedCount({ id, className }: { id?: string; className: string }) {
+  const { count } = useUnread();
+  if (!count) return null;
+  return (
+    <span id={id} data-testid="feed-count" className={`rounded-full border-2 border-ink bg-white px-1.5 text-xs font-bold leading-4 text-ink ${className}`}>
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> unread</span>
+    </span>
+  );
+}
+
 export function Sidebar({ lists }: { lists: NavList[] }) {
   const path = usePathname();
   const item = (href: string, label: string, list?: NavList) => (
@@ -71,6 +84,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
         <span className="truncate">{label}</span>
       </span>
       {list?.open_count ? <span className="text-xs text-zinc-500">{list.open_count}</span> : null}
+      {href === "/feed" && <FeedCount className="ml-1" />}
     </Link>
   );
   return (
@@ -125,12 +139,14 @@ export function TabBar() {
             key={t.href}
             href={t.href}
             aria-label={t.label}
+            aria-describedby={t.href === "/feed" ? "feed-tab-count" : undefined}
             aria-current={active ? "page" : undefined}
-            className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[374px]:flex-1 max-[374px]:px-0" : "flex-1 text-white"}`}
+            className={`relative flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[374px]:flex-1 max-[374px]:px-0" : "flex-1 text-white"}`}
           >
             <Icon name={t.label} />
             {/* Small phones have no room for the name, so the open tab is the yellow one. */}
             {active && <span className="max-[374px]:hidden">{t.label}</span>}
+            {t.href === "/feed" && <FeedCount id="feed-tab-count" className="absolute left-1/2 top-0 -translate-y-1/4" />}
           </Link>
         );
       })}

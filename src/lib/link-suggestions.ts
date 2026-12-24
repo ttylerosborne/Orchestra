@@ -9,8 +9,6 @@ const task = (t: Item): Suggestion => ({ insert: `#${t.number}`, label: t.title,
 // By number, so the link still works after the doc is renamed. It shows as the doc's title.
 const doc = (d: Item): Suggestion => ({ insert: `[[doc:${d.number}]]`, label: d.title, detail: "Doc" });
 
-export const suggestTaskLinks: SuggestSource = async (q) => (await find(q)).tasks.map(task);
-
 // For [[, which also opens where #12 wouldn't be a link, like right after a word.
 const taskInBrackets = (t: Item): Suggestion => ({ ...task(t), insert: `[[task:${t.number}]]` });
 

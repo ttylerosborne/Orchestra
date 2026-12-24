@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Comment, DeletedTask, Task, TodayView } from "../repo/types";
 import { commentCreateSchema, PRIORITIES, STATUSES, pageQuerySchema, taskActivityQuerySchema, taskCreateSchema, taskQuerySchema, taskUpdateSchema } from "../schemas";
 import { backlinksField } from "./links";
+import { messageSchema } from "./messages";
 import { activitySchema, actorSchema, nextCursor, timestamp, uuid } from "./shared";
 import type { Operations } from "./types";
 
@@ -48,11 +49,12 @@ export const taskOperations = {
   "GET /api/v1/today": {
     id: "getToday",
     tag: "Tasks",
-    summary: "The Today screen: what is overdue, due today, in progress and waiting",
+    summary: "The Today screen: agent replies the owner has not read, and what is overdue, due today, in progress and waiting",
     description: "Today is worked out in the owner's time zone. A task shows once, in the first group it fits. Each group holds up to 200 tasks, most urgent first.",
     success: {
       200: z.strictObject({
         date: z.iso.date(),
+        agent_replies: z.array(messageSchema).describe("Replies to the owner and mentions of the owner that the owner has not read in the feed, oldest first, up to 200"),
         overdue: z.array(taskSchema),
         due_today: z.array(taskSchema),
         doing: z.array(taskSchema),

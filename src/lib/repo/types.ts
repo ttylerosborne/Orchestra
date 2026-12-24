@@ -152,7 +152,7 @@ export type DocVersion = { entry_id: number; body_md: string; replaced_at: strin
 
 export type Backlink = { type: "task" | "doc"; id: string; number: number; title: string };
 
-export type TodayView = { date: string; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
+export type TodayView = { date: string; agent_replies: Message[]; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
 
 export type TaskFilter = {
   listId?: string;

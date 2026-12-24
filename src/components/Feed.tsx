@@ -5,11 +5,14 @@ import type { FeedMessage, FeedPage, FeedThread } from "@/app/(app)/feed/view";
 import { postMessageAction } from "@/app/actions";
 import { Markdown } from "@/components/Markdown";
 import { SuggestTextarea, type SuggestSource } from "@/components/SuggestTextarea";
+import { useUnread } from "@/components/UnreadReplies";
 import { getJson } from "@/lib/get-json";
-import { suggestTaskLinks } from "@/lib/link-suggestions";
+import { linkSources } from "@/lib/link-suggestions";
 import { remarkMentions } from "@/lib/remark-mentions";
 
 const POLL_MS = 4000;
+
+const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
 
 /** Adds or updates threads, the most recently active last. */
 function mergeThreads(old: FeedThread[], fresh: FeedThread[]): FeedThread[] {
@@ -118,11 +121,27 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   const atBottom = useRef(!focus);
   const heightBeforeOlder = useRef<number | null>(null);
   const latest = useRef(initial.threads);
+  const { markRead } = useUnread();
+  const readUpTo = useRef<string | null>(null);
 
   const toBottom = useCallback(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
+
+  /** Tells the server how far Tyler has read, once per message. */
+  const read = useCallback(
+    (messageId: string | undefined) => {
+      if (!messageId || messageId === readUpTo.current || document.visibilityState !== "visible") return;
+      readUpTo.current = messageId;
+      markRead(messageId).catch(() => (readUpTo.current = null)); // the next refresh tries again
+    },
+    [markRead],
+  );
+  const readAll = useCallback(() => {
+    const newest = latest.current.at(-1);
+    read((newest?.replies.at(-1) ?? newest?.message)?.id);
+  }, [read]);
 
   const refresh = useCallback(async () => {
     const page = await getJson<FeedPage>("/feed/data").catch(() => null);
@@ -172,8 +191,17 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   }, [refresh]);
 
   useLayoutEffect(() => {
-    if (focus) document.getElementById(`m-${focus}`)?.scrollIntoView({ block: "center" });
+    const el = scroller.current;
+    if (!focus || !el) return;
+    document.getElementById(`m-${focus}`)?.scrollIntoView({ block: "center" });
+    atBottom.current = isAtBottom(el);
   }, [focus]);
+
+  // Opened on one message, the ones after it stay unread until he gets to the bottom.
+  useEffect(() => read(focus), [focus, read]);
+  useEffect(() => {
+    if (atBottom.current) readAll();
+  }, [threads, readAll]);
 
   // Keep the reader's place: at the bottom when they were there, or on the same message when older ones load above.
   useLayoutEffect(() => {
@@ -204,7 +232,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
           .filter((a) => a.handle.startsWith(query) || a.name.toLowerCase().includes(query))
           .map((a) => ({ insert: `@${a.handle}`, label: a.name, detail: `@${a.handle}` }));
       },
-      "#": suggestTaskLinks,
+      ...linkSources,
     }),
     [agents],
   );
@@ -249,8 +277,11 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
           className="h-full overflow-y-auto overscroll-contain [overflow-anchor:none]"
           onScroll={(e) => {
             const el = e.currentTarget;
-            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-            if (atBottom.current) setHasNew(false);
+            atBottom.current = isAtBottom(el);
+            if (atBottom.current) {
+              setHasNew(false);
+              readAll();
+            }
             if (el.scrollTop < 200) void loadOlder();
           }}
         >
@@ -325,7 +356,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
               rows={2}
               maxLength={20_000}
               aria-label="Message"
-              placeholder="Message. @ for an agent, # for a task"
+              placeholder="Message. @ for an agent, # for a task or doc"
               className="input block max-h-40 w-full resize-none [field-sizing:content]"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {

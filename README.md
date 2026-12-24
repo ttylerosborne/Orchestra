@@ -8,7 +8,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 
 - Password sign-in for the owner (one person), 30-day session, rate-limited.
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
-- **Today** view: overdue, due today, doing, waiting.
+- **Today** view: unread agent replies, overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
 - Files on tasks and docs: drag, paste or pick them on the screen, or attach them through the API. PDF, markdown, plain text and images up to 10 MB, checked by their contents. Stored in a private Supabase bucket.
 - Links: write `#12`, `[[task:12]]`, `[[doc:7]]` or `[[doc:House rules]]` in notes, comments and docs. Typing `#` or `[[` opens a picker. The other side shows it under "Mentioned in", and the API returns it as `backlinks`.
