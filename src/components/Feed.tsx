@@ -242,7 +242,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   return (
     <div
       style={keyboard ? { top: keyboard.top, height: keyboard.height, bottom: "auto" } : undefined}
-      className="fixed inset-x-0 bottom-[calc(2.8125rem+env(safe-area-inset-bottom))] top-0 flex flex-col px-4 pt-[calc(1rem+env(safe-area-inset-top))] md:static md:h-[calc(100dvh-4.5rem)] md:p-0"
+      className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] top-0 flex flex-col px-4 pt-[calc(1rem+env(safe-area-inset-top))] md:static md:h-[calc(100dvh-7.75rem)] md:p-0"
     >
       <h1 className="text-2xl font-semibold tracking-tight">Feed</h1>
       {offline && (

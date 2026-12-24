@@ -88,7 +88,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             </Link>
           </>
         )}
-        <span className="text-zinc-300 dark:text-zinc-600"> · #{task.number}</span>
+        <span className="text-zinc-400"> · #{task.number}</span>
       </nav>
 
       <form action={updateTaskAction} className="mt-1">
