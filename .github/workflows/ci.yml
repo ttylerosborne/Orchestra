@@ -35,9 +35,11 @@ jobs:
         include:
           - { project: desktop-chromium, shard: 1/2, browsers: chromium }
           - { project: desktop-chromium, shard: 2/2, browsers: chromium }
-          # The sign-in setup runs in Chromium, so the iPhone parts need both.
-          - { project: iphone-webkit, shard: 1/2, browsers: chromium webkit }
-          - { project: iphone-webkit, shard: 2/2, browsers: chromium webkit }
+          # The sign-in setup runs in Chromium, so the iPhone parts need both browsers. WebKit also needs
+          # system libraries, and Ubuntu's server can take 10 minutes to send them. Chromium's are already
+          # on GitHub's machines, so the desktop parts skip that download.
+          - { project: iphone-webkit, shard: 1/2, browsers: --with-deps chromium webkit }
+          - { project: iphone-webkit, shard: 2/2, browsers: --with-deps chromium webkit }
     services:
       postgres:
         image: postgres:17
@@ -56,7 +58,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browsers }}
+      - run: npx playwright install ${{ matrix.browsers }}
       - run: npx next build
       - run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}
       - uses: actions/upload-artifact@v4

@@ -25,3 +25,8 @@ test.each(projects)("CI runs every part of %s once", (project) => {
   expect(mine.map((p) => p.part).sort((a, b) => a - b)).toEqual(Array.from({ length: of }, (_, i) => i + 1));
   expect(of).toBeGreaterThan(0);
 });
+
+test("each CI job runs the part it is named after", () => {
+  const runs = [...ci.matchAll(/^ *- run: (npx playwright test.*)$/gm)].map(([, command]) => command);
+  expect(runs).toEqual(["npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}"]);
+});
