@@ -10,8 +10,8 @@ const POLL_MS = 30_000;
 
 type Unread = {
   summary: UnreadSummary;
-  /** Asks the server again. null when it can't be reached. */
-  check: () => Promise<UnreadSummary | null>;
+  /** Asks the server again. */
+  check: () => Promise<void>;
   markRead: (messageIds: string[]) => Promise<void>;
 };
 const UnreadContext = createContext<Unread | null>(null);
@@ -28,7 +28,6 @@ export function UnreadProvider({ initial, children }: { initial: UnreadSummary; 
   const check = useCallback(async () => {
     const latest = await getJson<UnreadSummary>("/feed/unread", { reload: false }).catch(() => null);
     if (latest) setSummary(latest);
-    return latest;
   }, []);
 
   const markRead = useCallback(async (messageIds: string[]) => setSummary(await markRepliesReadAction(messageIds)), []);
@@ -57,14 +56,10 @@ export function UnreadProvider({ initial, children }: { initial: UnreadSummary; 
 export function KeepRepliesFresh({ shown }: { shown: UnreadSummary }) {
   const { summary, check } = useUnread();
   const router = useRouter();
+  useEffect(() => void check(), [check]);
   useEffect(() => {
-    let left = false;
-    void check().then((latest) => {
-      if (!left && latest && (latest.count !== shown.count || latest.newest !== shown.newest)) router.refresh();
-    });
-    return () => {
-      left = true;
-    };
-  }, [shown.count, shown.newest, summary.count, summary.newest, check, router]);
+    // Every check sets a new summary, so a refresh that failed is tried again.
+    if (summary.count !== shown.count || summary.newest !== shown.newest) router.refresh();
+  }, [summary, shown.count, shown.newest, router]);
   return null;
 }

@@ -91,8 +91,23 @@ test("opening one reply leaves the others unread, and the Feed tab shows and cle
   await expect(page.getByTestId("message").filter({ hasText: first })).toBeInViewport();
   await expect(count(page, isMobile)).toHaveText("1 unread");
   await expect(page.getByTestId("message").filter({ hasText: second }).getByText("new", { exact: true })).toHaveCount(1);
+  await page.getByLabel("Message", { exact: true }).fill("half a thought");
   await page.getByRole("navigation", { name: isMobile ? "Tabs" : "Main" }).getByRole("link", { name: /^Feed( 1 unread)?$/ }).click();
   await expect(page.getByTestId("message").filter({ hasText: second })).toBeInViewport();
+  await expect(count(page, isMobile)).toHaveCount(0);
+  await expect(page.getByTestId("message").getByText("new", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("half a thought");
+});
+
+test("opening the feed also clears a reply that is further back than it shows", async ({ page, request, isMobile }) => {
+  const agent = await createAgent(page, "Buried Bot");
+  await readFeed(page, isMobile);
+  const text = unique("buried");
+  await post(request, agent.headers, `@${await ownerHandle(request, agent.headers)} ${text}`);
+  for (let i = 0; i < 20; i++) await post(request, agent.headers, `Note ${i}`);
+  await page.goto("/feed");
+  await expect(page.getByTestId("message").first()).toBeVisible();
+  await expect(page.getByText(text)).toHaveCount(0);
   await expect(count(page, isMobile)).toHaveCount(0);
 });
 

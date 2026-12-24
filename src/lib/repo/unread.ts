@@ -1,21 +1,10 @@
 // What agents said to Tyler that he hasn't read: replies to his messages, and mentions of him.
+// Database triggers add the rows, see 013_owner_replies.sql.
 import { db, tx } from "../db";
 import { messagesById } from "./messages";
 import type { Message, UnreadSummary } from "./types";
 
-type Tx = Parameters<Parameters<typeof tx>[1]>[0];
 const MAX_SHOWN = 200;
-
-/** Internal to the repo folder. Call it in the transaction that posts a message, after its mentions are saved. */
-export async function noteReplyToOwner(sql: Tx, messageId: string) {
-  await sql`
-    insert into owner_replies (message_id)
-    select m.id from messages m join actors o on o.kind = 'human' and o.id <> m.author_id
-    where m.id = ${messageId} and (
-      exists (select 1 from messages p where p.id = m.reply_to_id and p.author_id = o.id)
-      or exists (select 1 from mentions n where n.message_id = m.id and n.actor_id = o.id)
-    )`;
-}
 
 /** Oldest first, up to 200. */
 export async function unreadReplies(): Promise<Message[]> {
@@ -33,11 +22,9 @@ export async function unreadSummary(): Promise<UnreadSummary> {
   return row;
 }
 
-/** Which of these messages he hasn't read. */
-export async function unreadAmong(messageIds: string[]): Promise<Set<string>> {
-  const rows = await db()<{ id: string }[]>`
-    select message_id as id from owner_replies where read_at is null and message_id = any(${messageIds}::uuid[])`;
-  return new Set(rows.map((r) => r.id));
+export async function unreadReplyIds(): Promise<string[]> {
+  const rows = await db()<{ id: string }[]>`select message_id as id from owner_replies where read_at is null`;
+  return rows.map((r) => r.id);
 }
 
 export async function markRepliesRead(messageIds: string[]) {

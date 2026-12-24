@@ -106,14 +106,27 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
   );
 }
 
-export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { handle: string; name: string }[]; focus?: string }) {
+type FeedProps = { initial: FeedPage; agents: { handle: string; name: string }[]; focus?: string };
+type Composer = {
+  draft: string;
+  setDraft: (draft: string) => void;
+  replyTo: FeedMessage | null;
+  setReplyTo: (message: FeedMessage | null) => void;
+};
+
+/** Starts over when it opens on another message, but keeps what he was writing. */
+export function Feed(props: FeedProps) {
+  const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<FeedMessage | null>(null);
+  return <FeedView key={props.focus} {...props} {...{ draft, setDraft, replyTo, setReplyTo }} />;
+}
+
+function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo }: FeedProps & Composer) {
   const [threads, setThreads] = useState(initial.threads);
   const [cursor, setCursor] = useState(initial.next_cursor);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasNew, setHasNew] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [replyTo, setReplyTo] = useState<FeedMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keyboard = useKeyboard();
@@ -126,24 +139,27 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   const heightBeforeOlder = useRef<number | null>(null);
   const latest = useRef(initial.threads);
   const { markRead } = useUnread();
-  const marked = useRef(new Set<string>());
+  const unread = useRef(initial.unread);
 
   const toBottom = useCallback(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
-  /** Marks what he has seen as read: the message he opened, and all that is loaded once he is at the bottom. */
+  /** Marks agent replies as read: the message he opened, or all of them once he is at the bottom. */
   const markSeen = useCallback(() => {
     if (!isLooking()) return;
-    const ids = latest.current
-      .flatMap((t) => [t.message, ...t.replies])
-      .filter((m) => m.unread && !marked.current.has(m.id) && (atBottom.current || m.id === focus))
-      .map((m) => m.id);
+    const ids = unread.current.filter((id) => atBottom.current || id === focus);
     if (!ids.length) return;
-    ids.forEach((id) => marked.current.add(id));
-    // After a failure, the next refresh tries again.
-    markRead(ids).catch(() => ids.forEach((id) => marked.current.delete(id)));
+    unread.current = unread.current.filter((id) => !ids.includes(id));
+    const seen = (m: FeedMessage) => (ids.includes(m.id) ? { ...m, unread: false } : m);
+    markRead(ids).then(
+      () => {
+        latest.current = latest.current.map((t) => ({ ...t, message: seen(t.message), replies: t.replies.map(seen) }));
+        setThreads(latest.current);
+      },
+      () => {}, // the next refresh brings them back and tries again
+    );
   }, [focus, markRead]);
 
   const refresh = useCallback(async () => {
@@ -158,6 +174,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
     if (gap) setCursor(page.next_cursor);
     if (!atBottom.current && next.at(-1)?.last_activity_at !== old.at(-1)?.last_activity_at) setHasNew(true);
     latest.current = next;
+    unread.current = page.unread;
     setThreads(next);
   }, []);
 
