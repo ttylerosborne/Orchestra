@@ -2,8 +2,8 @@
 
 /*
   The Jam session look: a lilac ground, ink outlines with hard offset shadows, and bright
-  blocks of color. There is one theme, so the dark: classes left in the screens are switched
-  off here until a dark Jam palette is designed.
+  blocks of color. The device's light or dark setting doesn't change it, so the dark: classes
+  left in the screens are switched off here. The dark look is the Night color set below.
 */
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -45,6 +45,111 @@
   --color-indigo-600: #4b2fcf;
   --color-indigo-800: #2f1d8a;
   --color-red-600: #c43318;
+}
+
+/*
+  Other color sets, picked in Settings and kept in a cookie (see src/lib/colors.ts). Each one
+  gives new values to the same names, so no screen needs to know which set is on. Night also
+  turns white into a dark surface and ink into a light one, and deepens the color blocks so
+  light text stays readable on them. tests/unit/colors.test.ts checks every set's contrast.
+*/
+html[data-colors="lagoon"] {
+  --color-ink: #0f2a2e;
+  --color-lilac: #d9f3ec;
+  --color-tomato: #ff7a59;
+  --color-sun: #ffd25e;
+  --color-mint: #bfe3ff;
+  --color-mint-deep: #0e9f8a;
+  --color-sky-soft: #e2e9ff;
+  --color-bubblegum: #ffc7d9;
+  --color-zinc-50: #eefaf6;
+  --color-zinc-100: #cde7e1;
+  --color-zinc-200: #bdd7d1;
+  --color-zinc-300: #9cb7b3;
+  --color-zinc-400: #4c6667;
+  --color-zinc-500: #3d585a;
+  --color-zinc-600: #314c4e;
+  --color-zinc-700: #233e41;
+  --color-zinc-800: #193438;
+  --color-zinc-900: #0f2a2e;
+  --color-zinc-950: #0a1d20;
+  --color-indigo-50: #e6f4fa;
+  --color-indigo-100: #cde7f4;
+  --color-indigo-400: #3a9bc4;
+  --color-indigo-500: #1f7fa8;
+  --color-indigo-600: #12678c;
+  --color-indigo-800: #0b4560;
+  --color-red-600: #b4361b;
+}
+
+html[data-colors="sorbet"] {
+  --color-ink: #2b1a12;
+  --color-lilac: #ffe6d1;
+  --color-tomato: #ff6f91;
+  --color-sun: #ffd166;
+  --color-mint: #cdeebf;
+  --color-mint-deep: #3fa34d;
+  --color-sky-soft: #d9ecff;
+  --color-bubblegum: #f3c4ff;
+  --color-zinc-50: #fff4ea;
+  --color-zinc-100: #f2dac6;
+  --color-zinc-200: #e1c9b6;
+  --color-zinc-300: #bfa998;
+  --color-zinc-400: #6b574b;
+  --color-zinc-500: #5c493e;
+  --color-zinc-600: #4f3d32;
+  --color-zinc-700: #402e25;
+  --color-zinc-800: #36241c;
+  --color-zinc-900: #2b1a12;
+  --color-zinc-950: #1e120d;
+  --color-indigo-50: #fdeef3;
+  --color-indigo-100: #fbdbe6;
+  --color-indigo-400: #d9558a;
+  --color-indigo-500: #bf3672;
+  --color-indigo-600: #a3245c;
+  --color-indigo-800: #6e143c;
+  --color-red-600: #b4361b;
+}
+
+html[data-colors="night"] {
+  --color-white: #221a3a;
+  --color-ink: #f3eeff;
+  --color-lilac: #130e24;
+  --color-tomato: #b9351d;
+  --color-sun: #8a5c00;
+  --color-mint: #14604a;
+  --color-mint-deep: #35d0a0;
+  --color-sky-soft: #27386e;
+  --color-bubblegum: #8a2c66;
+  --color-zinc-50: #2a2242;
+  --color-zinc-100: #352d4c;
+  --color-zinc-200: #433c5a;
+  --color-zinc-300: #655e79;
+  --color-zinc-400: #a49db4;
+  --color-zinc-500: #b4aec4;
+  --color-zinc-600: #c5bfd4;
+  --color-zinc-700: #d6d0e3;
+  --color-zinc-800: #e4dff1;
+  --color-zinc-900: #f3eeff;
+  --color-zinc-950: #f3eeff;
+  --color-indigo-50: #2c2352;
+  --color-indigo-100: #372c68;
+  --color-indigo-400: #a394ff;
+  --color-indigo-500: #ae9fff;
+  --color-indigo-600: #bbaeff;
+  --color-indigo-800: #dcd5ff;
+  --color-red-600: #ff8a75;
+  --color-red-50: #4a1a12;
+  --color-violet-100: #3a2c6b;
+  --color-violet-600: #b8a2ff;
+  --color-violet-700: #c9b8ff;
+  --color-amber-50: #3a2a0a;
+  --color-amber-100: #4a360d;
+  --color-amber-200: #6b4e10;
+  --color-amber-300: #8f6a1a;
+  --color-amber-700: #ffcf6b;
+  --color-emerald-700: #6ee7b7;
+  color-scheme: dark;
 }
 
 html {
