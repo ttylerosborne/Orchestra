@@ -2,9 +2,10 @@ import { DoneShortcut } from "@/components/CommandPalette";
 import { HashFocus } from "@/components/HashFocus";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addCommentAction, deleteTaskAction, updateTaskAction } from "@/app/actions";
+import { deleteTaskAction, updateTaskAction } from "@/app/actions";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { Backlinks } from "@/components/Backlinks";
+import { CommentForm } from "@/components/CommentForm";
 import { DueChip } from "@/components/DueChip";
 import { Files } from "@/components/Files";
 import { Markdown } from "@/components/Markdown";
@@ -204,11 +205,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             </li>
           ))}
         </ul>
-        <form action={addCommentAction} className="mt-3 space-y-2">
-          <input type="hidden" name="task_id" value={task.id} />
-          <textarea name="body_md" required rows={3} aria-label="New comment" placeholder="Write a comment (markdown)" className="input w-full" />
-          <button className="btn-primary">Comment</button>
-        </form>
+        <CommentForm taskId={task.id} />
       </section>
 
       <section className="mt-8" data-testid="history">

@@ -35,7 +35,7 @@ export function NotesEditor({ taskId, initial, refs }: { taskId: string; initial
       className="space-y-2"
     >
       <input type="hidden" name="id" value={taskId} />
-      <MarkdownTextarea name="notes_md" aria-label="Notes" value={value} onValueChange={setValue} rows={8} placeholder="Notes (markdown)" className="min-h-40" />
+      <MarkdownTextarea name="notes_md" aria-label="Notes" value={value} onValueChange={setValue} rows={8} placeholder="Notes (markdown). # links a task or doc" className="min-h-40" />
       <div className="flex gap-2">
         <button type="submit" className="btn-primary" disabled={!dirty && saved.trim() !== ""}>
           Save notes

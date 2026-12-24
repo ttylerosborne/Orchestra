@@ -42,6 +42,16 @@ export async function docsById(ids: string[]): Promise<DocSummary[]> {
     where d.deleted_at is null and d.id in ${sql(ids)}`;
 }
 
+/** Matched on part of the title or the start of the number, for a picker. */
+export async function suggestDocs(q: string, limit = 8): Promise<Pick<Doc, "id" | "number" | "title">[]> {
+  const like = q.replace(/[\\%_]/g, "\\$&");
+  return db()<Pick<Doc, "id" | "number" | "title">[]>`
+    select id, number::int as number, title from docs
+    where deleted_at is null and (title ilike ${`%${like}%`} or number::text like ${`${like}%`})
+    order by number::text = ${q} desc, updated_at desc
+    limit ${limit}`;
+}
+
 /** Accepts a uuid or a doc number ("7" or "#7"). Doc numbers are separate from task numbers. */
 export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {}): Promise<Doc> {
   const sql = db();
