@@ -34,6 +34,7 @@ export {
   listDocsPage,
   restoreDoc,
   saveDocBody,
+  suggestDocs,
   updateDoc,
   upsertDoc,
 } from "./docs";
