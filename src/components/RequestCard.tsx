@@ -77,7 +77,7 @@ export function RequestCard({ request, when, showAbout, children }: { request: O
           onChange={(e) => setText(e.target.value)}
           maxLength={2000}
           aria-label="Your answer"
-          placeholder={request.choices.length ? "Or answer in your own words" : "Your answer"}
+          placeholder={request.choices.length ? "Or in your own words" : "Your answer"}
           className="input min-w-0 flex-1"
         />
         <button className="btn-primary" disabled={pending || !text.trim()}>
