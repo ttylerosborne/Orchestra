@@ -11,7 +11,7 @@ import { deliverDueWebhooks } from "./webhooks";
 export const MAX_HOPS = 3;
 
 type Sql = postgres.Sql | postgres.TransactionSql;
-type Limited = { id: string; handle: string; posts_per_hour: number; triggers_per_hour: number };
+type Limited = { id: string; handle: string; paused: boolean; posts_per_hour: number; triggers_per_hour: number };
 
 /**
  * Locks the author and the agents it mentions until the transaction ends, so posts made at the same moment
@@ -19,7 +19,7 @@ type Limited = { id: string; handle: string; posts_per_hour: number; triggers_pe
  */
 export async function lockAgents(sql: postgres.TransactionSql, ids: string[]): Promise<Map<string, Limited>> {
   const rows = await sql<Limited[]>`
-    select id, handle, posts_per_hour, triggers_per_hour from actors
+    select id, handle, paused, posts_per_hour, triggers_per_hour from actors
     where kind = 'agent' and id in ${sql(ids)} order by id for no key update`;
   return new Map(rows.map((a) => [a.id, a]));
 }
@@ -70,6 +70,7 @@ export async function hopsFor(sql: postgres.TransactionSql, author: Actor, paren
 /** Why a mention must not trigger this agent, in words for the feed, or null if it may. */
 export async function reasonToHold(sql: postgres.TransactionSql, agent: Limited, author: Actor, hops: number): Promise<string | null> {
   if (await agentsPaused(sql)) return "all agents are paused";
+  if (agent.paused) return `@${agent.handle} is paused`;
   if (author.kind === "human") return null;
   if (hops > MAX_HOPS) return `stopped after ${MAX_HOPS} agent messages in a row`;
 

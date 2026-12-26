@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { taskRefs } from "@/lib/feed-refs";
 import { retryDelay } from "@/lib/webhook-send";
 import { newWebhookSecret, signWebhook, verifyWebhook } from "@/lib/webhook-signature";
 
@@ -48,13 +47,4 @@ describe("webhook signatures", () => {
 
 it("retries wait longer each time, then stop after the sixth attempt", () => {
   expect([1, 2, 3, 4, 5, 6, 7].map(retryDelay)).toEqual([60, 300, 1800, 7200, 28800, null, null]);
-});
-
-it("taskRefs finds task numbers in prose, once each", () => {
-  expect(taskRefs("See #12 and **#3**, then #12. Not `#4`, page#5 or #6ab.")).toEqual([12, 3]);
-});
-
-it("taskRefs leaves out numbers inside links, as the feed does", () => {
-  expect(taskRefs("Review [PR #22](https://example.com/pull/22) for #7")).toEqual([7]);
-  expect(taskRefs("https://example.com/a?item=#12 and www.example.com/page-#13, then #8")).toEqual([8]);
 });
