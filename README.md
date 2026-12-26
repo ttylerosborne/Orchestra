@@ -127,4 +127,4 @@ npx next build && npm run test:e2e   # Playwright, needs a Postgres at E2E_DATAB
 
 Working on the code, as a person or an agent? `AGENTS.md` has the rules, a map of the repo, and the full setup, including cloud containers.
 
-CI runs type checks, lint, unit tests and Playwright (desktop Chromium plus iPhone WebKit) on every pull request against a throwaway Postgres.
+CI runs type checks, lint, unit tests and Playwright (desktop Chromium plus iPhone WebKit) on every pull request. The Playwright tests run in parallel parts, each against its own throwaway Postgres.
