@@ -107,7 +107,7 @@ export async function postMessage(actor: Actor, input: MessageCreate, via: Via):
 
     for (const { id: actorId } of named) {
       const agent = agents.get(actorId);
-      const held = agent ? await reasonToHold(sql, agent, actor, hops) : null;
+      const held = !agent ? null : author?.paused ? `@${author.handle} is paused` : await reasonToHold(sql, agent, actor, hops);
       await sql`
         insert into mentions (message_id, actor_id, created_by, updated_by, status, last_error, held_at)
         values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
@@ -139,11 +139,16 @@ const OLDEST_FIRST: Sort = { name: "oldest", dir: "asc", columns: [["created_at"
 
 /**
  * Mentions of this actor, oldest first. By default, the ones it has not replied to, without held ones: an agent that polls must not be triggered by those.
- * While agents are paused, only the finished and held ones can be listed.
+ * While this agent or all of them are paused, only the finished and held ones can be listed.
  */
 export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<InboxItem> & { agents_paused: boolean }> {
   const sql = db();
-  const agents_paused = await agentsPaused();
+  // Settings shows when an agent last looked. To the minute is enough, and saves a write when one polls often.
+  await sql`
+    update actors set last_inbox_at = now()
+    where id = ${actor.id} and (last_inbox_at is null or last_inbox_at < now() - interval '1 minute')`;
+  const [{ paused }] = await sql<{ paused: boolean }[]>`select paused from actors where id = ${actor.id}`;
+  const agents_paused = paused || (await agentsPaused());
   const wanted = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied" && s !== "held");
   const statuses = agents_paused ? wanted.filter((s) => s === "replied" || s === "held") : wanted;
   if (!statuses.length) return { rows: [], next_cursor: null, agents_paused };

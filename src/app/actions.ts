@@ -9,6 +9,7 @@ import * as repo from "@/lib/repo";
 import {
   agentCreateSchema,
   agentLimitsSchema,
+  agentTriggerSchema,
   commentCreateSchema,
   docBodySchema,
   docCreateSchema,
@@ -333,6 +334,44 @@ export async function saveAgentLimitsAction(_prev: { error?: string } | undefine
   await repo.setAgentLimits(str(fd, "id")!, parsed.data);
   revalidatePath("/settings");
   return {};
+}
+
+export async function saveAgentTriggerAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  await requireOwner();
+  const parsed = agentTriggerSchema.safeParse({ trigger_mode: str(fd, "trigger_mode"), webhook_url: str(fd, "webhook_url") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  await repo.setAgentTrigger(str(fd, "id")!, parsed.data);
+  revalidatePath("/settings");
+  return {};
+}
+
+/** Shows the signing secret, or replaces it first. */
+export async function webhookSecretAction(id: string, replace: boolean): Promise<{ secret: string } | { error: string }> {
+  await requireOwner();
+  try {
+    return { secret: replace ? await repo.rotateWebhookSecret(id) : await repo.getWebhookSecret(id) };
+  } catch (e) {
+    if (e instanceof repo.ValidationError) return { error: e.message };
+    throw e;
+  }
+}
+
+export type TestResult = Awaited<ReturnType<typeof repo.sendTestWebhook>> | { error: string };
+
+export async function sendTestWebhookAction(id: string): Promise<TestResult> {
+  const me = await requireOwner();
+  try {
+    return await repo.sendTestWebhook(me, id);
+  } catch (e) {
+    if (e instanceof repo.ValidationError) return { error: e.message };
+    throw e;
+  }
+}
+
+export async function setAgentPausedAction(fd: FormData) {
+  await requireOwner();
+  await repo.setAgentPaused(str(fd, "id")!, str(fd, "paused") === "true");
+  revalidatePath("/settings");
 }
 
 export async function setAgentsPausedAction(fd: FormData) {
