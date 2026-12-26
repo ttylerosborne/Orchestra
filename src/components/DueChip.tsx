@@ -8,8 +8,8 @@ export function DueChip({ due, today, done }: { due: string | null; today: strin
   const overdue = due !== null && due < today && !done;
   return (
     <span
-      className={`relative inline-flex h-10 items-center rounded-full px-3.5 text-base font-medium focus-within:ring-2 focus-within:ring-indigo-500 ${
-        overdue ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300" : CHIP_EMPTY
+      className={`relative inline-flex h-10 items-center rounded-full px-3.5 text-base font-bold focus-within:ring-4 focus-within:ring-indigo-500/30 ${
+        overdue ? "border-2 border-ink bg-tomato text-ink" : CHIP_EMPTY
       }`}
     >
       {due ? `Due ${formatDue(due, today)}` : "No due date"}
