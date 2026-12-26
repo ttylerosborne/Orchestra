@@ -52,3 +52,32 @@ test("a choice the app doesn't know falls back to Jam", async ({ page, baseURL }
   await expect(page.locator("html")).toHaveAttribute("data-colors", "jam");
   expect(await ground(page)).toBe(JAM);
 });
+
+test("the server sends the choice back as a year-long cookie, so Safari keeps it past a week", async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: "orchestra_colors", value: "sorbet", url: baseURL! }]);
+  const response = await page.goto("/");
+  const sent = (await response!.headersArray()).filter((h) => h.name.toLowerCase() === "set-cookie").map((h) => h.value);
+  const colors = sent.find((c) => c.startsWith("orchestra_colors=sorbet"));
+  expect(colors).toBeTruthy();
+  expect(colors).toMatch(/Max-Age=31536000/i);
+  expect(colors).toMatch(/SameSite=lax/i);
+
+  // An unknown value is never sent back.
+  await page.context().addCookies([{ name: "orchestra_colors", value: "no-such-set", url: baseURL! }]);
+  const again = await page.goto("/");
+  expect((await again!.headersArray()).some((h) => h.name.toLowerCase() === "set-cookie" && h.value.startsWith("orchestra_colors="))).toBe(false);
+});
+
+test("the picker works from the keyboard like a radio group", async ({ page, isMobile }) => {
+  test.skip(isMobile, "keyboard only");
+  await page.goto("/settings");
+  const picker = page.getByRole("radiogroup", { name: "Colors" });
+  await picker.getByRole("radio", { name: "Jam", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(picker.getByRole("radio", { name: "Lagoon", exact: true })).toBeChecked();
+  await expect(picker.getByRole("radio", { name: "Lagoon", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(picker.getByRole("radio", { name: "Night", exact: true })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-colors", "night");
+});

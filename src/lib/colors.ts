@@ -16,6 +16,12 @@ export const DEFAULT_COLORS: ColorSetId = "jam";
 // The choice is kept in a cookie on each device, so a phone and a Mac can differ.
 export const COLORS_COOKIE = "orchestra_colors";
 
+export const COLORS_COOKIE_AGE = 60 * 60 * 24 * 365;
+
+export function isColorSetId(id: string | undefined | null): id is ColorSetId {
+  return COLOR_SETS.some((s) => s.id === id);
+}
+
 export function colorSet(id: string | undefined | null): ColorSet {
   return COLOR_SETS.find((s) => s.id === id) ?? COLOR_SETS[0];
 }

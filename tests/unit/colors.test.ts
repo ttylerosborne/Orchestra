@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { COLOR_SETS, colorSet } from "@/lib/colors";
+import { COLOR_SETS, colorSet, isColorSetId } from "@/lib/colors";
 
 const css = readFileSync("src/app/globals.css", "utf8");
 
@@ -41,6 +41,18 @@ const PAIRS: [string, string][] = [
   ["indigo-100", "indigo-600"],
   ["red-600", "white"],
   ["red-600", "lilac"],
+  ["zinc-500", "white"],
+];
+
+// Night also changes these shades, which the other sets leave as Tailwind's own.
+const NIGHT_PAIRS: [string, string][] = [
+  ["violet-600", "white"],
+  ["violet-600", "lilac"],
+  ["violet-700", "violet-100"],
+  ["amber-700", "amber-50"],
+  ["emerald-700", "white"],
+  ["red-600", "red-50"],
+  ["zinc-900", "amber-200"],
 ];
 
 describe("color sets", () => {
@@ -48,6 +60,13 @@ describe("color sets", () => {
     expect(colorSet(undefined).id).toBe("jam");
     expect(colorSet("no-such-set").id).toBe("jam");
     expect(colorSet("night").id).toBe("night");
+    expect(isColorSetId("night")).toBe(true);
+    expect(isColorSetId("no-such-set")).toBe(false);
+    expect(isColorSetId(undefined)).toBe(false);
+  });
+
+  it("keeps Night's page dimmer dark, so the Cmd-K box doesn't sit on a pale haze", () => {
+    expect(luminance(values("night")["zinc-950"])).toBeLessThan(0.01);
   });
 
   for (const set of COLOR_SETS) {
@@ -66,7 +85,7 @@ describe("color sets", () => {
         expect(missing).toEqual([]);
       });
 
-      it.each(PAIRS)("%s is readable on %s", (text, ground) => {
+      it.each(set.id === "night" ? [...PAIRS, ...NIGHT_PAIRS] : PAIRS)("%s is readable on %s", (text, ground) => {
         expect(contrast(v[text], v[ground])).toBeGreaterThanOrEqual(4.5);
       });
     });

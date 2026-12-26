@@ -51,7 +51,8 @@
   Other color sets, picked in Settings and kept in a cookie (see src/lib/colors.ts). Each one
   gives new values to the same names, so no screen needs to know which set is on. Night also
   turns white into a dark surface and ink into a light one, and deepens the color blocks so
-  light text stays readable on them. tests/unit/colors.test.ts checks every set's contrast.
+  light text stays readable on them. Its zinc-950 stays dark, because that one dims the page behind
+  the Cmd-K box. tests/unit/colors.test.ts checks every set's contrast.
 */
 html[data-colors="lagoon"] {
   --color-ink: #0f2a2e;
@@ -131,7 +132,7 @@ html[data-colors="night"] {
   --color-zinc-700: #d6d0e3;
   --color-zinc-800: #e4dff1;
   --color-zinc-900: #f3eeff;
-  --color-zinc-950: #f3eeff;
+  --color-zinc-950: #07040f;
   --color-indigo-50: #2c2352;
   --color-indigo-100: #372c68;
   --color-indigo-400: #a394ff;
