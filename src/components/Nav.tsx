@@ -12,41 +12,85 @@ function isActive(path: string, href: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
 }
 
+const ICONS: Record<string, React.ReactNode> = {
+  Today: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </>
+  ),
+  Feed: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+  Lists: (
+    <>
+      <path d="M9 6h12M9 12h12M9 18h12" />
+      <path d="m3 6 1.2 1.2L6.5 5M3 12l1.2 1.2L6.5 11M3 18l1.2 1.2L6.5 17" />
+    </>
+  ),
+  Docs: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6M8 13h8M8 17h6" />
+    </>
+  ),
+  Search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m21 21-4.3-4.3" />
+    </>
+  ),
+  Settings: (
+    <>
+      <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="8" cy="12" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    </>
+  ),
+};
+
+function Icon({ name }: { name: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-[22px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
 export function Sidebar({ lists }: { lists: NavList[] }) {
   const path = usePathname();
   const item = (href: string, label: string, list?: NavList) => (
     <Link
       key={href}
       href={href}
-      className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-sm ${
-        isActive(path, href) ? "bg-zinc-200/70 font-medium dark:bg-zinc-800" : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
+      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold ${
+        isActive(path, href) ? "border-ink bg-sun" : "border-transparent hover:bg-zinc-100"
       }`}
     >
       <span className="flex min-w-0 items-center gap-2">
         {list && <ListDot color={list.color} />}
         <span className="truncate">{label}</span>
       </span>
-      {list?.open_count ? <span className="text-xs text-zinc-400">{list.open_count}</span> : null}
+      {list?.open_count ? <span className="text-xs text-zinc-500">{list.open_count}</span> : null}
     </Link>
   );
   return (
-    <nav aria-label="Main" className="hidden w-60 shrink-0 flex-col gap-1 border-r border-zinc-200 bg-zinc-50 p-3 md:flex dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="px-2.5 pb-3 pt-1 text-base font-semibold tracking-tight">Orchestra</div>
+    <nav aria-label="Main" className="hidden w-64 shrink-0 flex-col gap-1 p-5 pr-1 md:flex">
+      <div className="px-3 pb-4 pt-2 font-display text-3xl font-extrabold tracking-tight">Orchestra</div>
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
-        className="mb-1 flex items-center justify-between rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-500 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
+        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 shadow-hard-sm hover:bg-sun hover:text-ink"
       >
         <span>Jump to</span>
-        <kbd className="font-sans text-xs text-zinc-400">⌘K</kbd>
+        <kbd className="font-sans text-xs">⌘K</kbd>
       </button>
       {item("/search", "Search")}
       {item("/", "Today")}
       {item("/feed", "Feed")}
       {item("/docs", "Docs")}
-      <div className="mt-4 flex items-center justify-between px-2.5 text-xs font-medium uppercase tracking-wide text-zinc-400">
+      <div className="mt-5 flex items-center justify-between px-3 pb-1 font-display text-base font-extrabold">
         <span>Lists</span>
-        <Link href="/lists" className="normal-case hover:text-zinc-700 dark:hover:text-zinc-200">
+        <Link href="/lists" className="font-sans text-xs font-bold text-zinc-500 hover:text-ink">
           Manage
         </Link>
       </div>
@@ -72,7 +116,7 @@ export function TabBar() {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-0 bottom-0 z-10 flex border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-zinc-800 dark:bg-zinc-950/95"
+      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-10 flex gap-0.5 rounded-full bg-ink p-1.5 md:hidden"
     >
       {tabs.map((t) => {
         const active = t.href === "/lists" ? path.startsWith("/lists") || path.startsWith("/tasks") || path.startsWith("/trash") : isActive(path, t.href);
@@ -80,9 +124,13 @@ export function TabBar() {
           <Link
             key={t.href}
             href={t.href}
-            className={`flex-1 py-3 text-center text-sm ${active ? "font-semibold text-indigo-600 dark:text-indigo-400" : "text-zinc-500"}`}
+            aria-label={t.label}
+            aria-current={active ? "page" : undefined}
+            className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[374px]:flex-1 max-[374px]:px-0" : "flex-1 text-white"}`}
           >
-            {t.label}
+            <Icon name={t.label} />
+            {/* Small phones have no room for the name, so the open tab is the yellow one. */}
+            {active && <span className="max-[374px]:hidden">{t.label}</span>}
           </Link>
         );
       })}
