@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, Geist_Mono } from "next/font/google";
+import { cookies } from "next/headers";
+import { COLORS_COOKIE, colorSet } from "@/lib/colors";
 import "./globals.css";
 
 const body = DM_Sans({ variable: "--font-body", subsets: ["latin"] });
@@ -16,16 +18,22 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  viewportFit: "cover",
-  themeColor: "#ede6ff",
-};
+async function colors() {
+  return colorSet((await cookies()).get(COLORS_COOKIE)?.value);
+}
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export async function generateViewport(): Promise<Viewport> {
+  return {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+    themeColor: (await colors()).ground,
+  };
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${body.variable} ${display.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="en" data-colors={(await colors()).id} className={`${body.variable} ${display.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">{children}</body>
     </html>
   );

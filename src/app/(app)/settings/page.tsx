@@ -1,4 +1,7 @@
 import { logout, revokeAgentKeysAction } from "@/app/actions";
+import { cookies } from "next/headers";
+import { ColorPicker } from "@/components/ColorPicker";
+import { COLORS_COOKIE, colorSet } from "@/lib/colors";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
@@ -22,6 +25,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 export default async function SettingsPage() {
   const [agents, usage, paused] = await Promise.all([listAgents(), getUsage(), agentsPaused()]);
   const warnings = signInWarnings();
+  const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Agents & settings</h1>
@@ -81,6 +85,12 @@ export default async function SettingsPage() {
         <div className="mt-4">
           <CreateAgentForm />
         </div>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="section-title">Colors</h2>
+        <p className="mb-3 text-sm text-zinc-500">Pick the colors for this device. Your other devices keep their own choice.</p>
+        <ColorPicker current={colors} />
       </section>
 
       <section className="mt-10">
