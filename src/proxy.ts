@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { COLORS_COOKIE, COLORS_COOKIE_AGE, isColorSetId } from "@/lib/colors";
 import { buildCsp } from "@/lib/csp";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
@@ -24,6 +25,18 @@ export async function proxy(request: NextRequest) {
   headers.set("content-security-policy", csp);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("content-security-policy", csp);
+
+  // Safari drops a cookie written by a page's own script after 7 days. Sending the color choice back
+  // from here on every page makes it a server cookie, which lasts, and keeps pushing its end date on.
+  const colors = request.cookies.get(COLORS_COOKIE)?.value;
+  if (isColorSetId(colors)) {
+    response.cookies.set(COLORS_COOKIE, colors, {
+      path: "/",
+      maxAge: COLORS_COOKIE_AGE,
+      sameSite: "lax",
+      secure: request.nextUrl.protocol === "https:",
+    });
+  }
   return response;
 }
 
