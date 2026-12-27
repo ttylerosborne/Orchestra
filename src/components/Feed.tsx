@@ -5,11 +5,17 @@ import type { FeedMessage, FeedPage, FeedThread } from "@/app/(app)/feed/view";
 import { postMessageAction } from "@/app/actions";
 import { Markdown } from "@/components/Markdown";
 import { SuggestTextarea, type SuggestSource } from "@/components/SuggestTextarea";
+import { useUnread } from "@/components/UnreadReplies";
 import { getJson } from "@/lib/get-json";
-import { suggestTaskLinks } from "@/lib/link-suggestions";
+import { linkSources } from "@/lib/link-suggestions";
 import { remarkMentions } from "@/lib/remark-mentions";
 
 const POLL_MS = 4000;
+
+const isAtBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+
+/** A window can be on screen while he works in another one. Phones show one app at a time. */
+const isLooking = () => document.visibilityState === "visible" && (document.hasFocus() || window.matchMedia("(pointer: coarse)").matches);
 
 /** Adds or updates threads, the most recently active last. */
 function mergeThreads(old: FeedThread[], fresh: FeedThread[]): FeedThread[] {
@@ -83,6 +89,7 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
         </span>
         {author.kind === "agent" && <span className="chip bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">agent</span>}
         <span>{message.when}</span>
+        {message.unread && <span className="chip bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">new</span>}
       </div>
       <div className="break-words">
         <Markdown refs={message.refs} plugins={plugins}>{message.body_md}</Markdown>
@@ -99,14 +106,27 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
   );
 }
 
-export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { handle: string; name: string }[]; focus?: string }) {
+type FeedProps = { initial: FeedPage; agents: { handle: string; name: string }[]; focus?: string };
+type Composer = {
+  draft: string;
+  setDraft: (draft: string) => void;
+  replyTo: FeedMessage | null;
+  setReplyTo: (message: FeedMessage | null) => void;
+};
+
+/** Starts over when it opens on another message, but keeps what he was writing. */
+export function Feed(props: FeedProps) {
+  const [draft, setDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<FeedMessage | null>(null);
+  return <FeedView key={props.focus} {...props} {...{ draft, setDraft, replyTo, setReplyTo }} />;
+}
+
+function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo }: FeedProps & Composer) {
   const [threads, setThreads] = useState(initial.threads);
   const [cursor, setCursor] = useState(initial.next_cursor);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasNew, setHasNew] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [replyTo, setReplyTo] = useState<FeedMessage | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keyboard = useKeyboard();
@@ -118,11 +138,29 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   const atBottom = useRef(!focus);
   const heightBeforeOlder = useRef<number | null>(null);
   const latest = useRef(initial.threads);
+  const { markRead } = useUnread();
+  const unread = useRef(initial.unread);
 
   const toBottom = useCallback(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
+
+  /** Marks agent replies as read: the message he opened, or all of them once he is at the bottom. */
+  const markSeen = useCallback(() => {
+    if (!isLooking()) return;
+    const ids = unread.current.filter((id) => atBottom.current || id === focus);
+    if (!ids.length) return;
+    unread.current = unread.current.filter((id) => !ids.includes(id));
+    const seen = (m: FeedMessage) => (ids.includes(m.id) ? { ...m, unread: false } : m);
+    markRead(ids).then(
+      () => {
+        latest.current = latest.current.map((t) => ({ ...t, message: seen(t.message), replies: t.replies.map(seen) }));
+        setThreads(latest.current);
+      },
+      () => {}, // the next refresh brings them back and tries again
+    );
+  }, [focus, markRead]);
 
   const refresh = useCallback(async () => {
     const page = await getJson<FeedPage>("/feed/data").catch(() => null);
@@ -136,6 +174,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
     if (gap) setCursor(page.next_cursor);
     if (!atBottom.current && next.at(-1)?.last_activity_at !== old.at(-1)?.last_activity_at) setHasNew(true);
     latest.current = next;
+    unread.current = page.unread;
     setThreads(next);
   }, []);
 
@@ -172,7 +211,10 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
   }, [refresh]);
 
   useLayoutEffect(() => {
-    if (focus) document.getElementById(`m-${focus}`)?.scrollIntoView({ block: "center" });
+    const el = scroller.current;
+    if (!focus || !el) return;
+    document.getElementById(`m-${focus}`)?.scrollIntoView({ block: "center" });
+    atBottom.current = isAtBottom(el);
   }, [focus]);
 
   // Keep the reader's place: at the bottom when they were there, or on the same message when older ones load above.
@@ -184,6 +226,13 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
       heightBeforeOlder.current = null;
     } else if (atBottom.current) toBottom();
   }, [threads, toBottom]);
+
+  // Every refresh sets new threads, so this also runs a few seconds after he comes back to the window.
+  useEffect(() => {
+    markSeen();
+    window.addEventListener("focus", markSeen);
+    return () => window.removeEventListener("focus", markSeen);
+  }, [threads, markSeen]);
 
   // The same when the keyboard opens or the composer grows.
   useEffect(() => {
@@ -204,7 +253,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
           .filter((a) => a.handle.startsWith(query) || a.name.toLowerCase().includes(query))
           .map((a) => ({ insert: `@${a.handle}`, label: a.name, detail: `@${a.handle}` }));
       },
-      "#": suggestTaskLinks,
+      ...linkSources,
     }),
     [agents],
   );
@@ -249,8 +298,11 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
           className="h-full overflow-y-auto overscroll-contain [overflow-anchor:none]"
           onScroll={(e) => {
             const el = e.currentTarget;
-            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-            if (atBottom.current) setHasNew(false);
+            atBottom.current = isAtBottom(el);
+            if (atBottom.current) {
+              setHasNew(false);
+              markSeen();
+            }
             if (el.scrollTop < 200) void loadOlder();
           }}
         >
@@ -325,7 +377,7 @@ export function Feed({ initial, agents, focus }: { initial: FeedPage; agents: { 
               rows={2}
               maxLength={20_000}
               aria-label="Message"
-              placeholder="Message. @ for an agent, # for a task"
+              placeholder="Message. @ for an agent, # for a task or doc"
               className="input block max-h-40 w-full resize-none [field-sizing:content]"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {

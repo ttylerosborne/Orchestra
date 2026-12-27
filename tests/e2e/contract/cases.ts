@@ -14,6 +14,7 @@ export const cases: Cases = {
       for (const extra of [{ due_date: nyDate(-1) }, { due_date: nyDate() }, { status: "doing" }, { status: "waiting" }]) {
         await make.task({ ...extra, priority: "urgent" });
       }
+      await make.post("/api/v1/messages", { data: { body_md: "@tyler have a look" } });
       return {};
     },
   },

@@ -152,7 +152,10 @@ export type DocVersion = { entry_id: number; body_md: string; replaced_at: strin
 
 export type Backlink = { type: "task" | "doc"; id: string; number: number; title: string };
 
-export type TodayView = { date: string; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
+/** The agent replies the owner has not read: how many, and the id of the newest. */
+export type UnreadSummary = { count: number; newest: string | null };
+
+export type TodayView = { date: string; agent_replies: Message[]; overdue: Task[]; due_today: Task[]; doing: Task[]; waiting: Task[] };
 
 export type TaskFilter = {
   listId?: string;

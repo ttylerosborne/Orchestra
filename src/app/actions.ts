@@ -298,6 +298,13 @@ export async function deleteFileAction(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** These messages have been on Tyler's screen. */
+export async function markRepliesReadAction(messageIds: string[]): Promise<repo.UnreadSummary> {
+  await requireOwner();
+  await repo.markRepliesRead(messageIds);
+  return repo.unreadSummary();
+}
+
 // ---------- agents ----------
 
 export async function createAgentAction(
