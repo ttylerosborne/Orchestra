@@ -87,6 +87,19 @@ test("a mention is sent to the agent straight away, signed, and its reply closes
   ]);
 });
 
+test("Tyler's answer to a question is sent to the agent that asked", async ({ page, request }) => {
+  const hook = await receiver(200);
+  const agent = await webhookAgent(page, hook.url);
+  const { task } = await (await request.post("/api/v1/tasks", { headers: agent.headers, data: { title: "Pick a paint" } })).json();
+  const data = { kind: "decide", question: "Which color?", choices: ["Red", "Blue"], about_type: "task", about_id: task.id };
+  const { request: asked } = await (await request.post("/api/v1/requests", { headers: agent.headers, data })).json();
+  await page.goto(`/tasks/${task.id}`);
+  await page.getByRole("button", { name: "Blue" }).click();
+  await expect.poll(() => hook.received.length).toBe(1);
+  const { message } = JSON.parse(hook.received[0].body).data;
+  expect(message).toMatchObject({ request_id: asked.id, author: { kind: "human" }, body_md: `@${agent.handle} Blue\n\n> Which color?` });
+});
+
 test("a paused agent gets neither a waiting retry nor its inbox, until it is resumed", async ({ page, request }) => {
   const hook = await receiver(500, 200);
   const agent = await webhookAgent(page, hook.url);

@@ -54,6 +54,7 @@ export const taskOperations = {
     success: {
       200: z.strictObject({
         date: z.iso.date(),
+        open_requests: z.int().describe("How many questions from agents wait for the owner. GET /api/v1/requests?from=everyone lists them"),
         agent_replies: z.array(messageSchema).describe("Replies to the owner and mentions of the owner that the owner has not read in the feed, oldest first, up to 200"),
         overdue: z.array(taskSchema),
         due_today: z.array(taskSchema),

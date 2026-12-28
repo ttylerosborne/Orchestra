@@ -16,6 +16,10 @@ describe("MCP tool definitions", () => {
       "post_message",
       "get_inbox",
       "ack_mention",
+      "ask_owner",
+      "list_requests",
+      "get_request",
+      "withdraw_request",
     ]);
   });
 

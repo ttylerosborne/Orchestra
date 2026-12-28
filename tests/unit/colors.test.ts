@@ -50,6 +50,7 @@ const NIGHT_PAIRS: [string, string][] = [
   ["violet-600", "lilac"],
   ["violet-700", "violet-100"],
   ["amber-700", "amber-50"],
+  ["amber-700", "white"],
   ["emerald-700", "white"],
   ["red-600", "red-50"],
   ["zinc-900", "amber-200"],

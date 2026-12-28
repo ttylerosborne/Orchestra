@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { BAD_TEXT, isBadText } from "./db";
 import { actorForApiKey, ConflictError, FileRefusedError, NotFoundError, RateLimitError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
@@ -34,6 +35,7 @@ export function withAgent<C>(handler: Handler<C>) {
         res.headers.set("retry-after", String(e.retryAfterSeconds));
         return res;
       }
+      if (isBadText(e)) return apiError(400, "invalid_request", BAD_TEXT);
       if (e instanceof SyntaxError) return apiError(400, "invalid_json", "Body must be valid JSON");
       console.error(e);
       return apiError(500, "internal", "Something went wrong");

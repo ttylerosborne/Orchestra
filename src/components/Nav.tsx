@@ -20,6 +20,12 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
     </>
   ),
+  "Needs me": (
+    <>
+      <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+      <path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z" />
+    </>
+  ),
   Feed: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   Lists: (
     <>
@@ -57,14 +63,15 @@ function Icon({ name }: { name: string }) {
   );
 }
 
-/** Unread agent replies. */
-function FeedCount({ id, className }: { id?: string; className: string }) {
-  const { count } = useUnread().summary;
-  if (!count) return null;
+/** Unread agent replies on Feed, and open questions on Needs me. */
+function NavCount({ href, id, className }: { href: string; id?: string; className: string }) {
+  const { count, open_requests } = useUnread().summary;
+  const [n, what, testId] = href === "/feed" ? [count, "unread", "feed-count"] : href === "/needs-me" ? [open_requests, "open", "needs-me-count"] : [0, "", ""];
+  if (!n) return null;
   return (
-    <span id={id} data-testid="feed-count" className={`rounded-full border-2 border-ink bg-white px-1.5 text-xs font-bold leading-4 text-ink ${className}`}>
-      {count > 99 ? "99+" : count}
-      <span className="sr-only"> unread</span>
+    <span id={id} data-testid={testId} className={`rounded-full border-2 border-ink bg-white px-1.5 text-xs font-bold leading-4 text-ink ${className}`}>
+      {n > 99 ? "99+" : n}
+      <span className="sr-only"> {what}</span>
     </span>
   );
 }
@@ -84,7 +91,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
         <span className="truncate">{label}</span>
       </span>
       {list?.open_count ? <span className="text-xs text-zinc-500">{list.open_count}</span> : null}
-      {href === "/feed" && <FeedCount className="ml-1" />}
+      <NavCount href={href} className="ml-1" />
     </Link>
   );
   return (
@@ -100,6 +107,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       </button>
       {item("/search", "Search")}
       {item("/", "Today")}
+      {item("/needs-me", "Needs me")}
       {item("/feed", "Feed")}
       {item("/docs", "Docs")}
       <div className="mt-5 flex items-center justify-between px-3 pb-1 font-display text-base font-extrabold">
@@ -117,15 +125,24 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
   );
 }
 
+/** Settings on a phone, where the tab bar has room for six. */
+export function SettingsLink() {
+  return (
+    <Link href="/settings" aria-label="Settings" className="-mr-2 flex size-11 items-center justify-center rounded-full hover:bg-zinc-100 md:hidden">
+      <Icon name="Settings" />
+    </Link>
+  );
+}
+
 export function TabBar() {
   const path = usePathname();
   const tabs = [
     { href: "/", label: "Today" },
+    { href: "/needs-me", label: "Needs me" },
     { href: "/feed", label: "Feed" },
     { href: "/lists", label: "Lists" },
     { href: "/docs", label: "Docs" },
     { href: "/search", label: "Search" },
-    { href: "/settings", label: "Settings" },
   ];
   return (
     <nav
@@ -139,14 +156,14 @@ export function TabBar() {
             key={t.href}
             href={t.href}
             aria-label={t.label}
-            aria-describedby={t.href === "/feed" ? "feed-tab-count" : undefined}
+            aria-describedby={`tab-count-${t.label.replace(" ", "-")}`}
             aria-current={active ? "page" : undefined}
-            className={`relative flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[374px]:flex-1 max-[374px]:px-0" : "flex-1 text-white"}`}
+            className={`relative flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[389px]:flex-1 max-[389px]:px-0" : "flex-1 text-white"}`}
           >
             <Icon name={t.label} />
             {/* Small phones have no room for the name, so the open tab is the yellow one. */}
-            {active && <span className="max-[374px]:hidden">{t.label}</span>}
-            {t.href === "/feed" && <FeedCount id="feed-tab-count" className="absolute left-1/2 top-0 -translate-y-1/4" />}
+            {active && <span className="max-[389px]:hidden">{t.label}</span>}
+            <NavCount href={t.href} id={`tab-count-${t.label.replace(" ", "-")}`} className="absolute left-1/2 top-0 -translate-y-1/4" />
           </Link>
         );
       })}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CHANGE_TYPES = ["list", "task", "comment", "attachment", "doc", "message"] as const;
+export const CHANGE_TYPES = ["list", "task", "comment", "attachment", "doc", "message", "request"] as const;
 export type ChangeType = (typeof CHANGE_TYPES)[number];
 
 export const changesQuerySchema = z.object({

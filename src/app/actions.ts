@@ -17,6 +17,7 @@ import {
   listCreateSchema,
   listUpdateSchema,
   messageCreateSchema,
+  requestAnswerSchema,
   taskCreateSchema,
   taskUpdateSchema,
   uploadFinishSchema,
@@ -303,6 +304,23 @@ export async function markRepliesReadAction(messageIds: string[]): Promise<repo.
   await requireOwner();
   await repo.markRepliesRead(messageIds);
   return repo.unreadSummary();
+}
+
+// ---------- questions from agents ----------
+
+export async function answerRequestAction(input: { id: string; answer: string }): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  const parsed = requestAnswerSchema.safeParse(input);
+  if (!parsed.success) return { error: "An answer needs some text, up to 2,000 characters." };
+  let error: string | undefined;
+  try {
+    await repo.answerRequest(me, parsed.data.id, parsed.data.answer);
+  } catch (e) {
+    if (!(e instanceof repo.ConflictError || e instanceof repo.NotFoundError)) throw e;
+    error = e.message;
+  }
+  revalidatePath("/", "layout");
+  return { error };
 }
 
 // ---------- agents ----------

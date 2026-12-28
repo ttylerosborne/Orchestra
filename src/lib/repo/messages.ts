@@ -1,4 +1,5 @@
 // The feed and each actor's inbox of mentions.
+import type postgres from "postgres";
 import { db, tx, type Via } from "../db";
 import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
@@ -18,7 +19,8 @@ const MESSAGE_SELECT = `
     ) order by b.handle)
     from mentions n join actors b on b.id = n.actor_id
     where n.message_id = m.id
-  ), '[]'::json) as mentions`;
+  ), '[]'::json) as mentions,
+  (select r.id from requests r where r.answer_message_id = m.id) as request_id`;
 
 /** Internal, not re-exported. */
 export async function messagesById(ids: string[]): Promise<Map<string, Message>> {
@@ -84,43 +86,53 @@ export async function listThreads(q: ThreadQuery): Promise<{ threads: Thread[]; 
 
 /** Posts to the feed, creates a mention for every active actor named, and closes the mention it answers. */
 export async function postMessage(actor: Actor, input: MessageCreate, via: Via): Promise<Message> {
-  const id = await tx(via, async (sql) => {
-    let parent: { id: string; thread_id: string | null } | undefined;
-    if (input.reply_to_id) {
-      [parent] = await sql<NonNullable<typeof parent>[]>`
-        select id, thread_id from messages where id = ${input.reply_to_id}`;
-      if (!parent) throw new NotFoundError("the message you are replying to was not found");
-    }
-    // An actor naming itself is not a mention.
-    const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
-    const handles = parseMentions(input.body_md, others.map((o) => o.handle));
-    const named = others.filter((o) => handles.includes(o.handle));
-
-    const agents = await lockAgents(sql, [actor.id, ...named.map((n) => n.id)]);
-    const author = agents.get(actor.id);
-    if (author) await checkPostLimit(sql, author);
-    const hops = await hopsFor(sql, actor, parent?.id ?? null);
-    const [row] = await sql<{ id: string }[]>`
-      insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count)
-      values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops})
-      returning id`;
-
-    for (const { id: actorId } of named) {
-      const agent = agents.get(actorId);
-      const held = !agent ? null : author?.paused ? `@${author.handle} is paused` : await reasonToHold(sql, agent, actor, hops);
-      await sql`
-        insert into mentions (message_id, actor_id, created_by, updated_by, status, last_error, held_at)
-        values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
-    }
-    if (named.length) await queueWebhooks(sql, row.id);
-    if (parent) {
-      await sql`
-        update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}
-        where message_id = ${parent.id} and actor_id = ${actor.id} and status <> 'replied'`;
-    }
-    return row.id;
-  });
+  const id = await tx(via, (sql) => insertMessage(sql, actor, input));
   return (await messagesById([id])).get(id)!;
+}
+
+/**
+ * The same inside a transaction. mentions_in is the part of the text whose handles count, when that isn't all of it.
+ * never_hold is an agent whose mention waits while it is paused, instead of being held for good. Internal, not re-exported.
+ */
+export async function insertMessage(
+  sql: postgres.TransactionSql,
+  actor: Actor,
+  input: MessageCreate & { mentions_in?: string; never_hold?: string },
+): Promise<string> {
+  let parent: { id: string; thread_id: string | null } | undefined;
+  if (input.reply_to_id) {
+    [parent] = await sql<NonNullable<typeof parent>[]>`
+      select id, thread_id from messages where id = ${input.reply_to_id}`;
+    if (!parent) throw new NotFoundError("the message you are replying to was not found");
+  }
+  // An actor naming itself is not a mention.
+  const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
+  const handles = parseMentions(input.mentions_in ?? input.body_md, others.map((o) => o.handle));
+  const named = others.filter((o) => handles.includes(o.handle));
+
+  const agents = await lockAgents(sql, [actor.id, ...named.map((n) => n.id)]);
+  const author = agents.get(actor.id);
+  if (author) await checkPostLimit(sql, author);
+  const hops = await hopsFor(sql, actor, parent?.id ?? null);
+  const [row] = await sql<{ id: string }[]>`
+    insert into messages (author_id, body_md, reply_to_id, thread_id, hop_count)
+    values (${actor.id}, ${input.body_md}, ${parent?.id ?? null}, ${parent ? (parent.thread_id ?? parent.id) : null}, ${hops})
+    returning id`;
+
+  for (const { id: actorId } of named) {
+    const agent = agents.get(actorId);
+    const held = !agent || actorId === input.never_hold ? null : author?.paused ? `@${author.handle} is paused` : await reasonToHold(sql, agent, actor, hops);
+    await sql`
+      insert into mentions (message_id, actor_id, created_by, updated_by, status, last_error, held_at)
+      values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
+  }
+  if (named.length) await queueWebhooks(sql, row.id);
+  if (parent) {
+    await sql`
+      update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}
+      where message_id = ${parent.id} and actor_id = ${actor.id} and status <> 'replied'`;
+  }
+  return row.id;
 }
 
 type MentionRow = Omit<InboxItem, "message" | "reply_to"> & { message_id: string };

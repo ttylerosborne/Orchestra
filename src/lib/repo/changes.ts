@@ -7,14 +7,15 @@ import { docsById } from "./docs";
 import { filesById } from "./files";
 import { listsById } from "./lists";
 import { messagesById } from "./messages";
+import { requestsById } from "./requests";
 import { tasksById } from "./tasks";
 import type { ActorRef, Change, ChangeItems } from "./types";
 
 const omit = <T extends object, K extends keyof T>(row: T, ...keys: K[]): Omit<T, K> =>
   Object.fromEntries(Object.entries(row).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;
 
-// Each returns the rows that still exist, so one that is missing was deleted. Counts and list names are left
-// out: they go stale when something else changes, and a client that holds the lists and tasks has them already.
+// Each returns the rows that still exist, so one that is missing was deleted. Counts, list names and the title a question is about are
+// left out: they go stale when something else changes, and a client that holds the lists and tasks has them already.
 const LOAD: { [T in ChangeType]: (ids: string[]) => Promise<ChangeItems[T][]> } = {
   list: async (ids) => (await listsById(ids)).map((l) => omit(l, "open_count")),
   task: async (ids) => (await tasksById(ids)).map((t) => omit(t, "list_name", "subtask_count", "subtask_done")),
@@ -22,6 +23,7 @@ const LOAD: { [T in ChangeType]: (ids: string[]) => Promise<ChangeItems[T][]> } 
   attachment: filesById,
   doc: async (ids) => (await docsById(ids)).map((d) => omit(d, "list_name")),
   message: async (ids) => [...(await messagesById(ids)).values()],
+  request: async (ids) => (await requestsById(ids)).map((r) => ({ ...r, about: omit(r.about, "title", "deleted") })),
 };
 
 type Row = { log_id: number; type: ChangeType; id: string; is_new: boolean; via: Change["via"]; changed_at: string; actor: ActorRef };

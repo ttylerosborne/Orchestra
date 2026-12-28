@@ -212,7 +212,8 @@ export const cases: Cases = {
       await make.file();
       await make.doc();
       await make.mention();
-      return { query: { since: cursor, types: "list,task,comment,attachment,doc,message", limit: "50" } };
+      await make.ask(make.setup);
+      return { query: { since: cursor, types: "list,task,comment,attachment,doc,message,request", limit: "50" } };
     },
     invalid: [{ query: { since: "yesterday" } }, { query: { types: "task,person" } }, { query: { limit: "501" } }],
   },
@@ -255,6 +256,29 @@ export const cases: Cases = {
     invalid: [{ data: {} }, { data: { status: "pending" } }],
     history: ["mention updated"],
   },
+
+  "GET /api/v1/requests": {
+    call: async (make) => {
+      await make.ask();
+      return { query: { status: "open,answered", limit: "5" } };
+    },
+    invalid: [{ query: { status: "done" } }, { query: { from: "tyler" } }, { query: { cursor: "page 2" } }, { query: { limit: "201" } }],
+  },
+  "POST /api/v1/requests": {
+    call: async (make) => ({ data: { kind: "decide", question: "Ship it?", choices: ["Ship", "Wait"], about_type: "task", about_id: (await make.task()).id } }),
+    invalid: [
+      { data: {} },
+      { data: { kind: "decide", question: " ", about_type: "task", about_id: "1" } },
+      { data: { kind: "decide", question: "Which?", choices: ["Only one"], about_type: "task", about_id: "1" } },
+      { data: { kind: "decide", question: "Which?", choices: ["Yes", "yes"], about_type: "task", about_id: "1" } },
+      { data: { kind: "answer", question: "What?", choices: ["This", "That"], about_type: "task", about_id: "1" } },
+      { data: { kind: "decide", question: "About nothing?" } },
+      { data: { kind: "decide", question: "Which?", about_type: "list", about_id: "1" } },
+    ],
+    history: ["request created"],
+  },
+  "GET /api/v1/requests/:id": { call: async (make) => ({ id: (await make.ask(make.setup)).id }) },
+  "POST /api/v1/requests/:id/withdraw": { call: async (make) => ({ id: (await make.ask()).id }), history: ["request updated"] },
 
   "GET /api/v1/search": {
     call: async (make) => {

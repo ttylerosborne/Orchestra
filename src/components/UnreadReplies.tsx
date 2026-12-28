@@ -16,7 +16,7 @@ type Unread = {
 };
 const UnreadContext = createContext<Unread | null>(null);
 
-/** The agent replies Tyler hasn't read. */
+/** The agent replies Tyler hasn't read, and the questions he hasn't answered. */
 export function useUnread(): Unread {
   return useContext(UnreadContext)!;
 }
@@ -52,14 +52,17 @@ export function UnreadProvider({ initial, children }: { initial: UnreadSummary; 
   return <UnreadContext value={{ summary, check, markRead }}>{children}</UnreadContext>;
 }
 
-/** On Today, which lists the replies itself: loads the page again when what it shows is out of date, also after going back to it. */
-export function KeepRepliesFresh({ shown }: { shown: UnreadSummary }) {
+/** For a page that lists these things itself: loads it again when what it shows is out of date, also after going back to it. */
+export function KeepFresh({ shown }: { shown: Partial<UnreadSummary> }) {
   const { summary, check } = useUnread();
   const router = useRouter();
+  const shownKey = JSON.stringify(shown); // the page makes a new object each time
   useEffect(() => void check(), [check]);
   useEffect(() => {
     // Every check sets a new summary, so a refresh that failed is tried again.
-    if (summary.count !== shown.count || summary.newest !== shown.newest) router.refresh();
-  }, [summary, shown.count, shown.newest, router]);
+    const now: Partial<UnreadSummary> = summary;
+    const before: Partial<UnreadSummary> = JSON.parse(shownKey);
+    if (Object.entries(before).some(([key, value]) => now[key as keyof UnreadSummary] !== value)) router.refresh();
+  }, [summary, shownKey, router]);
   return null;
 }

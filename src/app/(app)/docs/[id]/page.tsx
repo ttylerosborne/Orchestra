@@ -6,10 +6,13 @@ import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { Backlinks } from "@/components/Backlinks";
 import { DocEditor } from "@/components/DocEditor";
 import { Files } from "@/components/Files";
+import { Requests } from "@/components/Requests";
 import { formatTimestamp } from "@/lib/dates";
-import { getDoc, listBacklinks, listDocHistory, listFiles, listLists, NotFoundError, resolveRefs, type DocHistoryEntry } from "@/lib/repo";
+import { getDoc, listBacklinks, listDocHistory, listFiles, listLists, listRequestsAbout, NotFoundError, resolveRefs, type DocHistoryEntry } from "@/lib/repo";
+import { describeRequest } from "@/lib/request-text";
 
 function describe(h: DocHistoryEntry): string {
+  if (h.entity_type === "request") return describeRequest(h);
   if (h.entity_type === "attachment") return h.action === "created" ? "attached a file" : h.action === "deleted" ? "removed a file" : "updated a file";
   if (h.action === "created") return "created this doc";
   if (h.action === "deleted") return "deleted this doc";
@@ -27,13 +30,14 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     if (e instanceof NotFoundError) notFound();
     throw e;
   });
-  const [lists, history, files, backlinks, refs] = await Promise.all([
+  const [lists, history, files, backlinks, requests] = await Promise.all([
     listLists(),
     listDocHistory(doc.id),
     listFiles({ type: "doc", id: doc.id }),
     listBacklinks("doc", doc.id),
-    resolveRefs([doc.body_md]),
+    listRequestsAbout("doc", doc.id),
   ]);
+  const refs = await resolveRefs([doc.body_md, ...requests.map((r) => r.question)]);
 
   return (
     <article>
@@ -57,6 +61,8 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       <p className="mt-1 text-sm text-zinc-500" data-testid="doc-changed">
         Last changed by <ActorName actor={doc.updated_by_actor} /> · {formatTimestamp(doc.updated_at)}
       </p>
+
+      <Requests requests={requests} refs={refs} />
 
       <div className="mt-4">
         <DocEditor key={doc.id} docId={doc.id} body={doc.body_md} bodyHash={doc.body_hash} refs={refs} />

@@ -17,8 +17,11 @@ export async function unreadReplies(): Promise<Message[]> {
 
 export async function unreadSummary(): Promise<UnreadSummary> {
   const [row] = await db()<UnreadSummary[]>`
-    select count(*)::int as count, (array_agg(message_id order by created_at desc, message_id desc))[1] as newest
-    from owner_replies where read_at is null`;
+    select * from
+      (select count(*)::int as count, (array_agg(message_id order by created_at desc, message_id desc))[1] as newest
+        from owner_replies where read_at is null) replies,
+      (select count(*)::int as open_requests, (array_agg(id order by created_at desc, id desc))[1] as newest_request
+        from requests where status = 'open') questions`;
   return row;
 }
 

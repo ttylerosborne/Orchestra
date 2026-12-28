@@ -47,3 +47,7 @@ export async function tx<T>(via: Via, fn: (sql: postgres.TransactionSql) => Prom
     return fn(sql);
   })) as T;
 }
+
+export const BAD_TEXT = "Text can't contain null characters";
+/** Postgres can't store a null character in text, and says so with this code. */
+export const isBadText = (e: unknown) => e instanceof Error && "code" in e && e.code === "22021"; // by code, because the build bundles the driver twice

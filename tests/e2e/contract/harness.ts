@@ -62,6 +62,11 @@ export class Maker {
     const multipart = { file: { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("hello") } };
     return (await this.post(`/api/v1/${on}s/${id}/files`, { multipart })).file;
   }
+  /** A question to the owner, from the agent under test unless another is given. */
+  async ask(as = this.caller): Promise<{ id: string }> {
+    const { id } = await this.task();
+    return (await this.post("/api/v1/requests", { data: { kind: "decide", question: "Go ahead?", about_type: "task", about_id: id } }, as)).request;
+  }
   /** A message to the agent under test, so it lands in that agent's inbox. */
   async mention(): Promise<{ id: string; mentions: { id: string }[] }> {
     const from = this.mentioners.shift()!;
