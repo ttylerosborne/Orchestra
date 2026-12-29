@@ -90,6 +90,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Agent guard rails: hop limit, hourly limits, pause switch | `src/lib/repo/guards.ts` |
 | Per-agent trigger settings and the webhook test | `src/lib/repo/agent-triggers.ts` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
+| Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 
@@ -115,6 +116,7 @@ npm ci
 cp .env.example .env.local
 set -a; . ./.env.local; set +a   # the migrate script doesn't read .env.local itself
 npm run migrate
+npm run seed                     # optional: a made-up workspace to look at instead of empty screens
 npm run dev                      # http://localhost:3000, password is in .env.local
 ```
 
@@ -128,6 +130,7 @@ npx next build        # e2e tests the last build, so rebuild after every change
 npx playwright test
 ```
 
+- `npm run seed` only works on a database on this computer, and refuses one that already has tasks unless you add `-- --force`, which adds the demo data next to them. To start over, drop the database and create it again.
 - `npm run build` also runs migrations on whatever database is configured. Use `npx next build` for tests.
 - First time on your own machine: `npx playwright install chromium webkit`.
 - In a Claude cloud container, don't install browsers. Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium E2E_SKIP_WEBKIT=1 npx playwright test`. WebKit isn't available there, so CI covers the iPhone tests. Check that CI is green before you call the task done.
