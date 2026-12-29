@@ -360,15 +360,19 @@ test("signing out stops them on that device even when the server can't be told",
   await page.getByRole("button", { name: "Sign in" }).click();
   await turnOn(page).click();
   await expect(page.getByTestId("push-device")).toHaveCount(1);
-  let refused = false;
-  await page.route("**/settings", (route) => {
-    if (refused || route.request().method() !== "POST") return route.continue();
-    refused = true;
-    return route.abort();
+  // Not with page.route: Safari's engine sends requests past it once the service worker is on.
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = async (...request) => {
+      if (request[1]?.method !== "POST") return real(...request);
+      window.fetch = real;
+      sessionStorage.setItem("refused", "yes");
+      throw new TypeError("offline");
+    };
   });
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
-  expect(refused).toBe(true);
+  expect(await page.evaluate(() => sessionStorage.getItem("refused"))).toBe("yes");
   expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
   await context.close();
 });
