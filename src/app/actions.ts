@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { passwordMatches, requireOwner } from "@/lib/auth";
 import { safeNextPath } from "@/lib/next-path";
+import { answerUrl, originOf, readAuthorizeRequest } from "@/lib/oauth";
 import * as repo from "@/lib/repo";
 import {
   agentCreateSchema,
@@ -408,5 +409,32 @@ export async function setAgentsPausedAction(fd: FormData) {
 export async function revokeAgentKeysAction(fd: FormData) {
   await requireOwner();
   await repo.revokeAgentKeys(str(fd, "id")!);
+  revalidatePath("/settings");
+}
+
+// ---------- apps that sign in ----------
+
+/** Lets an app in as an agent, or turns it down (no agent). Returns where to send the browser with the answer. */
+export async function answerAppAction(query: string, agentId: string | null): Promise<{ url: string } | { error: string }> {
+  await requireOwner();
+  // Read again from scratch: what the screen showed is not proof of what is sent here.
+  const origin = originOf(await headers());
+  const read = readAuthorizeRequest(new URLSearchParams(query), origin);
+  if (read.kind === "stop") return { error: read.message };
+  if (read.kind === "return") return { url: read.url };
+  const { client, redirectUri, codeChallenge } = read.request;
+  if (agentId === null) return { url: answerUrl(origin, read.request, { error: "access_denied", error_description: "The owner said no" }) };
+  try {
+    const code = await repo.approveApp({ agentId, clientId: client.id, redirectUri, codeChallenge });
+    return { url: answerUrl(origin, read.request, { code }) };
+  } catch (e) {
+    if (e instanceof repo.ValidationError) return { error: e.message };
+    throw e;
+  }
+}
+
+export async function disconnectAppAction(fd: FormData) {
+  await requireOwner();
+  await repo.disconnectApp(str(fd, "id")!);
   revalidatePath("/settings");
 }

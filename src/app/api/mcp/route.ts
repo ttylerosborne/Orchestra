@@ -1,10 +1,12 @@
-// The MCP endpoint: Orchestra as tools for any agent that speaks MCP, signed in with its API key.
+// The MCP endpoint: Orchestra as tools for any agent that speaks MCP, signed in with its API key,
+// or with OAuth for apps that can't send one (src/lib/oauth.ts).
 // Stateless Streamable HTTP, for the 2026-07-28 protocol and for 2025 clients (mcp-handler serves both).
 import { createMcpHandler } from "mcp-handler";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
-import { actorForApiKey, ConflictError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
+import { actorForAccessToken, actorForApiKey, ConflictError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
 import { BAD_TEXT, isBadText } from "@/lib/db";
+import { originOf, resourceMetadataUrl } from "@/lib/oauth";
 import { MCP_INSTRUCTIONS, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
 
 function result(data: unknown, isError = false) {
@@ -52,14 +54,16 @@ const handler = createMcpHandler(
   { serverInfo: { name: "orchestra", version: "1.0.0" }, instructions: MCP_INSTRUCTIONS, telemetry: false },
 );
 
-function unauthorized() {
+/** Says no, and where to sign in. Claude starts its sign-in from this header. */
+function unauthorized(req: Request, sentKey: boolean) {
+  const error = sentKey ? ', error="invalid_token"' : "";
   return Response.json(
     { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Missing, invalid or revoked API key. Send Authorization: Bearer <key>." } },
-    { status: 401, headers: { "www-authenticate": 'Bearer realm="orchestra"', "cache-control": "no-store" } },
+    { status: 401, headers: { "www-authenticate": `Bearer realm="orchestra"${error}, resource_metadata="${resourceMetadataUrl(originOf(req.headers))}"`, "cache-control": "no-store" } },
   );
 }
 
-/** Same key check as the REST API. Cookies are never read here, so a browser session can't be borrowed. */
+/** Same key check as the REST API, plus tokens from an OAuth sign-in. Cookies are never read here, so a browser session can't be borrowed. */
 async function mcp(req: Request): Promise<Response> {
   // A browser page on another site must not reach this endpoint (the spec's DNS rebinding rule).
   // Agents are not browsers and send no Origin, so they pass.
@@ -69,8 +73,8 @@ async function mcp(req: Request): Promise<Response> {
 
   const auth = req.headers.get("authorization") ?? "";
   const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
-  const actor = await actorForApiKey(key);
-  if (!actor) return unauthorized();
+  const actor = (await actorForApiKey(key)) ?? (await actorForAccessToken(key));
+  if (!actor) return unauthorized(req, Boolean(key));
 
   // The key itself is not passed on, only who it belongs to.
   req.auth = { token: "", clientId: actor.handle, scopes: [], extra: { actor } };

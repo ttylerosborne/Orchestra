@@ -5,6 +5,16 @@ export * from "./types";
 export * from "./errors";
 export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, type AgentSettings } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
+export {
+  ACCESS_TOKEN_SECONDS,
+  actorForAccessToken,
+  approveApp,
+  disconnectApp,
+  exchangeCode,
+  listAppConnections,
+  refreshTokens,
+  type TokenPair,
+} from "./oauth";
 export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {
   createTask,

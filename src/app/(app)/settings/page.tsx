@@ -1,4 +1,4 @@
-import { logout, revokeAgentKeysAction } from "@/app/actions";
+import { disconnectAppAction, logout, revokeAgentKeysAction } from "@/app/actions";
 import { cookies } from "next/headers";
 import { ColorPicker } from "@/components/ColorPicker";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
@@ -7,8 +7,9 @@ import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
 import { UsageBar } from "@/components/UsageBar";
 import { formatTimestamp } from "@/lib/dates";
+import { oauthClient } from "@/lib/oauth";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentsPaused, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentsPaused, getUsage, listAgents, listAppConnections, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -23,7 +24,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 }
 
 export default async function SettingsPage() {
-  const [agents, usage, paused] = await Promise.all([listAgents(), getUsage(), agentsPaused()]);
+  const [agents, usage, paused, apps] = await Promise.all([listAgents(), getUsage(), agentsPaused(), listAppConnections()]);
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
@@ -71,6 +72,18 @@ export default async function SettingsPage() {
                   )}
                 </div>
               </div>
+              {apps
+                .filter((c) => c.actor_id === a.id)
+                .map((c) => (
+                  <form key={c.id} action={disconnectAppAction} className="flex flex-wrap items-center justify-between gap-2" data-testid="connected-app">
+                    <input type="hidden" name="id" value={c.id} />
+                    <span className="text-xs text-zinc-500">
+                      {oauthClient(c.client_id)?.name ?? c.client_id} is signed in · connected {formatTimestamp(c.created_at)} ·{" "}
+                      {c.last_used_at ? `last used ${formatTimestamp(c.last_used_at)}` : "never used"}
+                    </span>
+                    <button className="btn-danger">Disconnect</button>
+                  </form>
+                ))}
               <RotateKeyForm id={a.id} handle={a.handle} />
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
@@ -98,6 +111,10 @@ export default async function SettingsPage() {
         <p className="text-sm text-zinc-500">
           Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
+        </p>
+        <p className="mt-2 text-sm text-zinc-500">
+          Claude on the web and on the iPhone signs in instead of using a key. Add <code className="font-mono">/api/mcp</code> on this site as a custom connector there. Revoking an agent&apos;s key
+          doesn&apos;t disconnect its apps, so disconnect those too.
         </p>
       </section>
 

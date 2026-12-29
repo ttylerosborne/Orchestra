@@ -31,10 +31,10 @@ const ENDPOINT: Record<string, string> = {
   deleteFileAction: "DELETE /api/v1/files/:id",
 };
 
-// Only for Tyler, signed in. An agent's key must never be able to make, change or revoke keys,
+// Only for Tyler, signed in. An agent's key must never be able to make, change or revoke keys, let an app in,
 // lift the limits that stop agents from running away, or choose where its messages are sent.
 // It also must not decide what he has read, or answer a question for him.
-const OWNER_ONLY = ["login", "logout", "createAgentAction", "rotateAgentKeyAction", "revokeAgentKeysAction", "saveAgentLimitsAction", "setAgentsPausedAction", "saveAgentTriggerAction", "webhookSecretAction", "sendTestWebhookAction", "setAgentPausedAction", "markRepliesReadAction", "answerRequestAction"];
+const OWNER_ONLY = ["login", "logout", "createAgentAction", "rotateAgentKeyAction", "revokeAgentKeysAction", "saveAgentLimitsAction", "setAgentsPausedAction", "saveAgentTriggerAction", "webhookSecretAction", "sendTestWebhookAction", "setAgentPausedAction", "markRepliesReadAction", "answerRequestAction", "answerAppAction", "disconnectAppAction"];
 
 test("every screen action has an endpoint that does the same", () => {
   const source = readFileSync("src/app/actions.ts", "utf8");
