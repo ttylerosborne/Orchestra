@@ -22,16 +22,18 @@ export type PublicHealth = {
   checks: { database: "ok" | "down"; migrations: "ok" | "behind" | "unknown"; backup: "ok" | "late" | "none" | "unknown"; deliveries: "ok" | "stuck" | "unknown" };
 };
 
-type Measured = { applied: string[]; backup_at: Date | null; pending: number; stuck: number; failed: number; errors_last_day: number };
+type Measured = { applied: string[]; backup_at: string | null; pending: number; stuck: number; failed: number; errors_last_day: number };
 
 export function judge(m: Measured, needed = BUILT_WITH, now = new Date()): Health {
   const missing_migrations = needed.filter((name) => !m.applied.includes(name));
-  const age = m.backup_at ? now.getTime() - m.backup_at.getTime() : 0;
-  const state = !m.backup_at ? "none" : age > BACKUP_LATE_HOURS * 3600_000 ? "late" : "ok";
+  // A time that can't be read, or that is still to come, says nothing about the last backup, so it counts as late.
+  const at = m.backup_at === null ? null : new Date(m.backup_at);
+  const hours = at ? (now.getTime() - at.getTime()) / 3600_000 : 0;
+  const state = !at ? "none" : hours > -1 && hours <= BACKUP_LATE_HOURS ? "ok" : "late";
   return {
     ok: !missing_migrations.length && state !== "late" && !m.stuck,
     missing_migrations,
-    backup: { state, last_at: m.backup_at?.toISOString() ?? null },
+    backup: { state, last_at: at && !Number.isNaN(at.getTime()) ? at.toISOString() : null },
     deliveries: { pending: m.pending, stuck: m.stuck, failed: m.failed },
     errors_last_day: m.errors_last_day,
   };

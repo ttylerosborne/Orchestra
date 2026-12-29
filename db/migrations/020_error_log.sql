@@ -3,7 +3,7 @@
 create table error_log (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
-  source text not null check (source in ('web', 'api', 'mcp')),
+  source text not null check (source in ('web', 'api', 'mcp', 'system')),
   route text not null, -- the pattern, like "GET /api/v1/tasks/:id", so nothing a caller typed ends up here
   status integer not null,
   code text not null,

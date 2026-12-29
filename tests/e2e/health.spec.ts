@@ -48,6 +48,11 @@ test("a missing migration or a late backup fails the check, and shows in Setting
     await expect(panel).toContainText("Something needs a look.");
     await expect(panel).toContainText("Behind, missing 020_error_log.sql");
     await expect(panel).toContainText("(late)");
+
+    await sql`update server_settings set value = 'last night' where name = 'last_backup_at'`;
+    expect(await publicAnswer(request)).toMatchObject({ status: 503, body: { checks: { database: "ok", backup: "late" } } });
+    await page.reload();
+    await expect(panel).toContainText("Unknown (late)");
   } finally {
     await sql`insert into schema_migrations ${sql(gone)}`;
     await sql`delete from server_settings where name = 'last_backup_at'`;

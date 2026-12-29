@@ -6,8 +6,13 @@ import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import type { Actor, LoggedError } from "./types";
 
 export const KEEP_DAYS = 30;
-/** Most rows one actor can add in an hour, so an agent stuck in a loop can't fill the free database. */
+/**
+ * Most rows one actor can add in an hour, so an agent stuck in a loop can't fill the free database.
+ * Its own mistakes and faults of ours are counted apart, so the first can't hide the second.
+ */
 export const MAX_PER_HOUR = 100;
+/** Less when nobody is signed in, counted for each route, so noise in one place can't hide a fault in another. */
+export const MAX_PER_HOUR_UNKNOWN = 20;
 
 const NEWEST_FIRST: Sort = { name: "newest", dir: "desc", columns: [["e.at", "timestamptz"], ["e.id", "bigint"]] };
 
@@ -16,11 +21,16 @@ export async function logError(e: unknown, at: { source: ErrorSource; route: str
   try {
     const { status, code, message } = loggedFailure(e);
     const sql = db();
+    const route = at.route.slice(0, 200);
     const actorId = at.actor?.id ?? null;
     await sql`
       insert into error_log (source, route, status, code, message, actor_id)
-      select ${at.source}, ${at.route.slice(0, 200)}, ${status}, ${code}, ${message}, ${actorId}::uuid
-      where (select count(*) from error_log where actor_id is not distinct from ${actorId}::uuid and at > now() - interval '1 hour') < ${MAX_PER_HOUR}`;
+      select ${at.source}, ${route}, ${status}, ${code}, ${message}, ${actorId}::uuid
+      where (
+        select count(*) from error_log
+        where actor_id is not distinct from ${actorId}::uuid and at > now() - interval '1 hour' and (status >= 500) = ${status >= 500}
+          and (actor_id is not null or route = ${route})
+      ) < ${actorId ? MAX_PER_HOUR : MAX_PER_HOUR_UNKNOWN}`;
     await sql`delete from error_log where at < now() - make_interval(days => ${KEEP_DAYS})`;
   } catch (failed) {
     console.error("error log", failed);

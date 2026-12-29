@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { judge, publicHealth } from "@/lib/health";
 
 const now = new Date("2026-12-29T12:00:00Z");
-const hoursAgo = (h: number) => new Date(now.getTime() - h * 3600_000);
+const hoursAgo = (h: number) => new Date(now.getTime() - h * 3600_000).toISOString();
 const well = { applied: ["001.sql", "002.sql"], backup_at: hoursAgo(10), pending: 1, stuck: 0, failed: 2, errors_last_day: 5 };
 const look = (change: Partial<typeof well> | { backup_at: null }) => judge({ ...well, ...change }, ["001.sql", "002.sql"], now);
 
@@ -32,4 +32,10 @@ test("the public answer has no numbers, names or dates", () => {
 test("next.config.ts builds in every migration", async () => {
   const { default: config } = await import("../../next.config");
   expect(config.env!.MIGRATIONS!.split(",").sort()).toEqual(readdirSync("db/migrations").sort());
+});
+
+test("a backup time that can't be read, or is in the future, counts as late instead of breaking", () => {
+  for (const backup_at of ["", "yesterday", "1767009600", "2026-12-29T03:00:00+00", "2099-01-01T00:00:00Z"]) {
+    expect(look({ backup_at }), backup_at).toMatchObject({ ok: false, backup: { state: "late" } });
+  }
 });

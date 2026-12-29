@@ -6,11 +6,14 @@ import { parseRefs } from "../refs";
 import { safeEqual } from "../session";
 import { siteUrl } from "../site-url";
 import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webhook-send";
+import { logError } from "./error-log";
 import { agentsPaused } from "./guards";
 import { messagesById } from "./messages";
 import type { Message, Task } from "./types";
 
 const BATCH = 10;
+/** How a fault of ours, not the receiver's, shows in the error log. */
+const FAULT = { source: "system", route: "Webhook delivery", actor: null } as const;
 const UNRECORDED = "Orchestra could not finish sending this";
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
 const RUN_FOR_MS = 40_000;
@@ -113,6 +116,7 @@ async function giveUp() {
         where id = ${mention_id} and status = 'pending'`);
     } catch (e) {
       console.error("webhook delivery", id, e);
+      await logError(e, FAULT);
     }
   }
 }
@@ -134,6 +138,7 @@ export async function deliverDueWebhooks(): Promise<{ delivered: number; failed:
         } catch (e) {
           // Our own error, not the receiver's. The others still finish, and this one is due again in a minute.
           console.error("webhook delivery", due.id, e);
+          await logError(e, FAULT);
           count.failed += 1;
         }
       }),

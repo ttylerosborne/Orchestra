@@ -25,7 +25,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 }
 
 export default async function SettingsPage() {
-  const [agents, usage, paused, health] = await Promise.all([listAgents(), getUsage(), agentsPaused(), getHealth()]);
+  const [agents, usage, paused, health] = await Promise.all([listAgents(), getUsage(), agentsPaused(), getHealth().catch(() => null)]); // pausing and revoking agents has to work even if the status doesn't
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
@@ -107,7 +107,7 @@ export default async function SettingsPage() {
         <h2 className="section-title">Status</h2>
         <StatusPanel health={health} />
         <Link href="/settings/errors" className="mt-2 inline-block py-2 text-sm underline">
-          Recent errors ({health.errors_last_day} in the last day)
+          Recent errors{health && ` (${health.errors_last_day} in the last day)`}
         </Link>
       </section>
 

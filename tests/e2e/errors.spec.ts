@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
+import { logError } from "../../src/lib/repo/error-log";
 import { createAgent } from "./helpers";
 
 const sql = postgres(TEST_DB, { max: 1, onnotice: () => {} });
@@ -41,6 +42,7 @@ test("a forced error shows on the page and in the API with the right actor", asy
   expect(owners).toMatchObject({ route: "GET /settings", status: 500, actor: { handle: "tyler" } });
 
   await page.goto("/settings");
+  await expect(page.getByTestId("status-panel")).toContainText("Everything is working.");
   await page.getByRole("link", { name: /Recent errors/ }).click();
   await expect(page.getByRole("heading", { name: "Recent errors" })).toBeVisible();
   const row = page.getByTestId("error-row").filter({ hasText: "GET /api/v1/usage" }).first();
@@ -123,4 +125,36 @@ test("keeps 30 days, and at most 100 an hour for each agent", async ({ page, req
   await expect(page).toHaveURL(/cursor=/);
   await expect(page.getByTestId("error-row").first()).toBeVisible();
   await sql`delete from error_log where message = 'filler'`;
+});
+
+test("an agent's own mistakes can't hide a fault of Orchestra's", async ({ page, request }) => {
+  const { handle, headers } = await createAgent(page, "Loop Bot");
+  await sql`
+    insert into error_log (source, route, status, code, message, actor_id)
+    select 'api', 'GET /filler', 404, 'not_found', 'filler', id from actors, generate_series(1, 100) where handle = ${handle}`;
+  await withBrokenUsage(async () => {
+    expect((await request.get("/api/v1/usage", { headers })).status()).toBe(500);
+  });
+  await expect.poll(async () => (await errorsFor(request, headers)).filter((e) => e.status === 500).length).toBe(1);
+  await sql`delete from error_log where message = 'filler'`;
+});
+
+test("noise with nobody signed in is kept short, for each route", async () => {
+  process.env.DATABASE_URL = TEST_DB;
+  const count = async (route: string) => (await sql`select count(*)::int as n from error_log where actor_id is null and route = ${route}`)[0].n;
+  try {
+    for (let i = 0; i < 25; i++) await logError(new Error("noise"), { source: "web", route: "POST /noisy", actor: null });
+    await logError(new Error("real"), { source: "web", route: "GET /quiet", actor: null });
+    expect([await count("POST /noisy"), await count("GET /quiet")]).toEqual([20, 1]);
+  } finally {
+    await sql`delete from error_log where route in ('POST /noisy', 'GET /quiet')`;
+    await globalThis.__orchestraSql?.end();
+    globalThis.__orchestraSql = undefined;
+  }
+});
+
+test("a cut-off link to older errors starts at the newest again", async ({ page }) => {
+  await page.goto("/settings/errors?cursor=zzz");
+  await expect(page).toHaveURL(/\/settings\/errors$/);
+  await expect(page.getByRole("heading", { name: "Recent errors" })).toBeVisible();
 });

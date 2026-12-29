@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { paging } from "./paging";
 
-export const ERROR_SOURCES = ["web", "api", "mcp"] as const;
+export const ERROR_SOURCES = ["web", "api", "mcp", "system"] as const;
 export type ErrorSource = (typeof ERROR_SOURCES)[number];
 
 export const errorQuerySchema = z.object({

@@ -3,7 +3,7 @@ import { judge, type Health } from "../health";
 
 /**
  * Throws when the database can't be reached.
- * The nightly backup (P0.7) records itself by setting last_backup_at in server_settings to the time, as ISO text.
+ * The nightly backup (P0.7) records itself by setting last_backup_at in server_settings to the time, like 2026-12-29T03:00:00Z.
  */
 export async function getHealth(): Promise<Health> {
   const sql = db();
@@ -24,6 +24,5 @@ export async function getHealth(): Promise<Health> {
         and not exists (select 1 from server_settings where name = 'agents_paused' and value = 'true'))::int as stuck,
       count(*) filter (where d.status = 'failed' and d.finished_at > now() - interval '7 days')::int as failed
     from webhook_deliveries d join mentions n on n.id = d.mention_id join actors a on a.id = n.actor_id join actors author on author.id = n.created_by`;
-  const backup_at = row.backup_at ? new Date(row.backup_at) : null;
-  return judge({ ...row, applied: names, backup_at, errors_last_day: errors.n });
+  return judge({ ...row, applied: names, errors_last_day: errors.n });
 }
