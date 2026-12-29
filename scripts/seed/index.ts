@@ -6,7 +6,7 @@ import { todayInOwnerTz } from "../../src/lib/dates";
 import { db, tx, type Via } from "../../src/lib/db";
 import * as repo from "../../src/lib/repo";
 import { AGENTS, DOCS, LISTS, MESSAGES, REQUESTS, TASKS, type When, type Who } from "./data";
-import { fillIn, reasonNotToSeed, toDate } from "./plan";
+import { fillIn, isLocalHost, reasonNotToSeed, toDate } from "./plan";
 
 type Step = { at: Date; run: () => Promise<unknown> };
 type Ran = { began: string; ended: string; at: string };
@@ -31,11 +31,27 @@ async function clock(): Promise<string> {
   return row.at;
 }
 
-async function checkDatabase(force: boolean) {
-  const [{ ready }] = await db()<{ ready: boolean }[]>`select to_regclass('public.requests') is not null as ready`;
+/** Says whether the database is empty. Stops if it can't be seeded, or isn't empty and force is off. */
+async function checkDatabase(force: boolean): Promise<boolean> {
+  // The driver reads some odd addresses differently from the check in plan.ts, and its answer is where the data would go.
+  if (!db().options.host.every(isLocalHost)) throw new Error("The demo data only goes into a database on this computer.");
+  // First, while this script has a single connection of its own.
+  const [{ ready, others }] = await db()<{ ready: boolean; others: number }[]>`
+    select to_regclass('public.requests') is not null as ready,
+      (select count(*)::int from pg_stat_activity
+        where datname = current_database() and pid <> pg_backend_pid() and backend_type = 'client backend') as others`;
   if (!ready) throw new Error("This database has no Orchestra tables yet. Run npm run migrate first.");
-  const [{ tasks }] = await db()<{ tasks: number }[]>`select count(*)::int as tasks from tasks`;
-  if (tasks && !force) throw new Error(`This database already has ${tasks} tasks. To add the demo data next to them, run npm run seed -- --force`);
+  const [has] = await db()<{ tasks: number; docs: number; messages: number; lists: number }[]>`
+    select (select count(*)::int from tasks) as tasks, (select count(*)::int from docs) as docs,
+      (select count(*)::int from messages) as messages, (select count(*)::int from lists) as lists`;
+  if (!Object.values(has).some(Boolean)) return true;
+  if (!force) {
+    const what = Object.entries(has).map(([name, n]) => `${n} ${name}`).join(", ");
+    throw new Error(`This database is already in use (${what}). To add the demo data next to that, run npm run seed -- --force`);
+  }
+  // Whatever anyone else saves while this runs would be moved into the past along with the demo data.
+  if (others) throw new Error("Something else is connected to this database. Stop npm run dev and close other database tools, then try again.");
+  return false;
 }
 
 /** Makes the two agents, or uses the ones that are there. Returns the keys of new ones. */
@@ -44,6 +60,19 @@ async function prepareAgents(who: Map<Who, { actor: repo.Actor; via: Via }>): Pr
   const found = AGENTS.map((a) => existing.find((e) => e.handle === a.handle));
   const awake = found.find((a) => a && (a.trigger_mode !== "manual" || !a.active));
   if (awake) throw new Error(`@${awake.handle} is a working agent here, and the demo messages would trigger it. Set it to manual in Settings first.`);
+  // Running into an agent's limits later would leave the demo data half done.
+  for (const a of found) {
+    if (!a) continue;
+    const { rows: open } = await repo.listRequests({ askedBy: a.id, statuses: ["open"], limit: repo.MAX_OPEN_REQUESTS });
+    if (open.length + REQUESTS.filter((r) => r.by === a.handle).length > repo.MAX_OPEN_REQUESTS) {
+      throw new Error(`@${a.handle} already has ${open.length} open questions, and the demo data would go over the limit. Answer some first.`);
+    }
+    const [{ posted }] = await db()<{ posted: number }[]>`
+      select count(*)::int as posted from messages where author_id = ${a.id} and created_at > now() - interval '1 hour'`;
+    if (posted + MESSAGES.filter((m) => m.by === a.handle).length > a.posts_per_hour) {
+      throw new Error(`The demo messages would take @${a.handle} over its limit of ${a.posts_per_hour} an hour. Raise it in Settings first.`);
+    }
+  }
   const keys: string[] = [];
   for (const [i, a] of AGENTS.entries()) {
     let actor: repo.Actor | undefined = found[i];
@@ -55,6 +84,14 @@ async function prepareAgents(who: Map<Who, { actor: repo.Actor; via: Via }>): Pr
     who.set(a.handle, { actor, via: a.via });
   }
   return keys;
+}
+
+/** Agents save docs by title, which fails when two docs share one. */
+async function freeTitle(title: string): Promise<string> {
+  for (let n = 1, tried = title; ; n++) {
+    if (!(await repo.listDocs({ title: tried, limit: 1 })).length) return tried;
+    tried = `${title} (demo${n > 1 ? ` ${n}` : ""})`;
+  }
 }
 
 function planSteps(who: Map<Who, { actor: repo.Actor; via: Via }>): Step[] {
@@ -107,7 +144,7 @@ function planSteps(who: Map<Who, { actor: repo.Actor; via: Via }>): Step[] {
   }
   for (const d of DOCS) {
     add(d.at, d.by ?? "me", async (actor, via) => {
-      docs.set(d.key, await repo.createDoc(actor, { title: d.title, body_md: text(d.body), list_id: d.list && lists.get(d.list) }, via));
+      docs.set(d.key, await repo.createDoc(actor, { title: await freeTitle(d.title), body_md: text(d.body), list_id: d.list && lists.get(d.list) }, via));
     });
     for (const [at, by, body] of d.edits ?? []) add(at, by, (actor, via) => repo.updateDoc(actor, docs.get(d.key).id, { body_md: text(body) }, via));
   }
@@ -162,22 +199,24 @@ async function main() {
   if (unknown) throw new Error(`Unknown option ${unknown}. The only one is --force`);
   const no = reasonNotToSeed(process.env.DATABASE_URL || process.env.POSTGRES_URL);
   if (no) throw new Error(no);
-  await checkDatabase(args.includes("--force"));
+  const wasEmpty = await checkDatabase(args.includes("--force"));
 
   const who = new Map<Who, { actor: repo.Actor; via: Via }>([["me", { actor: await repo.getOwner(), via: "web" }]]);
   const keys = await prepareAgents(who);
   const ran: Ran[] = [];
-  for (const step of planSteps(who)) {
-    const began = await clock();
-    try {
+  try {
+    for (const step of planSteps(who)) {
+      const began = await clock();
       await step.run();
-    } catch (e) {
-      const why = e instanceof Error ? e.message : e;
-      throw new Error(ran.length ? `${why}\nseed: stopped halfway, so drop this database and make it again before the next try` : `${why}`);
+      ran.push({ began, ended: await clock(), at: step.at.toISOString() });
     }
-    ran.push({ began, ended: await clock(), at: step.at.toISOString() });
+    await moveIntoThePast(ran);
+  } catch (e) {
+    const next = wasEmpty
+      ? "It was empty before, so drop it and make it again before the next try."
+      : "What was there before has not been changed.";
+    throw new Error(`${e instanceof Error ? e.message : e}\nseed: stopped halfway, so part of the demo data is in this database. ${next}`);
   }
-  await moveIntoThePast(ran);
 
   console.log(`seed: added ${LISTS.length} lists, ${TASKS.length} tasks, ${DOCS.length} docs, ${MESSAGES.length} messages and ${REQUESTS.length} questions`);
   if (keys.length) console.log(`seed: agent keys, for this database only and shown once\n${keys.join("\n")}`);

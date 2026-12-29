@@ -20,7 +20,7 @@ export {
   updateTask,
 } from "./tasks";
 export { markRepliesRead, unreadReplies, unreadReplyIds, unreadSummary } from "./unread";
-export { answerRequest, createRequest, getRequest, listRequests, listRequestsAbout, recentAnswers, withdrawRequest } from "./requests";
+export { answerRequest, createRequest, getRequest, listRequests, listRequestsAbout, MAX_OPEN_REQUESTS, recentAnswers, withdrawRequest } from "./requests";
 export { addComment, listComments, listCommentsPage } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
 export { getWebhookSecret, rotateWebhookSecret, sendTestWebhook, setAgentPaused, setAgentTrigger } from "./agent-triggers";

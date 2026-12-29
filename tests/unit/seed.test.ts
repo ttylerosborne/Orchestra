@@ -4,7 +4,7 @@ import { AGENTS, DOCS, LISTS, MESSAGES, REQUESTS, TASKS } from "../../scripts/se
 import { fillIn, reasonNotToSeed, toDate } from "../../scripts/seed/plan";
 
 describe("which databases may be seeded", () => {
-  it.each(["postgres://postgres:postgres@localhost:5432/orchestra_dev", "postgresql://me@127.0.0.1/orchestra", "postgres://me@[::1]:5432/orchestra"])(
+  it.each(["postgres://postgres:postgres@localhost:5432/orchestra_dev", "postgresql://me@127.0.0.1/orchestra"])(
     "allows %s",
     (url) => expect(reasonNotToSeed(url)).toBeNull(),
   );

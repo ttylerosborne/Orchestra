@@ -2,7 +2,8 @@
 import { OWNER_TZ, todayInOwnerTz } from "../../src/lib/dates";
 import type { When } from "./data";
 
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+/** The same two that src/lib/db.ts treats as this computer. */
+export const isLocalHost = (host: string) => host === "localhost" || host === "127.0.0.1";
 
 /** Why this address must not be seeded, or null if it may. The live database is never on this computer. */
 export function reasonNotToSeed(url: string | undefined): string | null {
@@ -15,7 +16,7 @@ export function reasonNotToSeed(url: string | undefined): string | null {
   }
   // The driver also takes a host from the query (?host=), which would win over the one checked here.
   if (parsed.searchParams.has("host")) return "DATABASE_URL names its host in the query. Put it in the address instead.";
-  if (!LOCAL_HOSTS.includes(parsed.hostname)) return "The demo data only goes into a database on this computer, and --force doesn't change that.";
+  if (!isLocalHost(parsed.hostname)) return "The demo data only goes into a database on this computer, and --force doesn't change that.";
   return null;
 }
 

@@ -18,6 +18,15 @@ function run(script: string[], database = SEED_DB) {
 }
 const seed = (...args: string[]) => run(["--import", "tsx", "scripts/seed/index.ts", ...args]);
 
+const connect = () => postgres(SEED_DB, { max: 1, onnotice: () => {} });
+/** A forced seed wants the database to itself, so let go of it meanwhile. */
+async function forceSeed() {
+  await sql.end();
+  const result = seed("--force");
+  sql = connect();
+  return result;
+}
+
 test.describe.configure({ mode: "serial" });
 
 let sql: postgres.Sql;
@@ -26,7 +35,7 @@ test.beforeAll(async () => {
   await admin`drop database if exists ${admin(name)}`;
   await admin`create database ${admin(name)}`;
   await admin.end();
-  sql = postgres(SEED_DB, { max: 1, onnotice: () => {} });
+  sql = connect();
 });
 test.afterAll(() => sql.end());
 
@@ -80,12 +89,34 @@ test("times on the tasks match their history", async () => {
   expect(wrong.n).toBe(0);
 });
 
+test("nothing else is dated today either", async () => {
+  const [recent] = await sql`
+    select count(*)::int as n from (
+      select created_at as at from comments
+      union all select created_at from messages
+      union all select greatest(created_at, updated_at, replied_at) from mentions
+      union all select greatest(created_at, updated_at, answered_at) from requests
+      union all select greatest(created_at, updated_at) from docs
+      union all select greatest(created_at, updated_at) from lists
+      union all select greatest(created_at, read_at) from owner_replies
+    ) x where at > now() - interval '20 minutes'`;
+  expect(recent.n).toBe(0);
+});
+
 test("the triggers work again afterwards", async () => {
   const off = await sql`select tgname from pg_trigger where not tgisinternal and tgenabled <> 'O'`;
   expect([...off]).toEqual([]);
 });
 
-test("refuses a database that has tasks, unless forced", async () => {
+test("a forced seed wants the database to itself, so nobody's changes are moved into the past", async () => {
+  const before = await counts(); // this test's own connection stays open
+  const { status, output } = seed("--force");
+  expect(status).toBe(1);
+  expect(output).toContain("Something else is connected");
+  expect(await counts()).toEqual(before);
+});
+
+test("refuses a database that is in use, unless forced", async () => {
   const before = await counts();
   const { status, output } = seed();
   expect(status).toBe(1);
@@ -93,19 +124,50 @@ test("refuses a database that has tasks, unless forced", async () => {
   expect(await counts()).toEqual(before);
 
   const [old] = await sql`select id, title, created_at::text, updated_at::text from tasks order by number limit 1`;
-  expect(seed("--force").status).toBe(0);
+  expect((await forceSeed()).status).toBe(0);
   const after = await counts();
   expect(after).toEqual({ tasks: before.tasks * 2, lists: before.lists * 2, actors: before.actors, history: before.history * 2 });
   const [same] = await sql`select id, title, created_at::text, updated_at::text from tasks where id = ${old.id}`;
   expect(same).toEqual(old);
+  // Agents save by title, which only works while each title is used once.
+  const twice = await sql`select title from docs group by 1 having count(*) > 1`;
+  expect([...twice]).toEqual([]);
+});
+
+test("a database with only a doc in it counts as in use", async () => {
+  const other = `${name}_docs`;
+  const admin = postgres(TEST_DB, { max: 1, onnotice: () => {} });
+  await admin`drop database if exists ${admin(other)}`;
+  await admin`create database ${admin(other)}`;
+  await admin.end();
+  const target = new URL(SEED_DB);
+  target.pathname = `/${other}`;
+  expect(run(["scripts/migrate.mjs"], target.href).status).toBe(0);
+  const db = postgres(target.href, { max: 1 });
+  const [me] = await db`insert into actors (kind, handle, display_name) values ('human', 'sam', 'Sam') returning id`;
+  await db`insert into docs (title, created_by, updated_by) values ('Mine', ${me.id}, ${me.id})`;
+  await db.end();
+  const { status, output } = run(["--import", "tsx", "scripts/seed/index.ts"], target.href);
+  expect(status).toBe(1);
+  expect(output).toContain("1 docs");
+});
+
+test("stops before the first write when an agent's limit is too low", async () => {
+  await sql`update actors set posts_per_hour = 1 where handle = 'claude'`;
+  const before = await counts();
+  const { status, output } = await forceSeed();
+  expect(status).toBe(1);
+  expect(output).toContain("over its limit of 1 an hour");
+  expect(await counts()).toEqual(before);
+  await sql`update actors set posts_per_hour = 60 where handle = 'claude'`;
 });
 
 test("won't wake an agent that is really in use", async () => {
   await sql`update actors set trigger_mode = 'poll' where handle = 'claude'`;
   const before = await counts();
-  const { status, output } = seed("--force");
+  const { status, output } = await forceSeed();
   expect(status).toBe(1);
-  expect(output).toContain("@claude");
+  expect(output).toContain("@claude is a working agent");
   expect(await counts()).toEqual(before);
 });
 
@@ -114,4 +176,7 @@ test("never touches a database on another computer, even when forced", () => {
   expect(status).toBe(1);
   expect(output).toContain("on this computer");
   expect(output).not.toContain("hunter2");
+  // Read as localhost by one parser and as the other host by the driver.
+  const odd = run(["--import", "tsx", "scripts/seed/index.ts"], "postgres://localhost#@db.example.com/orchestra");
+  expect(odd.output).toContain("on this computer");
 });

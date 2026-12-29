@@ -130,7 +130,7 @@ npx next build        # e2e tests the last build, so rebuild after every change
 npx playwright test
 ```
 
-- `npm run seed` only works on a database on this computer, and refuses one that already has tasks unless you add `-- --force`, which adds the demo data next to them. To start over, drop the database and create it again.
+- `npm run seed` only works on a database on this computer, and refuses one that is already in use unless you add `-- --force`, which adds the demo data next to what is there (stop `npm run dev` first). To start over, drop the database and create it again.
 - `npm run build` also runs migrations on whatever database is configured. Use `npx next build` for tests.
 - First time on your own machine: `npx playwright install chromium webkit`.
 - In a Claude cloud container, don't install browsers. Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium E2E_SKIP_WEBKIT=1 npx playwright test`. WebKit isn't available there, so CI covers the iPhone tests. Check that CI is green before you call the task done.
