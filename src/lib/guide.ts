@@ -64,14 +64,32 @@ Only Tyler can edit this doc. If a rule is wrong or missing, suggest the new wor
 export const GUIDE_SUMMARY_MAX = 900;
 const CUT = "\n(Cut short. The rest is in the guide.)";
 
+/** How much of the doc guideSummary needs: more than it can return, so a long doc isn't loaded to read its start. */
+export const GUIDE_START = 4000;
+
+/** Where the first heading starts, or -1. A # inside a code block is a comment, not a heading. */
+function firstHeading(text: string): number {
+  let fence = "";
+  let at = 0;
+  for (const line of text.split("\n")) {
+    const [, marks] = /^ {0,3}(`{3,}|~{3,})/.exec(line) ?? [];
+    if (fence) {
+      if (marks?.startsWith(fence) && !line.trim().slice(marks.length)) fence = "";
+    } else if (marks) fence = marks;
+    else if (/^#{1,6}[ \t]/.test(line)) return at;
+    at += line.length + 1;
+  }
+  return -1;
+}
+
 /** What agents get before they read the whole guide: the text above the first heading, or the start if it opens with one. */
 export function guideSummary(body: string): string {
   const text = body.replace(/\r\n?/g, "\n").trim();
-  const heading = text.search(/^#{1,6}[ \t]/m);
+  const heading = firstHeading(text);
   const top = (heading > 0 ? text.slice(0, heading) : text).trim();
   if (top.length <= GUIDE_SUMMARY_MAX) return top;
   const room = top.slice(0, GUIDE_SUMMARY_MAX - CUT.length);
-  // Whole lines if there are any, or else whole words, so no rule is left half said.
-  const end = Math.max(room.lastIndexOf("\n"), 0) || Math.max(room.lastIndexOf(" "), 0) || room.length;
+  // After a whole line, or else a whole word, unless that throws away most of what fits.
+  const end = [room.lastIndexOf("\n"), room.lastIndexOf(" ")].find((n) => n > room.length / 2) ?? room.length;
   return room.slice(0, end).trimEnd() + CUT;
 }

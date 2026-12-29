@@ -21,6 +21,21 @@ async function instructions(baseURL: string | undefined, headers: Headers, mode:
   }
 }
 
+async function sqlRun<T>(run: (sql: postgres.Sql) => Promise<T>): Promise<T> {
+  const sql = postgres(TEST_DB, { max: 1 });
+  try {
+    return await run(sql);
+  } finally {
+    await sql.end();
+  }
+}
+
+/** A file Tyler put on the guide. */
+const withFileOnGuide = (docId: string) =>
+  sqlRun((sql) => sql<{ id: string }[]>`
+    insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
+    select 'doc', ${docId}, ${unique("test/guide")}, 'tyler.pdf', 'application/pdf', 10, id, id from actors where kind = 'human' returning id`);
+
 async function openGuide(page: Page) {
   await page.goto("/docs");
   await page.getByTestId("guide-row").getByRole("link").click();
@@ -97,6 +112,25 @@ test("an agent can't change or delete the guide in any way, and is told what to 
     expect(res.status()).toBe(400);
     expect((await res.json()).error.message).toContain("ask_owner");
   }
+  // Nor add or remove files on it, or make a doc that passes for it.
+  const pdf = { name: "rules.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") };
+  const [pinned] = await withFileOnGuide(before.id);
+  const { doc: other } = await (await request.post("/api/v1/docs", { headers, data: { title: unique("Mine") } })).json();
+  const more = [
+    request.post(`/api/v1/docs/${number}/files`, { headers, multipart: { file: pdf } }),
+    request.post(`/api/v1/docs/${number}/files/upload-url`, { headers, data: { filename: "rules.pdf", size_bytes: 100 } }),
+    request.delete(`/api/v1/files/${pinned.id}`, { headers }),
+    request.post("/api/v1/docs", { headers, data: { title: before.title.toUpperCase(), body_md: evil } }),
+    request.patch(`/api/v1/docs/${other.id}`, { headers, data: { title: before.title } }),
+  ];
+  for (const res of await Promise.all(more)) {
+    expect(res.status(), res.url()).toBe(400);
+    expect((await res.json()).error.message).toContain("guide for agents");
+  }
+  const { files } = await (await request.get(`/api/v1/docs/${number}/files`, { headers })).json();
+  expect(files.map((f: { id: string }) => f.id)).toEqual([pinned.id]);
+  await sqlRun((sql) => sql`update attachments set deleted_at = now() where id = ${pinned.id}`);
+
   const deleted = await request.delete(`/api/v1/docs/${number}`, { headers });
   expect(deleted.status()).toBe(400);
   expect((await deleted.json()).error.message).toContain("can't be deleted");

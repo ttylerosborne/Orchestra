@@ -1,7 +1,7 @@
 // The guide for agents: one doc that Tyler edits and every agent is pointed to when it connects.
 import type postgres from "postgres";
 import { db, tx } from "../db";
-import { GUIDE_BODY, GUIDE_TITLE, guideSummary } from "../guide";
+import { GUIDE_BODY, GUIDE_START, GUIDE_TITLE, guideSummary } from "../guide";
 import { parseRefs } from "../refs";
 import { getOwner } from "./actors";
 import { ValidationError } from "./errors";
@@ -15,7 +15,7 @@ const SETTING = "agent_guide_doc";
 
 async function findGuide(): Promise<Guide | null> {
   const [doc] = await db()<(Omit<Guide, "summary"> & { body_md: string })[]>`
-    select d.id, d.number::int as number, d.title, d.updated_at, d.body_md
+    select d.id, d.number::int as number, d.title, d.updated_at, left(d.body_md, ${GUIDE_START}) as body_md
     from server_settings s join docs d on d.id::text = s.value
     where s.name = ${SETTING}`;
   if (!doc) return null;
@@ -59,6 +59,14 @@ export async function checkMayEdit(actor: Actor, docId: string, sql?: Sql) {
   if (actor.kind === "agent" && (await isGuide(docId, sql))) {
     throw new ValidationError("Only Tyler can change the guide for agents. Suggest the new wording with ask_owner or POST /api/v1/requests, about this doc.");
   }
+}
+
+/** Internal. A second doc with the guide's title could pass for the guide when an agent looks it up by title. */
+export async function checkMayTitle(actor: Actor, title: string) {
+  if (actor.kind !== "agent") return;
+  const [taken] = await db()`
+    select 1 from server_settings s join docs d on d.id::text = s.value where s.name = ${SETTING} and lower(d.title) = lower(${title})`;
+  if (taken) throw new ValidationError("That is the title of the guide for agents. Pick another one.");
 }
 
 /** Internal. Agents would connect with no rules, and nothing on screen brings a deleted doc back. */

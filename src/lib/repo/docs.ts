@@ -2,7 +2,7 @@ import { db, tx, type Via } from "../db";
 import { parseRefs } from "../refs";
 import type { DocBody, DocCreate, DocUpdate, DocUpsert } from "../schemas";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
-import { checkMayDelete, checkMayEdit } from "./guide";
+import { checkMayDelete, checkMayEdit, checkMayTitle } from "./guide";
 import { saveLinks } from "./links";
 import { requireOpenList } from "./lists";
 import { fetchPage, type Page, type Sort } from "./page";
@@ -69,6 +69,7 @@ export async function getDoc(ref: string, opts: { includeDeleted?: boolean } = {
 }
 
 export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promise<Doc> {
+  await checkMayTitle(actor, input.title);
   if (input.list_id) await requireOpenList(input.list_id);
   const refs = parseRefs(input.body_md ?? "");
   const id = await tx(via, async (sql) => {
@@ -85,6 +86,7 @@ export async function createDoc(actor: Actor, input: DocCreate, via: Via): Promi
 export async function updateDoc(actor: Actor, ref: string, patch: DocUpdate, via: Via): Promise<Doc> {
   const doc = await getDoc(ref);
   await checkMayEdit(actor, doc.id);
+  if (patch.title !== undefined) await checkMayTitle(actor, patch.title);
   if (patch.list_id && patch.list_id !== doc.list_id) await requireOpenList(patch.list_id);
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of ["title", "body_md", "list_id"] as const) if (patch[k] !== undefined) values[k] = patch[k];

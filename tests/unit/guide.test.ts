@@ -45,6 +45,20 @@ describe("guideSummary", () => {
     expect(new Set(lines)).toEqual(new Set([line]));
   });
 
+  it("keeps as much as fits when a short line comes before a long one", () => {
+    for (const text of ["Follow these:\n" + "word ".repeat(1000), "# Rules\n\n" + "word ".repeat(1000), "- One\n- " + "x".repeat(5000)]) {
+      const cut = guideSummary(text);
+      expect(cut.length).toBeLessThanOrEqual(GUIDE_SUMMARY_MAX);
+      expect(cut.length).toBeGreaterThan(GUIDE_SUMMARY_MAX / 2);
+    }
+  });
+
+  it("does not take a comment in a code block for a heading", () => {
+    const top = "One\n\n```sh\n# install\nnpm ci\n```\n\nTwo";
+    expect(guideSummary(`${top}\n\n## More`)).toBe(top);
+    expect(guideSummary(`~~~\n\`\`\`\n# still code\n~~~\nOne\n# More`)).toBe("~~~\n```\n# still code\n~~~\nOne");
+  });
+
   it("cuts one long line or one long word too", () => {
     for (const text of ["word ".repeat(1000), "x".repeat(5000)]) {
       const cut = guideSummary(text);
