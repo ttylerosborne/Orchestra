@@ -63,15 +63,21 @@ export async function attachmentIds(owner: FileOwner): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-function newPath() {
-  return `${new Date().getUTCFullYear()}/${randomUUID()}`;
+/** Where a new file goes. Noted as pending until record() attaches it. */
+async function newPath() {
+  const path = `${new Date().getUTCFullYear()}/${randomUUID()}`;
+  await db()`insert into pending_uploads (storage_path) values (${path})`;
+  return path;
 }
 
 async function record(actor: Actor, owner: FileOwner, path: string, file: { filename: string; mime: string; size: number }, via: Via): Promise<Attachment> {
-  await tx(via, (sql) => sql`
-    insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
-    values (${owner.type}, ${owner.id}, ${path}, ${file.filename}, ${file.mime}, ${file.size}, ${actor.id}, ${actor.id})
-    on conflict (storage_path) do nothing`);
+  await tx(via, async (sql) => {
+    await sql`
+      insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
+      values (${owner.type}, ${owner.id}, ${path}, ${file.filename}, ${file.mime}, ${file.size}, ${actor.id}, ${actor.id})
+      on conflict (storage_path) do nothing`;
+    await sql`delete from pending_uploads where storage_path = ${path}`;
+  });
   return (await fileAt(path))!;
 }
 
@@ -84,7 +90,7 @@ async function fileAt(path: string): Promise<Attachment | null> {
 export async function uploadFile(actor: Actor, ref: FileOwner, input: { filename: string; bytes: Uint8Array }, via: Via): Promise<Attachment> {
   const owner = await resolveOwner(ref);
   const checked = checkFile(cleanFilename(input.filename), input.bytes);
-  const path = newPath();
+  const path = await newPath();
   await fileStore().put(path, input.bytes, checked.mime);
   return record(actor, owner, path, { ...checked, size: input.bytes.length }, via);
 }
@@ -98,7 +104,7 @@ export async function startUpload(
   const owner = await resolveOwner(ref);
   const filename = cleanFilename(input.filename);
   const mime = checkClaim(filename, input.size_bytes);
-  const path = newPath();
+  const path = await newPath();
   const upload = await fileStore().uploadTarget(path, mime);
   const ticket: UploadTicket = { actor: actor.id, owner, filename, path };
   return { upload, upload_token: await signToken(UPLOAD_TOKEN, ticket, UPLOAD_SECONDS) };
@@ -124,28 +130,29 @@ export async function finishUpload(actor: Actor, token: string, via: Via): Promi
   return record(actor, owner, ticket.path, { ...checked, size: bytes.length }, via);
 }
 
-const DAY_MS = 24 * 3600 * 1000;
 const REMOVE_AT_ONCE = 100;
+const MAX_BATCHES = 20;
 
 /**
- * Removes uploads that were sent to storage but never attached to anything. Nothing can read or finish them after a day,
- * because the token that finishes an upload lasts an hour. A file that was attached and then removed still has its row, so it stays.
+ * Removes uploads that were started more than a day ago and never attached. Nobody can finish them any more, because
+ * the token for that lasts an hour. Files that were attached are never touched, also not after they were removed.
  */
-export async function removeUnfinishedUploads(now = Date.now()): Promise<{ removed: number }> {
-  const store = fileStore();
-  const old = await store.savedBefore(new Date(now - DAY_MS));
-  if (!old.length) return { removed: 0 };
-  // Asked after the listing, so a file attached in between counts as attached.
-  const rows = await db()<{ storage_path: string }[]>`select storage_path from attachments`;
-  // Stored files with not one row for them means this is not the database they belong to, so touch nothing.
-  if (!rows.length) {
-    console.warn(`upload cleanup: skipped, ${old.length} stored files but no attachments in the database`);
-    return { removed: 0 };
+export async function removeUnfinishedUploads(): Promise<{ removed: number }> {
+  let removed = 0;
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const batch = await db()<{ storage_path: string }[]>`
+      select storage_path from pending_uploads p
+      where started_at < now() - interval '1 day' and not exists (select 1 from attachments f where f.storage_path = p.storage_path)
+      order by started_at limit ${REMOVE_AT_ONCE}`;
+    if (!batch.length) break;
+    const paths = batch.map((p) => p.storage_path);
+    const store = fileStore();
+    await Promise.all(paths.map((p) => store.remove(p)));
+    // Only now, so a file that couldn't be removed is tried again the next night.
+    await db()`delete from pending_uploads where storage_path in ${db()(paths)}`;
+    removed += paths.length;
   }
-  const attached = new Set(rows.map((r) => r.storage_path));
-  const unfinished = old.filter((path) => !attached.has(path));
-  for (let i = 0; i < unfinished.length; i += REMOVE_AT_ONCE) await store.remove(...unfinished.slice(i, i + REMOVE_AT_ONCE));
-  return { removed: unfinished.length };
+  return { removed };
 }
 
 /** A link that works for a minute. PDFs and pictures open in the browser unless a download is asked for. */

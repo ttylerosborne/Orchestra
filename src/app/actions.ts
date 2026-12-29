@@ -416,10 +416,10 @@ export async function revokeAgentKeysAction(fd: FormData) {
   revalidatePath("/settings");
 }
 
-/** The last day an agent's key works. An empty date means it never ends. */
+/** The last day an agent's key works. "Take date off" makes it never end. */
 export async function saveAgentKeyExpiryAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
   const me = await requireOwner();
-  const parsed = agentKeyExpirySchema.safeParse({ last_day: str(fd, "last_day") || null });
+  const parsed = agentKeyExpirySchema.safeParse({ last_day: str(fd, "no_end") ? null : (str(fd, "last_day") ?? "") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   try {
     await repo.setAgentKeyExpiry(me, str(fd, "id")!, parsed.data.last_day);

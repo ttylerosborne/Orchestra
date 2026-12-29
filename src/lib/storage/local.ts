@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { signToken } from "../signed";
 import { DOWNLOAD_SECONDS, type FileStore, type UploadTarget } from "./index";
@@ -28,18 +28,8 @@ export class LocalStore implements FileStore {
     }
   }
 
-  async remove(...paths: string[]) {
-    await Promise.all(paths.map((p) => rm(this.file(p), { force: true })));
-  }
-
-  async savedBefore(when: Date) {
-    const entries = await readdir(this.file("."), { recursive: true, withFileTypes: true }).catch((e) => {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; // nothing was ever saved
-      throw e;
-    });
-    const files = entries.filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
-    const old = await Promise.all(files.map(async (f) => (await stat(f)).mtime < when));
-    return files.filter((_, i) => old[i]).map((f) => path.relative(this.file("."), f));
+  async remove(p: string) {
+    await rm(this.file(p), { force: true });
   }
 
   private async link(data: LocalLink, ttl: number) {

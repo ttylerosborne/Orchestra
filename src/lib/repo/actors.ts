@@ -95,13 +95,13 @@ export async function setAgentKeyExpiry(owner: Actor, agentId: string, lastDay: 
 export type KeyEvent = Pick<Activity, "id" | "action" | "changes" | "created_at" | "actor">;
 const KEY_EVENTS_SHOWN = 10;
 
-/** What happened to each agent's keys, newest first, by agent id. Only for the owner, so not in the change feed. */
+/** What happened to each agent's keys, newest first, by agent id. Only for the owner. */
 export async function agentKeyHistory(): Promise<Map<string, KeyEvent[]>> {
   const rows = await db()<(KeyEvent & { agent_id: string })[]>`
-    select g.id::int as id, g.entity_id as agent_id, g.action, g.changes, g.created_at,
+    select g.id::int as id, g.agent_id, g.action, g.changes, g.created_at,
       json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
     from (
-      select *, row_number() over (partition by entity_id order by id desc) as nth from activity_log where entity_type = 'agent_key'
+      select *, row_number() over (partition by agent_id order by id desc) as nth from agent_key_events
     ) g join actors a on a.id = g.actor_id
     where g.nth <= ${KEY_EVENTS_SHOWN}
     order by g.id desc`;

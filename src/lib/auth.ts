@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { loginPath, PATH_HEADER } from "./next-path";
 import { getOwner, sessionsCutoff, type Actor } from "./repo";
 import { issuedAfter, SESSION_COOKIE, sessionIssuedAt } from "./session";
 
@@ -21,6 +22,6 @@ export function passwordMatches(input: string): boolean {
  */
 export const requireOwner = cache(async (): Promise<Actor> => {
   const issuedAt = await sessionIssuedAt((await cookies()).get(SESSION_COOKIE)?.value);
-  if (issuedAt === null || !issuedAfter(issuedAt, await sessionsCutoff())) redirect("/login");
+  if (issuedAt === null || !issuedAfter(issuedAt, await sessionsCutoff())) redirect(loginPath((await headers()).get(PATH_HEADER)));
   return getOwner();
 });

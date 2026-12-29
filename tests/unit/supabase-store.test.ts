@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { LIST_PAGE, SupabaseStore } from "@/lib/storage/supabase";
+import { SupabaseStore } from "@/lib/storage/supabase";
 
 // Supabase can't run in CI, so this small stand-in answers the Storage calls the store makes.
 let server: Server;
@@ -10,8 +10,6 @@ let bucket: Record<string, unknown> | null;
 let calls: string[];
 let missingReply: [number, object];
 const objects = new Map<string, Buffer>();
-let listing: Record<string, object[]>;
-let removed: string[];
 
 const body = async (req: IncomingMessage) => {
   const parts: Buffer[] = [];
@@ -33,14 +31,6 @@ beforeAll(async () => {
     }
     if (url.startsWith("/object/upload/sign/")) return send(200, { url: `${url}?token=up` });
     if (url.startsWith("/object/sign/")) return send(200, { signedURL: `${url}?token=down` });
-    if (url === "/object/list/orchestra-files") {
-      const { prefix, limit, offset } = JSON.parse(data.toString());
-      return send(200, (listing[prefix] ?? []).slice(offset, offset + limit));
-    }
-    if (req.method === "DELETE" && url === "/object/orchestra-files") {
-      removed.push(...JSON.parse(data.toString()).prefixes);
-      return send(200, []);
-    }
     const name = url.replace("/object/orchestra-files/", "");
     if (req.method === "POST") {
       objects.set(name, data);
@@ -55,8 +45,6 @@ beforeAll(async () => {
 afterAll(() => server.close());
 beforeEach(() => {
   bucket = null;
-  listing = {};
-  removed = [];
   missingReply = [400, { statusCode: "404", error: "not_found", message: "Object not found" }];
   calls = [];
   objects.clear();
@@ -109,24 +97,4 @@ it("gives upload and download links, with accents in the name encoded once", asy
   const url = await s.downloadUrl("2026/x", "image/png", "Résumé 1.pdf");
   expect(new URL(url).searchParams.get("download")).toBe("Résumé 1.pdf");
   expect(new URL(await s.downloadUrl("2026/x", "image/png")).searchParams.has("download")).toBe(false);
-});
-
-it("lists what was saved before a moment, in every year's folder and past the first page", async () => {
-  const file = (name: string, created_at: string) => ({ id: `id-${name}`, name, created_at });
-  const folder = (name: string) => ({ id: null, name, created_at: null });
-  listing = {
-    "": [folder("2025"), folder("2026")],
-    "2025": Array.from({ length: LIST_PAGE + 1 }, (_, i) => file(`old-${i}`, "2025-06-01T00:00:00Z")),
-    "2026": [file("before", "2026-01-01T11:59:59Z"), file("after", "2026-01-01T12:00:01Z")],
-  };
-  const found = await store().savedBefore(new Date("2026-01-01T12:00:00Z"));
-  expect(found).toHaveLength(LIST_PAGE + 2);
-  expect(found).toContain(`2025/old-${LIST_PAGE}`);
-  expect(found).toContain("2026/before");
-  expect(found).not.toContain("2026/after");
-});
-
-it("removes several files in one call", async () => {
-  await store().remove("2026/a", "2026/b");
-  expect(removed).toEqual(["2026/a", "2026/b"]);
 });

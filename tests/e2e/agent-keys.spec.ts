@@ -13,8 +13,8 @@ test.afterAll(async () => {
 
 const rowOf = (page: Page, handle: string) => page.getByTestId("agent-row").filter({ hasText: `@${handle}` });
 const events = (handle: string) => sql<{ action: string; changes: Record<string, { from: string | null; to: string | null }>; via: string; kind: string }[]>`
-  select g.action, g.changes, g.via, a.kind from activity_log g join actors a on a.id = g.actor_id
-  where g.entity_type = 'agent_key' and g.entity_id = (select id from actors where handle = ${handle}) order by g.id`;
+  select g.action, g.changes, g.via, a.kind from agent_key_events g join actors a on a.id = g.actor_id
+  where g.agent_id = (select id from actors where handle = ${handle}) order by g.id`;
 
 test("an agent that uses up its minute gets a 429 over REST and MCP, and has room again after it", async ({ page, request, baseURL }) => {
   const busy = await createAgent(page, "Busy Key");
@@ -53,7 +53,7 @@ test("Tyler gives a key an end date, and it stops working after that day", async
   const lastDay = nyDate(3);
   await row.getByLabel("Key works through").fill(lastDay);
   await row.getByRole("button", { name: "Save date" }).click();
-  await expect(row).toContainText("works through");
+  await expect(row).toContainText("· works through");
   await page.reload();
   await expect(row.getByLabel("Key works through")).toHaveValue(lastDay);
   expect((await me()).status()).toBe(200);
@@ -70,8 +70,7 @@ test("Tyler gives a key an end date, and it stops working after that day", async
   await expect(row).toContainText("Expired");
 
   // Taking the date off brings it back.
-  await row.getByLabel("Key works through").fill("");
-  await row.getByRole("button", { name: "Save date" }).click();
+  await row.getByRole("button", { name: "Take date off" }).click();
   await expect(row).not.toContainText("Expired");
   expect((await me()).status()).toBe(200);
 });
@@ -95,7 +94,7 @@ test("making, replacing, dating and revoking a key each leave a line that Tyler 
   await expect(row.getByTestId("new-api-key")).toBeVisible();
   await row.getByLabel("Key works through").fill(nyDate(10));
   await row.getByRole("button", { name: "Save date" }).click();
-  await expect(row).toContainText("works through");
+  await expect(row).toContainText("· works through");
   await revokeAgent(page, agent.handle);
 
   const log = await events(agent.handle);
@@ -120,6 +119,37 @@ test("making, replacing, dating and revoking a key each leave a line that Tyler 
   expect((await feed.json()).changes).toEqual([]);
 });
 
+test("a new key keeps the end date of the one it replaces, unless that has passed", async ({ page }) => {
+  const agent = await createAgent(page, "Contractor");
+  const row = rowOf(page, agent.handle);
+  await row.getByLabel("Key works through").fill(nyDate(5));
+  await row.getByRole("button", { name: "Save date" }).click();
+  await expect(row).toContainText("· works through");
+  await row.getByRole("button", { name: "New key" }).click();
+  await expect(row.getByTestId("new-api-key")).toBeVisible();
+  await page.reload();
+  await expect(row.getByLabel("Key works through")).toHaveValue(nyDate(5));
+
+  await sql`update api_keys set expires_at = now() - interval '1 second' where revoked_at is null and actor_id = (select id from actors where handle = ${agent.handle})`;
+  await page.reload();
+  await expect(row).toContainText("Expired");
+  await row.getByRole("button", { name: "New key" }).click();
+  await expect(row.getByTestId("new-api-key")).toBeVisible();
+  await expect(row).not.toContainText("Expired");
+  await expect(row).not.toContainText("· works through");
+});
+
+test("a date too far away is refused, and Settings still opens", async ({ page }) => {
+  const agent = await createAgent(page, "Forever");
+  const row = rowOf(page, agent.handle);
+  await row.getByLabel("Key works through").evaluate((el) => el.removeAttribute("max"));
+  await row.getByLabel("Key works through").fill("9999-12-31");
+  await row.getByRole("button", { name: "Save date" }).click();
+  await expect(row.getByRole("status")).toContainText("before 2100");
+  await page.reload();
+  await expect(row).toBeVisible();
+});
+
 test("using a key adds nothing to its history", async ({ page, request }) => {
   const agent = await createAgent(page, "Regular");
   for (let i = 0; i < 3; i++) await request.get("/api/v1/me", { headers: agent.headers });
@@ -134,3 +164,30 @@ test("a task or doc number too big to exist is a 404, not an error", async ({ pa
     }
   }
 });
+
+// TEMPORARY: finds out why saving right after a reload was lost on WebKit.
+for (const [label, reload, wait] of [["no reload", false, 0], ["reload", true, 0], ["reload and wait", true, 2000]] as const) {
+  test(`diag ${label}`, async ({ page }) => {
+    const seen: string[] = [];
+    page.on("console", (m) => seen.push(`console ${m.text()}`));
+    page.on("pageerror", (e) => seen.push(`error ${e.message}`));
+    page.on("request", (r) => r.method() === "POST" && seen.push(`POST ${r.url()} ${r.postData()?.slice(0, 600)}`));
+    page.on("response", (r) => r.request().method() === "POST" && seen.push(`-> ${r.status()}`));
+    page.on("requestfailed", (r) => seen.push(`failed ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+    const agent = await createAgent(page, "Diag");
+    const row = rowOf(page, agent.handle);
+    const input = row.getByLabel("Key works through");
+    await input.fill(nyDate(3));
+    await row.getByRole("button", { name: "Save date" }).click();
+    await expect(row).toContainText("· works through");
+    if (reload) await page.reload();
+    await page.waitForTimeout(wait);
+    seen.length = 0;
+    await input.fill(nyDate(6));
+    const before = await input.inputValue();
+    await row.getByRole("button", { name: "Save date" }).click();
+    await page.waitForTimeout(2500);
+    const valid = await input.evaluate((el: HTMLInputElement) => `${el.value} valid=${el.validity.valid} min=${el.min}`);
+    console.log(`DIAG ${label}: before=${before} after=${valid} events=${(await events(agent.handle)).length} ${JSON.stringify(seen)}`);
+  });
+}

@@ -1,7 +1,7 @@
 // What changed since a cursor, for clients that keep their own copy. Built on activity_log, which the
 // database writes for every change, so nothing can be saved without showing up here.
 import { db, lockOutWriters } from "../db";
-import { CHANGE_TYPES, type ChangesQuery, type ChangeType } from "../schemas";
+import type { ChangesQuery, ChangeType } from "../schemas";
 import { commentsById } from "./comments";
 import { docsById } from "./docs";
 import { filesById } from "./files";
@@ -40,16 +40,15 @@ export async function listChanges(q: ChangesQuery): Promise<{ changes: Change[];
   if (q.since === "latest") return { changes: [], cursor: String(newest), has_more: false };
 
   // A mention is part of the message it's in, so a change to one counts as a change to that message.
-  // Always a list of types: history also has rows that are only for the owner, about agent keys.
-  const wanted: readonly string[] = q.types ?? CHANGE_TYPES;
-  const types = wanted.includes("message") ? [...wanted, "mention"] : [...wanted];
+  const types = q.types?.includes("message") ? [...q.types, "mention"] : q.types;
   const rows = await sql<Row[]>`
     select g.id::float8 as log_id, g.action = 'created' and g.entity_type <> 'mention' as is_new, g.via, g.created_at as changed_at,
       case g.entity_type when 'mention' then 'message' else g.entity_type end as type,
       case g.entity_type when 'mention' then (select n.message_id from mentions n where n.id = g.entity_id) else g.entity_id end as id,
       json_build_object('id', a.id, 'handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
     from activity_log g join actors a on a.id = g.actor_id
-    where g.id > ${q.since ?? 0} and g.id <= ${newest} and g.entity_type in ${sql(types)}
+    where g.id > ${q.since ?? 0} and g.id <= ${newest}
+      ${types ? sql`and g.entity_type in ${sql(types)}` : sql``}
     order by g.id
     limit ${q.limit + 1}`;
   const has_more = rows.length > q.limit;

@@ -1,11 +1,25 @@
 -- Agent keys: an optional end date, a line in history for every change, and a count of requests for the limit.
+-- Uploads: a note of each one that was started, so the ones never finished can be cleared out.
 
 alter table api_keys
   add column expires_at timestamptz, -- null: never
   add column updated_by uuid references actors(id); -- who last changed it, for history
 
--- Not log_activity(): the row is about the agent, and what matters is what happened to its key, never the hash.
--- entity_id is the agent, so the history of all its keys is in one place. Only the owner can change keys,
+-- A table of its own, not activity_log: only the owner may see it, and everything in activity_log goes out to agents
+-- in GET /api/v1/changes. It also means the version that is live while this runs never meets a kind of row it doesn't know.
+create table agent_key_events (
+  id bigint generated always as identity primary key,
+  agent_id uuid not null references actors(id),
+  actor_id uuid not null references actors(id), -- who did it
+  action text not null check (action in ('created', 'rotated', 'revoked', 'updated')),
+  changes jsonb not null,
+  via text not null,
+  created_at timestamptz not null default now()
+);
+create index agent_key_events_agent_idx on agent_key_events (agent_id, id desc);
+alter table agent_key_events enable row level security;
+
+-- Holds the short start of a key, never the key or its hash. Only the owner can change keys,
 -- so a change that doesn't say who made it (from code older than this) was the owner's.
 create function log_agent_key() returns trigger language plpgsql as $$
 declare
@@ -27,8 +41,8 @@ begin
   else
     return new;
   end if;
-  insert into activity_log (actor_id, entity_type, entity_id, action, changes, via)
-  values (coalesce(new.updated_by, (select id from actors where kind = 'human')), 'agent_key', new.actor_id, act, diff,
+  insert into agent_key_events (agent_id, actor_id, action, changes, via)
+  values (new.actor_id, coalesce(new.updated_by, (select id from actors where kind = 'human')), act, diff,
     coalesce(nullif(current_setting('orchestra.via', true), ''), 'web'));
   return new;
 end $$;
@@ -43,3 +57,13 @@ create table request_counts (
   count integer not null default 1
 );
 alter table request_counts enable row level security;
+
+-- Uploads on their way in. The row goes when the file is attached, so what is left after a day was never finished.
+-- The cleanup only removes files listed here. It never guesses from what is missing in attachments, because
+-- after restoring an older backup that would take files that were attached since.
+create table pending_uploads (
+  storage_path text primary key,
+  started_at timestamptz not null default now()
+);
+create index pending_uploads_started_idx on pending_uploads (started_at);
+alter table pending_uploads enable row level security;

@@ -13,4 +13,6 @@ const perHour = z.coerce.number("Enter a number").int("Enter a whole number").mi
 export const agentLimitsSchema = z.object({ posts_per_hour: perHour, triggers_per_hour: perHour });
 export type AgentLimits = z.infer<typeof agentLimitsSchema>;
 
-export const agentKeyExpirySchema = z.object({ last_day: z.iso.date("Pick a date").nullable() });
+export const agentKeyExpirySchema = z.object({
+  last_day: z.iso.date("Pick a date").refine((d) => d < "2100-01-01", "Pick a day before 2100, or take the date off for no end").nullable(),
+});

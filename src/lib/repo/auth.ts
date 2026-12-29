@@ -11,8 +11,11 @@ function hashKey(raw: string) {
 export async function issueKey(sql: ReturnType<typeof db> | Parameters<Parameters<typeof tx>[1]>[0], actorId: string, handle: string, by: Actor) {
   const raw = `orc_${handle}_${randomBytes(24).toString("base64url")}`;
   const prefix = raw.slice(0, handle.length + 9);
-  await sql`update api_keys set revoked_at = now(), updated_by = ${by.id} where actor_id = ${actorId} and revoked_at is null`;
-  await sql`insert into api_keys (actor_id, prefix, key_hash, updated_by) values (${actorId}, ${prefix}, ${hashKey(raw)}, ${by.id})`;
+  // An end date that is still to come carries over, so replacing a key never makes it last longer than planned.
+  const [old] = await sql<{ expires_at: Date | null }[]>`
+    update api_keys set revoked_at = now(), updated_by = ${by.id} where actor_id = ${actorId} and revoked_at is null
+    returning case when expires_at > now() then expires_at end as expires_at`;
+  await sql`insert into api_keys (actor_id, prefix, key_hash, updated_by, expires_at) values (${actorId}, ${prefix}, ${hashKey(raw)}, ${by.id}, ${old?.expires_at ?? null})`;
   return raw;
 }
 

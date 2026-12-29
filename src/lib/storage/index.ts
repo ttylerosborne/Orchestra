@@ -10,10 +10,8 @@ export interface FileStore {
   put(path: string, bytes: Uint8Array, mime: string): Promise<void>;
   /** The bytes, or null if there is nothing at that path. */
   read(path: string): Promise<Uint8Array | null>;
-  /** Only for uploads that failed their checks or were never finished. Files people attached are never removed. */
-  remove(...paths: string[]): Promise<void>;
-  /** Everything saved before this moment, attached or not. */
-  savedBefore(when: Date): Promise<string[]>;
+  /** Only for uploads that failed their checks. Files people attached are never removed. */
+  remove(path: string): Promise<void>;
   /** A link the client can send a file to directly. Vercel stops request bodies at 4.5 MB, so bigger files can't pass through the server. */
   uploadTarget(path: string, mime: string): Promise<UploadTarget>;
   /** A short-lived link to the file. With a filename it downloads, without one the browser shows it. */

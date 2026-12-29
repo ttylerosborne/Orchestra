@@ -60,7 +60,7 @@ test("signing out everywhere ends the session on another browser, on its next cl
 
     // A click inside the app only loads the new page, not the layout around it. Neither may show anything.
     await phone.getByRole("link", { name: "Docs", exact: true }).click();
-    await expect(phone).toHaveURL(/\/login/);
+    await expect(phone).toHaveURL(/\/login\?next=%2Fdocs$/); // and signing in goes on to where you were headed
     await phone.goto("/settings");
     await expect(phone).toHaveURL(/\/login/);
     // The cookie itself still carries a good signature, so this is the stored cut-off at work.

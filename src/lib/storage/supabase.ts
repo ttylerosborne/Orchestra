@@ -3,7 +3,6 @@ import { FILE_MIMES, MAX_FILE_BYTES } from "../file-types";
 import { DOWNLOAD_SECONDS, type FileStore, type UploadTarget } from "./index";
 
 export const BUCKET = "orchestra-files";
-export const LIST_PAGE = 1000;
 
 export class SupabaseStore implements FileStore {
   private client: SupabaseClient;
@@ -54,32 +53,9 @@ export class SupabaseStore implements FileStore {
     return new Uint8Array(await data.arrayBuffer());
   }
 
-  async remove(...paths: string[]) {
-    const { error } = await (await this.bucket()).remove(paths);
+  async remove(path: string) {
+    const { error } = await (await this.bucket()).remove([path]);
     if (error) throw error;
-  }
-
-  async savedBefore(when: Date) {
-    const found: string[] = [];
-    // Files are in one folder per year. A folder in the answer has no id.
-    for (const folder of await this.list("")) {
-      if (folder.id) continue;
-      for (const file of await this.list(folder.name)) {
-        if (file.id && file.created_at && new Date(file.created_at) < when) found.push(`${folder.name}/${file.name}`);
-      }
-    }
-    return found;
-  }
-
-  private async list(folder: string) {
-    const bucket = await this.bucket();
-    const all: { id: string | null; name: string; created_at: string | null }[] = [];
-    for (;;) {
-      const { data, error } = await bucket.list(folder, { limit: LIST_PAGE, offset: all.length, sortBy: { column: "name", order: "asc" } });
-      if (error) throw error;
-      all.push(...data);
-      if (data.length < LIST_PAGE) return all;
-    }
   }
 
   async uploadTarget(path: string, mime: string): Promise<UploadTarget> {
