@@ -196,7 +196,7 @@ export function SearchScreen({ start, initial }: { start: State; initial: Search
             type="button"
             aria-pressed={state.type === f}
             onClick={() => change({ ...state, type: f })}
-            className={`rounded-full border px-3 py-1.5 text-sm max-md:min-h-11 max-md:min-w-11 ${
+            className={`rounded-full border px-3 py-1.5 text-sm touch:min-h-11 touch:min-w-11 ${
               state.type === f
                 ? "border-indigo-600 bg-indigo-600 text-white"
                 : "border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -207,7 +207,7 @@ export function SearchScreen({ start, initial }: { start: State; initial: Search
           </button>
         ))}
       </div>
-      <label className="mt-3 flex items-center gap-2 text-sm max-md:min-h-11 text-zinc-600 dark:text-zinc-400">
+      <label className="mt-3 flex items-center gap-2 text-sm touch:min-h-11 text-zinc-600 dark:text-zinc-400">
         <input type="checkbox" checked={state.everything} onChange={(e) => change({ ...state, everything: e.target.checked })} className="size-4" />
         Include done tasks and archived lists
       </label>

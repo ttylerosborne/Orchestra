@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
+import { OWNER_TZ } from "@/lib/dates";
 import { startupImage } from "@/lib/launch-screens";
 import "./globals.css";
 
@@ -15,6 +16,8 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   applicationName: "Orchestra",
   appleWebApp: { capable: true, title: "Orchestra", statusBarStyle: "default", startupImage },
+  // Next.js writes only the newer name of this tag, and launch screens on the iPhone need the old one.
+  other: { "apple-mobile-web-app-capable": "yes" },
   icons: { icon: "/favicon.png", apple: "/apple-touch-icon.png" },
   robots: { index: false, follow: false },
 };
@@ -34,7 +37,7 @@ export async function generateViewport(): Promise<Viewport> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-colors={(await colors()).id} className={`${body.variable} ${display.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="en" data-tz={OWNER_TZ} data-colors={(await colors()).id} className={`${body.variable} ${display.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">{children}</body>
     </html>
   );

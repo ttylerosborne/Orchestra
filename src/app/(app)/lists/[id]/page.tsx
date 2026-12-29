@@ -61,6 +61,7 @@ export default async function ListPage({
       <ActionForm action={renameListAction}>
         <input type="hidden" name="id" value={list.id} />
         <AutoSubmitText
+          key={list.name}
           name="name"
           aria-label="List name"
           defaultValue={list.name}

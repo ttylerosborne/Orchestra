@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toggleDoneAction, updateTaskAction } from "@/app/actions";
 import { useSave } from "@/components/ActionForm";
-import { shiftDate } from "@/lib/dates";
+import { ownerToday, shiftDate } from "@/lib/dates";
 import type { Task } from "@/lib/repo";
 import { STATUSES, STATUS_LABEL } from "@/lib/schemas";
 import { direction, EDGE, SWIPE_AT, swipeResult } from "@/lib/swipe";
@@ -13,13 +13,16 @@ import { direction, EDGE, SWIPE_AT, swipeResult } from "@/lib/swipe";
  * What a finger can do on a task row: swipe right for done, left for more. Both are shortcuts.
  * The checkbox and the task's own page do the same with a tap.
  */
-export function TaskSwipe({ task, today, children }: { task: Task; today: string; children: React.ReactNode }) {
+export function TaskSwipe({ task, children }: { task: Task; children: React.ReactNode }) {
   const { save } = useSave();
   const [dx, setDx] = useState(0);
+  const moved = useRef(0); // the same, but never behind the finger
   const start = useRef<{ x: number; y: number; swiping: boolean } | null>(null);
   const swiped = useRef(false);
   const sheet = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  // The date when the sheet opened. The one the page came with can be from yesterday, when the app was left open.
+  const [openedOn, setOpenedOn] = useState<string | null>(null);
+  const open = openedOn !== null;
   const done = task.status === "done";
 
   useEffect(() => {
@@ -37,16 +40,18 @@ export function TaskSwipe({ task, today, children }: { task: Task; today: string
     send(updateTaskAction, fields);
   };
   const end = (finished: boolean) => {
-    const result = finished && start.current?.swiping ? swipeResult(dx) : null;
+    const result = finished && start.current?.swiping ? swipeResult(moved.current) : null;
     start.current = null;
+    moved.current = 0;
     setDx(0);
     // The browser may send a click right after. A later one is meant.
     setTimeout(() => (swiped.current = false), 300);
     if (result === "done") send(toggleDoneAction, { done: done ? "0" : "1" });
-    if (result === "more") setOpen(true);
+    if (result === "more") setOpenedOn(ownerToday());
   };
 
-  const dates = [
+  const today = openedOn ?? "";
+  const dates = !open ? [] : [
     ["Today", today],
     ["Tomorrow", shiftDate(today, 1)],
     ["Next week", shiftDate(today, 7)],
@@ -66,7 +71,7 @@ export function TaskSwipe({ task, today, children }: { task: Task; today: string
       )}
       <div
         // Only opaque while it covers something, so it doesn't paint over the round corners of the card.
-        className={`relative flex min-w-0 flex-1 touch-pan-y items-center gap-0.5 py-1 max-md:pr-2.5 md:gap-3 md:py-2.5 ${dx ? "bg-white" : ""}`}
+        className={`relative flex min-w-0 flex-1 touch-pan-y items-center gap-0.5 py-1 touch:pr-2.5 mouse:gap-3 mouse:py-2.5 ${dx ? "bg-white" : ""}`}
         style={dx ? { transform: `translateX(${dx}px)` } : undefined}
         onTouchStart={(e) => {
           swiped.current = false;
@@ -76,14 +81,14 @@ export function TaskSwipe({ task, today, children }: { task: Task; today: string
         onTouchMove={(e) => {
           const from = start.current;
           if (!from) return;
-          const moved = e.touches[0].clientX - from.x;
+          moved.current = e.touches[0].clientX - from.x;
           if (!from.swiping) {
-            const way = direction(moved, e.touches[0].clientY - from.y);
+            const way = direction(moved.current, e.touches[0].clientY - from.y);
             if (!way) return;
             if (way !== "sideways") return void (start.current = null);
             from.swiping = swiped.current = true;
           }
-          setDx(moved);
+          setDx(moved.current);
         }}
         onTouchEnd={() => end(true)}
         onTouchCancel={() => end(false)}
@@ -101,7 +106,7 @@ export function TaskSwipe({ task, today, children }: { task: Task; today: string
         <dialog
           ref={sheet}
           aria-label={`More for "${task.title}"`}
-          onClose={() => setOpen(false)}
+          onClose={() => setOpenedOn(null)}
           onClick={(e) => {
             if (e.target === e.currentTarget) e.currentTarget.close(); // the dimmed page behind it
           }}

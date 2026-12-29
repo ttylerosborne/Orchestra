@@ -90,8 +90,13 @@ test("the sign-in screen fits a phone and is big enough to tap", async ({ browse
   await context.close();
 });
 
-test("held sideways, the notch does not cover anything", async ({ page }) => {
+test("held sideways, the notch does not cover anything and everything is still big enough to tap", async ({ page, request }) => {
+  const { listId, task, doc } = await seed(page, request);
   await page.setViewportSize({ width: 852, height: 393 });
+  for (const path of [`/lists/${listId}`, `/tasks/${task.id}`, `/docs/${doc.id}`, "/feed", "/settings"]) {
+    await page.goto(path);
+    expect.soft(await tooSmall(page), path).toEqual([]);
+  }
   await page.goto("/");
   await page.addStyleTag({ content: ":root { --safe-left: 59px; --safe-right: 59px; }" });
   const nav = (await page.getByRole("navigation", { name: "Main" }).boundingBox())!;

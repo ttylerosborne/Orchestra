@@ -74,7 +74,7 @@ export default async function SettingsPage() {
               </div>
               <RotateKeyForm id={a.id} handle={a.handle} />
               <details className="mt-1">
-                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm max-md:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
+                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm touch:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
                   <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} paused={paused || a.paused} />
                 </div>
@@ -120,9 +120,9 @@ export default async function SettingsPage() {
         </section>
       )}
 
-      <form action={logout} className="mt-10">
+      <ActionForm action={logout} className="mt-10">
         <button className="btn-ghost">Sign out</button>
-      </form>
+      </ActionForm>
     </div>
   );
 }

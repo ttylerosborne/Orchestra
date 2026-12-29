@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { saveAgentLimitsAction, setAgentsPausedAction } from "@/app/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { withConnectionError } from "@/lib/connection";
@@ -39,7 +39,15 @@ export function AgentLimitsForm({ id, posts, triggers }: { id: string; posts: nu
     </label>
   );
   return (
-    <form action={action} className="mt-2 flex flex-wrap items-end gap-3">
+    <form
+      action={action}
+      onSubmit={(e) => {
+        // React empties a form after its action, also when that failed. This way what was typed stays.
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => action(fd));
+      }}
+      className="mt-2 flex flex-wrap items-end gap-3">
       <input type="hidden" name="id" value={id} />
       {field("posts_per_hour", "Posts per hour", posts)}
       {field("triggers_per_hour", "Triggers per hour", triggers)}

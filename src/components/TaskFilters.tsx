@@ -8,7 +8,7 @@ function FilterLink({ href, active, children }: { href: string; active: boolean;
       href={href}
       scroll={false}
       aria-current={active ? "true" : undefined}
-      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs max-md:flex max-md:h-11 max-md:min-w-11 max-md:items-center max-md:justify-center ${
+      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs touch:flex touch:h-11 touch:min-w-11 touch:items-center touch:justify-center ${
         active
           ? "border-indigo-600 bg-indigo-600 font-medium text-white"
           : "border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"

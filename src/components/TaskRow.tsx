@@ -43,8 +43,8 @@ export function TaskRow({
   const done = task.status === "done";
   const overdue = !done && task.due_date !== null && task.due_date < today;
   return (
-    <li ref={rowRef} style={style} className="relative flex items-center overflow-x-clip border-b border-zinc-100 last:border-0 max-md:-mx-2.5 md:gap-3" data-testid="task-row">
-      <TaskSwipe task={task} today={today}>
+    <li ref={rowRef} style={style} className="relative flex items-center overflow-x-clip border-b border-zinc-100 last:border-0 touch:-mx-2.5 mouse:gap-3" data-testid="task-row">
+      <TaskSwipe task={task}>
         <ActionForm action={toggleDoneAction}>
           <input type="hidden" name="id" value={task.id} />
           <input type="hidden" name="done" value={done ? "0" : "1"} />
@@ -52,7 +52,7 @@ export function TaskRow({
             type="submit"
             aria-label={done ? `Mark "${task.title}" not done` : `Mark "${task.title}" done`}
             // On a phone the button is much bigger than the box it draws.
-            className="group flex shrink-0 items-center justify-center max-md:size-11"
+            className="group flex shrink-0 items-center justify-center touch:size-11"
           >
             <span className={`flex size-6 items-center justify-center rounded-lg border-2 border-ink ${done ? "bg-ink text-white" : "bg-white group-hover:bg-mint"}`}>
               {done && (
@@ -63,7 +63,7 @@ export function TaskRow({
             </span>
           </button>
         </ActionForm>
-        <div className="relative min-w-0 flex-1 max-md:flex max-md:min-h-11 max-md:flex-col max-md:justify-center">
+        <div className="relative min-w-0 flex-1 touch:flex touch:min-h-11 touch:flex-col touch:justify-center">
           <Link href={`/tasks/${task.id}`} className={`stretched block truncate font-bold ${done ? "text-zinc-400 line-through" : ""}`}>
             {task.title}
           </Link>

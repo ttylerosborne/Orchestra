@@ -7,6 +7,18 @@
 */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* touch: a finger may be used, so things need to be 44px: a phone, also held sideways, or a tablet. mouse: the opposite. */
+@custom-variant touch {
+  @media (width < 48rem), (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant mouse {
+  @media (width >= 48rem) and (not (pointer: coarse)) {
+    @slot;
+  }
+}
+
 @theme inline {
   --font-sans: var(--font-body);
   --font-display: var(--font-display-face);
@@ -255,7 +267,7 @@ h1 {
     @apply absolute inset-0 content-[""];
   }
   /* A finger needs 44px. Tests in tests/e2e/phone-screens.spec.ts measure every screen. */
-  @media (width < 48rem) {
+  @media (width < 48rem), (pointer: coarse) {
     .input,
     .btn-primary,
     .btn-ghost,

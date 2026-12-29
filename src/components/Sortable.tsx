@@ -30,7 +30,7 @@ function SortableRow<T extends Item>({ item, renderRow }: { item: T; renderRow: 
         data-own-touch
         aria-label={`Reorder "${item.title}"`}
         // touch-none lets a finger drag the handle without scrolling the page.
-        className="flex size-11 md:-mr-2 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-zinc-300 hover:text-zinc-500 active:cursor-grabbing dark:text-zinc-600"
+        className="flex size-11 mouse:-mr-2 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-zinc-300 hover:text-zinc-500 active:cursor-grabbing dark:text-zinc-600"
       >
         <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
           <path d="M2 4.5h12V6H2zM2 10h12v1.5H2z" />

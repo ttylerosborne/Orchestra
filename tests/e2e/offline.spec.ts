@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addTask, createList, openTask, unique } from "./helpers";
+import { addTask, createAgent, createList, openTask, unique } from "./helpers";
 
 const alert = "You're offline, so that wasn't saved.";
 
@@ -86,4 +86,45 @@ test("a link tapped offline stays on the page instead of ending on the browser's
   await context.setOffline(false);
   await page.getByRole("link", { name: "Stay here" }).click();
   await expect(page.getByLabel("Task title", { exact: true })).toHaveValue("Stay here");
+});
+
+test("a page older than the server says to reload, not to check the connection", async ({ page }) => {
+  await createList(page, unique("Old page"));
+  await addTask(page, "Sweep");
+  // What the server answers to an action it no longer has.
+  await page.route("**/*", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 404, headers: { "x-nextjs-action-not-found": "1" }, contentType: "text/plain", body: "Server action not found." }) : route.continue(),
+  );
+  await page.getByRole("button", { name: 'Mark "Sweep" done' }).click();
+  const notice = page.getByRole("alert").filter({ hasText: "this page is out of date" });
+  await expect(notice.getByRole("button", { name: "Reload" })).toBeVisible();
+});
+
+test("a list renamed by an agent shows its new name, and tapping the name doesn't change it back", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Renamer");
+  const listId = await createList(page, unique("First"));
+  const name = page.getByLabel("List name");
+  const mine = unique("Mine");
+  await name.fill(mine);
+  await name.press("Enter");
+  await expect(page.locator(`input[aria-label="List name"][value="${mine}"]`)).toBeVisible();
+  const theirs = unique("Theirs");
+  expect((await request.patch(`/api/v1/lists/${listId}`, { headers, data: { name: theirs } })).ok()).toBe(true);
+  await addTask(page, "Loads the page's data again");
+  await expect(name).toHaveValue(theirs);
+  await name.focus();
+  await name.blur();
+  await page.reload();
+  await expect(name).toHaveValue(theirs);
+});
+
+test("a new agent typed in offline stays in the form", async ({ page, context }) => {
+  await page.goto("/settings");
+  await context.setOffline(true);
+  await page.getByLabel("Agent name").fill("Later");
+  await page.getByLabel("Agent handle").fill("later");
+  await page.getByRole("button", { name: "Add agent" }).click();
+  await expect(page.getByText("You're offline, so that wasn't saved.")).toBeVisible();
+  await expect(page.getByLabel("Agent name")).toHaveValue("Later");
+  await expect(page.getByLabel("Agent handle")).toHaveValue("later");
 });

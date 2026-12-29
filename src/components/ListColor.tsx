@@ -29,7 +29,7 @@ export function ListColorPicker({ listId, color }: { listId: string; color: List
           value={c ?? ""}
           aria-label={c ? c[0].toUpperCase() + c.slice(1) : "No color"}
           aria-pressed={c === color}
-          className={`flex size-11 md:size-10 items-center justify-center rounded-full border-2 ${
+          className={`flex size-11 mouse:size-10 items-center justify-center rounded-full border-2 ${
             c === color ? "border-indigo-600 dark:border-indigo-400" : "border-transparent hover:border-zinc-300 dark:hover:border-zinc-600"
           }`}
         >

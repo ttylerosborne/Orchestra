@@ -11,6 +11,7 @@ export function CommentForm({ taskId }: { taskId: string }) {
   return (
     <ActionForm
       action={addCommentAction}
+      data-unsaved={body.trim() ? true : undefined}
       onSaved={() => setBody("")}
       className="mt-3 space-y-2"
     >

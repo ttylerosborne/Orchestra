@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { createAgentAction, rotateAgentKeyAction } from "@/app/actions";
 import { withConnectionError } from "@/lib/connection";
 
@@ -35,7 +35,17 @@ export function CreateAgentForm() {
   const [state, action, pending] = useActionState(create, undefined);
   return (
     <div>
-      <form action={action} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+      {/* A new key means it worked, and starts the form over. */}
+      <form
+        key={state?.key}
+        action={action}
+        onSubmit={(e) => {
+          // React empties a form after its action, also when that failed. This way what was typed stays.
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          startTransition(() => action(fd));
+        }}
+        className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <input name="display_name" required placeholder="Name (e.g. Claude)" aria-label="Agent name" className="input" />
         <input name="handle" required placeholder="Handle (e.g. claude)" aria-label="Agent handle" className="input" autoCapitalize="none" />
         <button className="btn-primary" disabled={pending}>

@@ -49,7 +49,7 @@ function MentionState({ mention }: { mention: FeedMessage["mentions"][number] })
   }
   return (
     <span data-testid="mention-state" className="text-red-600 dark:text-red-400">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="underline max-md:min-h-11">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="underline touch:min-h-11">
         {text}
       </button>
       {open && <span> ({mention.last_error || "no details"})</span>}
@@ -83,7 +83,7 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
         {agentMentions.map((m) => (
           <MentionState key={m.id} mention={m} />
         ))}
-        <button type="button" onClick={() => onReply(message)} className="py-1 font-medium max-md:-mx-3 max-md:min-h-11 max-md:px-3 hover:text-zinc-800 dark:hover:text-zinc-200">
+        <button type="button" onClick={() => onReply(message)} className="py-1 font-medium touch:-mx-3 touch:min-h-11 touch:px-3 hover:text-zinc-800 dark:hover:text-zinc-200">
           Reply
         </button>
       </div>
@@ -344,7 +344,7 @@ function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo
             <span className="truncate">
               Replying to {replyTo.author.display_name}: {replyTo.body_md}
             </span>
-            <button type="button" className="shrink-0 underline max-md:min-h-11" onClick={() => setReplyTo(null)}>
+            <button type="button" className="shrink-0 underline touch:min-h-11" onClick={() => setReplyTo(null)}>
               Cancel reply
             </button>
           </div>

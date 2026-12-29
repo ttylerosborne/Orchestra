@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { RELOAD_NEEDED } from "@/lib/connection";
 import { useKeyboard } from "@/lib/use-keyboard";
 import { useOnline } from "@/lib/use-online";
 
@@ -30,6 +31,7 @@ export function NoticeProvider({ children }: { children: React.ReactNode }) {
       if (!(link instanceof HTMLAnchorElement) || link.getAttribute("href")!.startsWith("#")) return;
       e.preventDefault();
       e.stopPropagation();
+      document.querySelector<HTMLDialogElement>("dialog[open]")?.close(); // it would cover the notice
       show("You're offline. That opens again when you're back online.");
     };
     window.addEventListener("click", onClick, true);
@@ -51,6 +53,11 @@ export function NoticeProvider({ children }: { children: React.ReactNode }) {
               className="flex items-start gap-3 rounded-2xl border-2 border-ink bg-sun p-3 text-sm font-medium text-ink"
             >
               <p className="min-w-0 flex-1 break-words py-2">{text}</p>
+              {text.endsWith(RELOAD_NEEDED) && (
+                <button type="button" onClick={() => window.location.reload()} className="min-h-11 shrink-0 px-2 font-bold underline">
+                  Reload
+                </button>
+              )}
               <button type="button" onClick={() => setNotices((all) => all.filter((_, n) => n !== i))} className="min-h-11 shrink-0 px-2 font-medium">
                 Dismiss
               </button>

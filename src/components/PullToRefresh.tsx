@@ -30,8 +30,8 @@ export function PullToRefresh() {
     };
     const refresh = () =>
       startTransition(async () => {
-        // New notes from the server would replace the ones being typed.
-        if (document.querySelector("[data-unsaved]")) return showNotice("Save your notes first, then refresh.");
+        // It can replace what is being typed, or turn into a full reload when Orchestra was updated.
+        if (document.querySelector("[data-unsaved]")) return showNotice("Save what you're writing first, then refresh.");
         try {
           // Ask for something small first: a refresh that fails opens the browser's own error page.
           await getJson("/feed/unread");

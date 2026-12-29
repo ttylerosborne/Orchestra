@@ -83,7 +83,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
     <Link
       key={href}
       href={href}
-      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold ${
+      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold touch:min-h-11 ${
         isActive(path, href) ? "border-ink bg-sun" : "border-transparent hover:bg-zinc-100"
       }`}
     >
@@ -101,7 +101,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
-        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 shadow-hard-sm hover:bg-sun hover:text-ink"
+        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 touch:min-h-11 shadow-hard-sm hover:bg-sun hover:text-ink"
       >
         <span>Jump to</span>
         <kbd className="font-sans text-xs">⌘K</kbd>
@@ -113,7 +113,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       {item("/docs", "Docs")}
       <div className="mt-5 flex items-center justify-between px-3 pb-1 font-display text-base font-extrabold">
         <span>Lists</span>
-        <Link href="/lists" className="font-sans text-xs font-bold text-zinc-500 hover:text-ink">
+        <Link href="/lists" className="tap font-sans text-xs font-bold text-zinc-500 hover:text-ink">
           Manage
         </Link>
       </div>
