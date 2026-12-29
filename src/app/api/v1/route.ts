@@ -1,15 +1,24 @@
 import { json, publicActor, withAgent } from "@/lib/api";
+import { getGuide } from "@/lib/repo";
 import { LIST_COLORS } from "@/lib/schemas";
 
-export const GET = withAgent(async (_req, actor) =>
-  json({
+export const GET = withAgent(async (_req, actor) => {
+  const guide = await getGuide();
+  return json({
     name: "Orchestra agent API",
+    guide: guide && {
+      about: `Tyler's rules for agents. Follow them. This is the short version. Read the whole guide with GET /api/v1/docs/${guide.number} before your first change`,
+      doc: guide.number,
+      title: guide.title,
+      updated_at: guide.updated_at,
+      summary: guide.summary,
+    },
     openapi: "/api/v1/openapi.json",
     you: publicActor(actor),
     mcp: "POST /api/mcp is the same data as MCP tools (Streamable HTTP), with the same key",
     paging: "Lists that take a cursor return next_cursor. Send it back as cursor, with the same other parameters, until it is null",
     endpoints: {
-      "GET /api/v1": "This list",
+      "GET /api/v1": "This list, and the short version of the guide for agents",
       "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/actors": "The owner and every agent, for names and @mentions",
@@ -50,10 +59,10 @@ export const GET = withAgent(async (_req, actor) =>
       "POST /api/v1/docs": "Create a doc. Body: { title, body_md?, list_id? }",
       "PUT /api/v1/docs": "Create a doc, or overwrite the one with the same title (ignores case). Body: { title, body_md, list_id? }. 201 if it was created, 200 if not",
       "GET /api/v1/docs/:id": "One doc with its body, and backlinks: the tasks and docs that mention it. :id is the uuid or the doc number (docs and tasks are numbered separately)",
-      "PATCH /api/v1/docs/:id": "Update. Body: any of { title, body_md, list_id }",
+      "PATCH /api/v1/docs/:id": "Update. Body: any of { title, body_md, list_id }. Only the owner can change the guide for agents, here or with PUT",
       "PUT /api/v1/docs/:id/body":
         "Save the body from an editor that saves as you type. Body: { body_md, base_hash?, edit_id? }. base_hash is the doc's body_hash when you read it, and you get a 409 if the body changed since. The reply has an edit_id. Send it with the next save to keep one sitting as one history entry",
-      "DELETE /api/v1/docs/:id": "Delete a doc. It can be restored",
+      "DELETE /api/v1/docs/:id": "Delete a doc. It can be restored. The guide for agents can't be deleted",
       "POST /api/v1/docs/:id/restore": "Bring back a deleted doc",
       "GET /api/v1/docs/:id/files": "Files on a doc, oldest first. Query: limit (default 200, max 500), cursor",
       "POST /api/v1/docs/:id/files": "Attach a file up to 4 MB. Body: multipart form with one field, file",
@@ -72,5 +81,5 @@ export const GET = withAgent(async (_req, actor) =>
       request_status: ["open", "answered", "withdrawn"],
       file_types: ["pdf", "md", "txt", "png", "jpg", "gif", "webp", "heic"],
     },
-  }),
-);
+  });
+});

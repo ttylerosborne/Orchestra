@@ -41,6 +41,7 @@ export {
   updateDoc,
   upsertDoc,
 } from "./docs";
+export { getGuide } from "./guide";
 export { listBacklinks, findTargets, resolveRefs } from "./links";
 export { search } from "./search";
 export { getUsage } from "./usage";
