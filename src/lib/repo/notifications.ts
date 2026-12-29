@@ -37,7 +37,10 @@ export async function saveNotificationSettings(settings: NotificationSettings) {
       insert into server_settings (name, value) values (${SETTINGS}, ${JSON.stringify(settings)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
     // What waits for the end of the old quiet hours is looked at again, and waits for the new ones if it is still quiet.
-    await sql`update push_notifications set next_attempt_at = now() where status = 'pending' and held and attempts = 0`; // one with attempts may be on its way right now
+    // Not one that may be on its way right now, which is due again within a minute.
+    await sql`
+      update push_notifications set next_attempt_at = now()
+      where status = 'pending' and held and (attempts = 0 or next_attempt_at > now() + interval '1 minute')`;
   });
   after(() => sendDueNotifications());
 }

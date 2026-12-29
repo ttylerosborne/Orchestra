@@ -242,6 +242,22 @@ test("a very busy night is still one summary with the full count, and saving set
   await sql`update requests set status = 'withdrawn' where question like 'Busy %'`;
 });
 
+test("turning quiet hours off sends what waited, also when its first try had failed", async ({ page, request }) => {
+  const agent = await createAgent(page, "Patient Bot");
+  const phone = await device(503, 201);
+  const said = await post(request, agent, `@${await owner()} hello`);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await save(EVENTS, quietNow());
+  await makeDue();
+  await runCron(request);
+  expect(await rows(said.id)).toMatchObject([{ held: true, attempts: 1 }]);
+  await page.goto("/settings");
+  await panel(page).getByLabel("Quiet hours").uncheck();
+  await panel(page).getByRole("button", { name: "Save notification settings" }).click();
+  await expect.poll(() => phone.received.length).toBe(2);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "sent" }]);
+});
+
 test("two jobs at the same moment send each notification once", async ({ page, request }) => {
   await save(EVENTS, quietNow());
   const agent = await createAgent(page, "Twin Bot");
