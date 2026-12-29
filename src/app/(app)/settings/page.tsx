@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { logout, revokeAgentKeysAction } from "@/app/actions";
 import { cookies } from "next/headers";
 import { ColorPicker } from "@/components/ColorPicker";
@@ -5,10 +6,11 @@ import { COLORS_COOKIE, colorSet } from "@/lib/colors";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
+import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatTimestamp } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentsPaused, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentsPaused, getHealth, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -23,7 +25,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 }
 
 export default async function SettingsPage() {
-  const [agents, usage, paused] = await Promise.all([listAgents(), getUsage(), agentsPaused()]);
+  const [agents, usage, paused, health] = await Promise.all([listAgents(), getUsage(), agentsPaused(), getHealth()]);
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
@@ -99,6 +101,14 @@ export default async function SettingsPage() {
           Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
         </p>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="section-title">Status</h2>
+        <StatusPanel health={health} />
+        <Link href="/settings/errors" className="mt-2 inline-block py-2 text-sm underline">
+          Recent errors ({health.errors_last_day} in the last day)
+        </Link>
       </section>
 
       <section className="mt-10 space-y-3">

@@ -90,6 +90,8 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Agent guard rails: hop limit, hourly limits, pause switch | `src/lib/repo/guards.ts` |
 | Per-agent trigger settings and the webhook test | `src/lib/repo/agent-triggers.ts` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
+| Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
+| Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 

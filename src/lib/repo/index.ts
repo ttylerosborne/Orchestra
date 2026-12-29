@@ -44,5 +44,7 @@ export {
 export { listBacklinks, findTargets, resolveRefs } from "./links";
 export { search } from "./search";
 export { getUsage } from "./usage";
+export { listErrors, logError } from "./error-log";
+export { getHealth } from "./health";
 export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";
