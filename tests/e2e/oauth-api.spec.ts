@@ -153,6 +153,29 @@ test("two tokens from one retry can't both live on", async ({ page, request, bas
   expect((await callTool(request, next.access_token, "get_inbox")).status()).toBe(401);
 });
 
+test("a used refresh token can't be retried once the app has moved on, even within the minute", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "Moved On");
+  const { tokens } = await signInApp(page, request, baseURL!, agent.handle);
+  const second = await (await token(request, refresh(tokens.refresh_token))).json();
+  const third = await (await token(request, refresh(second.refresh_token))).json();
+  expect((await token(request, refresh(tokens.refresh_token))).status()).toBe(400);
+  expect((await callTool(request, third.access_token, "get_inbox")).status()).toBe(200);
+});
+
+test("connecting Claude twice at the same moment leaves one connection", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "Twice At Once");
+  const forms = [];
+  for (let i = 0; i < 4; i++) {
+    const start = startSignIn(baseURL!);
+    const { code } = await approve(page, start.url, agent.handle);
+    forms.push({ grant_type: "authorization_code", client_id: "claude", code, code_verifier: start.verifier });
+  }
+  const all = await Promise.all(forms.map((form) => token(request, form)));
+  expect(all.map((r) => r.status())).toEqual([200, 200, 200, 200]);
+  const live = await sql`select 1 from oauth_grants g join actors a on a.id = g.actor_id where a.handle = ${agent.handle} and g.revoked_at is null`;
+  expect(live).toHaveLength(1);
+});
+
 test("connecting Claude again as the same agent replaces the old connection, and leaves other agents alone", async ({ page, request, baseURL }) => {
   const [agent, other] = [await createAgent(page, "Again"), await createAgent(page, "Bystander")];
   const bystander = await signInApp(page, request, baseURL!, other.handle);

@@ -66,6 +66,8 @@ export async function exchangeCode(input: { code: string; clientId: string; redi
     }
     if (!g.live || g.client_id !== input.clientId || !pkceMatches(input.verifier, g.code_challenge)) return null;
     if (input.redirectUri !== null && input.redirectUri !== g.redirect_uri) return null;
+    // One connect at a time, so two at the same moment see each other below.
+    await sql`select pg_advisory_xact_lock(hashtextextended('oauth-connect', 0))`;
     await sql`update oauth_grants set code_used_at = now() where id = ${g.id}`;
     // Connecting Claude again as the same agent replaces the old connection. Orchestra isn't told when it is removed in Claude.
     // Local apps share one id, so there a second one may well be another program.
@@ -87,15 +89,18 @@ export async function refreshTokens(input: { refreshToken: string; clientId: str
       from oauth_grants g join actors a on a.id = g.actor_id
       where g.id = (select grant_id from oauth_tokens where token_hash = ${hash(input.refreshToken)} and kind = 'refresh') for update of g`;
     if (!g?.live || g.client_id !== input.clientId) return null;
-    const [t] = await sql<{ id: string; parent_id: string | null; expired: boolean; used: boolean; in_grace: boolean }[]>`
+    const [t] = await sql<{ id: string; parent_id: string | null; expired: boolean; used: boolean; in_grace: boolean; moved_on: boolean }[]>`
       select id, parent_id, expires_at <= now() as expired, used_at is not null as used,
-        coalesce(used_at > now() - make_interval(secs => ${REFRESH_GRACE_SECONDS}), false) as in_grace
-      from oauth_tokens where token_hash = ${hash(input.refreshToken)}`;
+        coalesce(used_at > now() - make_interval(secs => ${REFRESH_GRACE_SECONDS}), false) as in_grace,
+        exists (select 1 from oauth_tokens c where c.parent_id = r.id and c.used_at is not null) as moved_on
+      from oauth_tokens r where token_hash = ${hash(input.refreshToken)}`;
     if (!t || t.expired) return null;
     if (t.used && !t.in_grace) {
       await revoke(sql, g.id);
       return null;
     }
+    // The app already used what came from this token, so it got its answer and this isn't a retry.
+    if (t.used && t.moved_on) return null;
     // Keeps the first time it was used, so asking again can't stretch the grace.
     await sql`update oauth_tokens set used_at = clock_timestamp() where id = ${t.id} and used_at is null`;
     // Two tokens can come from one, if it was sent twice within the grace. The first to move on wins, and the other

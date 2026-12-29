@@ -64,6 +64,7 @@ test("Settings shows the connected app, and Disconnect locks it out", async ({ p
   const row = page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` });
   await expect(row.getByTestId("connected-app")).toContainText("Claude is signed in");
   await expect(row.getByTestId("connected-app")).toContainText("last used");
+  await expect(row.getByTestId("connected-app")).toContainText("revoking the key does not disconnect it");
   await row.getByRole("button", { name: "Disconnect" }).click();
   await expect(row.getByTestId("connected-app")).toHaveCount(0);
 
