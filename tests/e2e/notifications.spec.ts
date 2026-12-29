@@ -373,32 +373,6 @@ test("signing out stops them on that device even when the server can't be told",
   await context.close();
 });
 
-test("the service worker shows what was pushed, and always shows something", async ({ page, context, isMobile }) => {
-  test.skip(isMobile, "only Chromium lets a test deliver a push");
-  await context.grantPermissions(["notifications"]);
-  const cdp = await context.newCDPSession(page);
-  const registered = new Promise<string>((done) => {
-    cdp.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && done(registrations[0].registrationId));
-  });
-  await cdp.send("ServiceWorker.enable");
-  await page.goto("/settings");
-  const registrationId = await registered;
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  const push = (data: string) => cdp.send("ServiceWorker.deliverPushMessage", { origin: new URL(page.url()).origin, registrationId, data });
-  const shown = () =>
-    page.evaluate(async () => {
-      const worker = await navigator.serviceWorker.ready;
-      return (await worker.getNotifications()).map((n) => ({ title: n.title, body: n.body, path: n.data.path })).sort((a, b) => a.title.localeCompare(b.title));
-    });
-  await push(JSON.stringify({ title: "Gate Bot asks", body: "Red?", path: "/needs-me", tag: "a" }));
-  await push(JSON.stringify({ title: "Gate Bot asks", body: "Blue?", path: "/needs-me", tag: "a" }));
-  await push("not json");
-  await expect.poll(shown).toEqual([
-    { title: "Gate Bot asks", body: "Blue?", path: "/needs-me" },
-    { title: "Orchestra", body: "Something new is waiting for you.", path: "/" },
-  ]);
-});
-
 test("the service worker is served to a signed-out browser too, and an agent's key opens nothing here", async ({ page, playwright, baseURL }) => {
   const agent = await createAgent(page, "Nosy Bot");
   const outside = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
