@@ -1,14 +1,15 @@
-import { logout, revokeAgentKeysAction } from "@/app/actions";
+import { revokeAgentKeysAction } from "@/app/actions";
 import { cookies } from "next/headers";
 import { ColorPicker } from "@/components/ColorPicker";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
+import { Notifications, SignOut } from "@/components/Notifications";
 import { UsageBar } from "@/components/UsageBar";
 import { formatTimestamp } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentsPaused, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentsPaused, getNotificationSettings, getUsage, listAgents, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -23,7 +24,14 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 }
 
 export default async function SettingsPage() {
-  const [agents, usage, paused] = await Promise.all([listAgents(), getUsage(), agentsPaused()]);
+  const [agents, usage, paused, notifications, devices, publicKey] = await Promise.all([
+    listAgents(),
+    getUsage(),
+    agentsPaused(),
+    getNotificationSettings(),
+    listPushDevices(),
+    pushPublicKey(),
+  ]);
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
@@ -88,6 +96,20 @@ export default async function SettingsPage() {
       </section>
 
       <section className="mt-10">
+        <h2 className="section-title">Notifications</h2>
+        <Notifications
+          saved={notifications}
+          publicKey={publicKey}
+          devices={devices.map(({ id, label, address, last_sent_at, last_error }) => ({
+            id,
+            label,
+            address,
+            status: last_error ?? (last_sent_at ? `last one sent ${formatTimestamp(last_sent_at)}` : "nothing sent yet"),
+          }))}
+        />
+      </section>
+
+      <section className="mt-10">
         <h2 className="section-title">Colors</h2>
         <p className="mb-3 text-sm text-zinc-500">Pick the colors for this device. Your other devices keep their own choice.</p>
         <ColorPicker current={colors} />
@@ -119,9 +141,7 @@ export default async function SettingsPage() {
         </section>
       )}
 
-      <form action={logout} className="mt-10">
-        <button className="btn-ghost">Sign out</button>
-      </form>
+      <SignOut />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-// Has the live database call Orchestra every minute while a webhook is waiting to be retried.
+// Has the live database call Orchestra every minute while a webhook or a notification is waiting to be sent.
 // Vercel's free plan only runs scheduled jobs once a day, so this uses Supabase's pg_cron and pg_net.
 // Runs in every production build, after the migrations. Running it again changes nothing.
 import { randomBytes } from "node:crypto";
@@ -23,7 +23,8 @@ const RETRY = `
       'authorization', 'Bearer ' || (select value from public.server_settings where name = 'cron_key')),
     body := '{}'::jsonb,
     timeout_milliseconds := 55000)
-  where exists (select 1 from public.webhook_deliveries where status = 'pending' and next_attempt_at <= now())`;
+  where exists (select 1 from public.webhook_deliveries where status = 'pending' and next_attempt_at <= now())
+    or exists (select 1 from public.push_notifications where status = 'pending' and next_attempt_at <= now())`;
 // pg_cron logs every run and never clears the log.
 const TIDY = `delete from cron.job_run_details where end_time < now() - interval '3 days'`;
 

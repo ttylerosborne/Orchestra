@@ -7,6 +7,7 @@ export * from "./files";
 export * from "./docs";
 export * from "./lists";
 export * from "./messages";
+export * from "./notifications";
 export * from "./paging";
 export * from "./requests";
 export * from "./search";
