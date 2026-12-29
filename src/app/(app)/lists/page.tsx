@@ -2,11 +2,13 @@ import Link from "next/link";
 import { createListAction, restoreListAction } from "@/app/actions";
 import { ListDot } from "@/components/ListColor";
 import { SortableLists } from "@/components/SortableLists";
+import { requireOwner } from "@/lib/auth";
 import { listLists } from "@/lib/repo";
 
 export const metadata = { title: "Lists" };
 
 export default async function ListsPage() {
+  await requireOwner();
   const [lists, archived] = await Promise.all([listLists(), listLists({ archived: true })]);
   return (
     <div>

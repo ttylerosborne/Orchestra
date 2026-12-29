@@ -2,8 +2,9 @@ import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getOwner, type Actor } from "./repo";
-import { SESSION_COOKIE, verifySessionToken } from "./session";
+import { cache } from "react";
+import { getOwner, sessionsCutoff, type Actor } from "./repo";
+import { issuedAfter, SESSION_COOKIE, sessionIssuedAt } from "./session";
 
 export function passwordMatches(input: string): boolean {
   const expected = process.env.ORCHESTRA_PASSWORD;
@@ -13,9 +14,13 @@ export function passwordMatches(input: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/** For server components and server actions: the signed-in owner, or a redirect to /login. */
-export async function requireOwner(): Promise<Actor> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!(await verifySessionToken(token))) redirect("/login");
+/**
+ * For pages, server actions and the screens' own routes: the signed-in owner, or a redirect to /login.
+ * Every page calls it, not only the layout, because moving between pages doesn't run the layout again.
+ * The layout and the page of one request share the answer.
+ */
+export const requireOwner = cache(async (): Promise<Actor> => {
+  const issuedAt = await sessionIssuedAt((await cookies()).get(SESSION_COOKIE)?.value);
+  if (issuedAt === null || !issuedAfter(issuedAt, await sessionsCutoff())) redirect("/login");
   return getOwner();
-}
+});

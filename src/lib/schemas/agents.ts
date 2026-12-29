@@ -12,3 +12,5 @@ export const agentCreateSchema = z.object({
 const perHour = z.coerce.number("Enter a number").int("Enter a whole number").min(1, "The lowest limit is 1").max(1000, "The highest limit is 1000");
 export const agentLimitsSchema = z.object({ posts_per_hour: perHour, triggers_per_hour: perHour });
 export type AgentLimits = z.infer<typeof agentLimitsSchema>;
+
+export const agentKeyExpirySchema = z.object({ last_day: z.iso.date("Pick a date").nullable() });

@@ -124,6 +124,30 @@ export async function finishUpload(actor: Actor, token: string, via: Via): Promi
   return record(actor, owner, ticket.path, { ...checked, size: bytes.length }, via);
 }
 
+const DAY_MS = 24 * 3600 * 1000;
+const REMOVE_AT_ONCE = 100;
+
+/**
+ * Removes uploads that were sent to storage but never attached to anything. Nothing can read or finish them after a day,
+ * because the token that finishes an upload lasts an hour. A file that was attached and then removed still has its row, so it stays.
+ */
+export async function removeUnfinishedUploads(now = Date.now()): Promise<{ removed: number }> {
+  const store = fileStore();
+  const old = await store.savedBefore(new Date(now - DAY_MS));
+  if (!old.length) return { removed: 0 };
+  // Asked after the listing, so a file attached in between counts as attached.
+  const rows = await db()<{ storage_path: string }[]>`select storage_path from attachments`;
+  // Stored files with not one row for them means this is not the database they belong to, so touch nothing.
+  if (!rows.length) {
+    console.warn(`upload cleanup: skipped, ${old.length} stored files but no attachments in the database`);
+    return { removed: 0 };
+  }
+  const attached = new Set(rows.map((r) => r.storage_path));
+  const unfinished = old.filter((path) => !attached.has(path));
+  for (let i = 0; i < unfinished.length; i += REMOVE_AT_ONCE) await store.remove(...unfinished.slice(i, i + REMOVE_AT_ONCE));
+  return { removed: unfinished.length };
+}
+
 /** A link that works for a minute. PDFs and pictures open in the browser unless a download is asked for. */
 export async function fileDownloadUrl(id: string, { download = false } = {}): Promise<string> {
   const file = await getFile(id);

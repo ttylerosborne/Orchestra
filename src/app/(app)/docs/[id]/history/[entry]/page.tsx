@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { restoreDocVersionAction } from "@/app/actions";
 import { ActorName } from "@/components/ActorName";
 import { Markdown } from "@/components/Markdown";
+import { requireOwner } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
 import { getDoc, getDocVersion, NotFoundError, resolveRefs } from "@/lib/repo";
 
 export const metadata = { title: "Earlier version" };
 
 export default async function DocVersionPage({ params }: { params: Promise<{ id: string; entry: string }> }) {
+  await requireOwner();
   const { id, entry } = await params;
   if (!/^\d{1,15}$/.test(entry)) notFound();
   const load = async () => {

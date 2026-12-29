@@ -8,11 +8,11 @@ function hashKey(raw: string) {
 }
 
 /** Revokes any live key and issues a new one. Internal to the repo folder, so not re-exported from index.ts. */
-export async function issueKey(sql: ReturnType<typeof db> | Parameters<Parameters<typeof tx>[1]>[0], actorId: string, handle: string) {
+export async function issueKey(sql: ReturnType<typeof db> | Parameters<Parameters<typeof tx>[1]>[0], actorId: string, handle: string, by: Actor) {
   const raw = `orc_${handle}_${randomBytes(24).toString("base64url")}`;
   const prefix = raw.slice(0, handle.length + 9);
-  await sql`update api_keys set revoked_at = now() where actor_id = ${actorId} and revoked_at is null`;
-  await sql`insert into api_keys (actor_id, prefix, key_hash) values (${actorId}, ${prefix}, ${hashKey(raw)})`;
+  await sql`update api_keys set revoked_at = now(), updated_by = ${by.id} where actor_id = ${actorId} and revoked_at is null`;
+  await sql`insert into api_keys (actor_id, prefix, key_hash, updated_by) values (${actorId}, ${prefix}, ${hashKey(raw)}, ${by.id})`;
   return raw;
 }
 
@@ -22,7 +22,7 @@ export async function actorForApiKey(raw: string | null | undefined): Promise<Ac
   const [row] = await sql<(Actor & { key_id: string })[]>`
     select a.id, a.kind, a.handle, a.display_name, a.trigger_mode, a.active, k.id as key_id
     from api_keys k join actors a on a.id = k.actor_id
-    where k.key_hash = ${hashKey(raw)} and k.revoked_at is null and a.active`;
+    where k.key_hash = ${hashKey(raw)} and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()) and a.active`;
   if (!row) return null;
   await sql`update api_keys set last_used_at = now() where id = ${row.key_id}`;
   const { key_id: _unused, ...actor } = row;

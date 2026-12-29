@@ -1,4 +1,5 @@
-// Has the live database call Orchestra every minute while a webhook is waiting to be retried.
+// Has the live database call Orchestra every minute while a webhook is waiting to be retried, and once a night to
+// clear out uploads that were never finished.
 // Vercel's free plan only runs scheduled jobs once a day, so this uses Supabase's pg_cron and pg_net.
 // Runs in every production build, after the migrations. Running it again changes nothing.
 import { randomBytes } from "node:crypto";
@@ -24,6 +25,13 @@ const RETRY = `
     body := '{}'::jsonb,
     timeout_milliseconds := 55000)
   where exists (select 1 from public.webhook_deliveries where status = 'pending' and next_attempt_at <= now())`;
+const CLEAN_UPLOADS = `
+  select net.http_post(
+    url := (select value from public.server_settings where name = 'site_url') || '/api/cron/uploads',
+    headers := jsonb_build_object('content-type', 'application/json',
+      'authorization', 'Bearer ' || (select value from public.server_settings where name = 'cron_key')),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 55000)`;
 // pg_cron logs every run and never clears the log.
 const TIDY = `delete from cron.job_run_details where end_time < now() - interval '3 days'`;
 
@@ -39,10 +47,11 @@ try {
   await sql`create extension if not exists pg_net`;
   await sql`select cron.schedule('orchestra-webhook-retries', '* * * * *', ${RETRY})`;
   await sql`select cron.schedule('orchestra-tidy-cron-log', '17 4 * * *', ${TIDY})`;
-  console.log("schedule: webhook retries run every minute");
+  await sql`select cron.schedule('orchestra-upload-cleanup', '43 4 * * *', ${CLEAN_UPLOADS})`;
+  console.log("schedule: webhook retries run every minute, upload cleanup every night");
 } catch (e) {
-  // Webhooks still go out right away without this. Only retries wait, so it isn't worth failing the deploy.
-  console.warn(`schedule: could not set up webhook retries: ${e.message}`);
+  // Webhooks still go out right away without this. Only retries and the cleanup wait, so it isn't worth failing the deploy.
+  console.warn(`schedule: could not set up webhook retries and upload cleanup: ${e.message}`);
 } finally {
   await sql.end();
 }
