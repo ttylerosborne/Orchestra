@@ -139,6 +139,27 @@ test("a new key keeps the end date of the one it replaces, unless that has passe
   await expect(row).not.toContainText("· works through");
 });
 
+test("two new keys asked for at once leave one that works, with the end date", async ({ page }) => {
+  const agent = await createAgent(page, "Twice");
+  const row = rowOf(page, agent.handle);
+  await row.getByLabel("Key works through").fill(nyDate(5));
+  await row.getByRole("button", { name: "Save date" }).click();
+  await expect(row).toContainText("· works through");
+  const [{ id }] = await sql`select id from actors where handle = ${agent.handle}`;
+  process.env.DATABASE_URL = TEST_DB;
+  const { getOwner, rotateAgentKey } = await import("../../src/lib/repo/actors");
+  try {
+    const owner = await getOwner();
+    await Promise.all([rotateAgentKey(owner, id), rotateAgentKey(owner, id), rotateAgentKey(owner, id)]);
+  } finally {
+    await globalThis.__orchestraSql?.end();
+    globalThis.__orchestraSql = undefined;
+  }
+  const live = await sql`select expires_at from api_keys where actor_id = ${id} and revoked_at is null`;
+  expect(live).toHaveLength(1);
+  expect(live[0].expires_at).not.toBeNull();
+});
+
 test("a date too far away is refused, and Settings still opens", async ({ page }) => {
   const agent = await createAgent(page, "Forever");
   const row = rowOf(page, agent.handle);

@@ -130,27 +130,31 @@ export async function finishUpload(actor: Actor, token: string, via: Via): Promi
   return record(actor, owner, ticket.path, { ...checked, size: bytes.length }, via);
 }
 
-const REMOVE_AT_ONCE = 100;
-const MAX_BATCHES = 20;
+const REMOVE_AT_ONCE = 20;
+const MAX_BATCHES = 50;
 
 /**
  * Removes uploads that were started more than a day ago and never attached. Nobody can finish them any more, because
  * the token for that lasts an hour. Files that were attached are never touched, also not after they were removed.
  */
 export async function removeUnfinishedUploads(): Promise<{ removed: number }> {
+  const store = fileStore();
   let removed = 0;
+  let after = "-infinity"; // moves past files that couldn't be removed, so they don't hold up the rest
   for (let i = 0; i < MAX_BATCHES; i++) {
-    const batch = await db()<{ storage_path: string }[]>`
-      select storage_path from pending_uploads p
-      where started_at < now() - interval '1 day' and not exists (select 1 from attachments f where f.storage_path = p.storage_path)
+    const batch = await db()<{ storage_path: string; started_at: string }[]>`
+      select storage_path, started_at::text as started_at from pending_uploads p
+      where started_at < now() - interval '1 day' and started_at > ${after}::timestamptz
+        and not exists (select 1 from attachments f where f.storage_path = p.storage_path)
       order by started_at limit ${REMOVE_AT_ONCE}`;
     if (!batch.length) break;
-    const paths = batch.map((p) => p.storage_path);
-    const store = fileStore();
-    await Promise.all(paths.map((p) => store.remove(p)));
-    // Only now, so a file that couldn't be removed is tried again the next night.
-    await db()`delete from pending_uploads where storage_path in ${db()(paths)}`;
-    removed += paths.length;
+    after = batch[batch.length - 1].started_at;
+    const results = await Promise.allSettled(batch.map((p) => store.remove(p.storage_path)));
+    const gone = batch.filter((_, n) => results[n].status === "fulfilled").map((p) => p.storage_path);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) console.error(`upload cleanup: ${batch.length - gone.length} files stay for the next night`, failed.reason);
+    if (gone.length) await db()`delete from pending_uploads where storage_path in ${db()(gone)}`;
+    removed += gone.length;
   }
   return { removed };
 }

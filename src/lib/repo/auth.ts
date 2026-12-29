@@ -11,6 +11,8 @@ function hashKey(raw: string) {
 export async function issueKey(sql: ReturnType<typeof db> | Parameters<Parameters<typeof tx>[1]>[0], actorId: string, handle: string, by: Actor) {
   const raw = `orc_${handle}_${randomBytes(24).toString("base64url")}`;
   const prefix = raw.slice(0, handle.length + 9);
+  // One at a time per agent, so two requests at once can't both leave a working key.
+  await sql`select 1 from actors where id = ${actorId} for update`;
   // An end date that is still to come carries over, so replacing a key never makes it last longer than planned.
   const [old] = await sql<{ expires_at: Date | null }[]>`
     update api_keys set revoked_at = now(), updated_by = ${by.id} where actor_id = ${actorId} and revoked_at is null
