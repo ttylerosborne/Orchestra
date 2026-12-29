@@ -46,6 +46,15 @@ test("a link that would send you somewhere unknown goes nowhere", async ({ page,
   expect(page.url()).toContain(`${baseURL}/oauth/authorize`);
 });
 
+test("the buttons wait for the page's script, so an early press can't lose the request", async ({ browser, page, baseURL }) => {
+  await createAgent(page, "Early Press");
+  const ctx = await browser.newContext({ baseURL, storageState: "tests/e2e/.auth/owner.json", javaScriptEnabled: false });
+  const early = await ctx.newPage();
+  await early.goto(startSignIn(baseURL!).url);
+  for (const name of ["Connect", "Cancel"]) await expect(early.getByRole("button", { name })).toBeDisabled();
+  await ctx.close();
+});
+
 test("Settings shows the connected app, and Disconnect locks it out", async ({ page, request, baseURL }) => {
   const agent = await createAgent(page, "Cut Off");
   const { tokens } = await signInApp(page, request, baseURL!, agent.handle);

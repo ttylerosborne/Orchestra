@@ -80,6 +80,7 @@ export default async function SettingsPage() {
                     <span className="text-xs text-zinc-500">
                       {oauthClient(c.client_id)?.name ?? c.client_id} is signed in · connected {formatTimestamp(c.created_at)} ·{" "}
                       {c.last_used_at ? `last used ${formatTimestamp(c.last_used_at)}` : "never used"}
+                      {a.key_prefix && " · revoking the key does not disconnect it"}
                     </span>
                     <button className="btn-danger">Disconnect</button>
                   </form>
@@ -113,8 +114,7 @@ export default async function SettingsPage() {
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
         </p>
         <p className="mt-2 text-sm text-zinc-500">
-          Claude on the web and on the iPhone signs in instead of using a key. Add <code className="font-mono">/api/mcp</code> on this site as a custom connector there. Revoking an agent&apos;s key
-          doesn&apos;t disconnect its apps, so disconnect those too.
+          Claude on the web and on the iPhone signs in instead of using a key. Add <code className="font-mono">/api/mcp</code> on this site as a custom connector there.
         </p>
       </section>
 

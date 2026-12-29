@@ -24,6 +24,7 @@ create table oauth_tokens (
   token_hash text not null unique,
   expires_at timestamptz not null,
   used_at timestamptz, -- when a refresh token was traded for the next one
+  parent_id uuid references oauth_tokens(id) on delete set null, -- the refresh token this one was traded for
   created_at timestamptz not null default now()
 );
 create index oauth_tokens_grant_idx on oauth_tokens (grant_id, kind, expires_at);

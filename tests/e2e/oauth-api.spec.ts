@@ -141,6 +141,29 @@ test("a refresh token can be retried for a minute, and after that a reuse ends t
   expect((await token(request, refresh(latest.refresh_token))).status()).toBe(400);
 });
 
+test("two tokens from one retry can't both live on", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "Two Branches");
+  const { tokens } = await signInApp(page, request, baseURL!, agent.handle);
+  const app = await (await token(request, refresh(tokens.refresh_token))).json();
+  const copier = await (await token(request, refresh(tokens.refresh_token))).json();
+  const next = await (await token(request, refresh(app.refresh_token))).json();
+  expect((await callTool(request, next.access_token, "get_inbox")).status()).toBe(200);
+  // The other branch is refused, and trying it ends the connection for both.
+  expect((await token(request, refresh(copier.refresh_token))).status()).toBe(400);
+  expect((await callTool(request, next.access_token, "get_inbox")).status()).toBe(401);
+});
+
+test("connecting Claude again as the same agent replaces the old connection, and leaves other agents alone", async ({ page, request, baseURL }) => {
+  const [agent, other] = [await createAgent(page, "Again"), await createAgent(page, "Bystander")];
+  const bystander = await signInApp(page, request, baseURL!, other.handle);
+  const old = await signInApp(page, request, baseURL!, agent.handle);
+  const fresh = await signInApp(page, request, baseURL!, agent.handle);
+  expect((await callTool(request, old.tokens.access_token, "get_inbox")).status()).toBe(401);
+  for (const live of [fresh, bystander]) expect((await callTool(request, live.tokens.access_token, "get_inbox")).status()).toBe(200);
+  await page.goto("/settings");
+  await expect(page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByTestId("connected-app")).toHaveCount(1);
+});
+
 test("tokens only open the MCP server, are stored hashed, and stop when the agent is switched off", async ({ page, request, baseURL }) => {
   const agent = await createAgent(page, "Narrow");
   const { tokens } = await signInApp(page, request, baseURL!, agent.handle);

@@ -8,6 +8,7 @@ import { agentsPaused, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
+import { LIVE_CONNECTION } from "./oauth";
 import type { Actor, DeliveredRequest, OwnerRequest } from "./types";
 
 /** An agent that has this many open has to wait, so one that runs away can't bury the rest. */
@@ -53,8 +54,11 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
   const ids = requests.filter((r) => r.status === "answered").map((r) => r.id);
   if (!ids.length) return requests.map((r) => ({ ...r, delivery_note: null }));
   const sql = db();
-  const rows = await sql<{ id: string; status: MentionStatus | null; paused: boolean; has_key: boolean }[]>`
-    select r.id, n.status, a.paused, a.active and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null) as has_key
+  const rows = await sql<{ id: string; status: MentionStatus | null; paused: boolean; can_read: boolean }[]>`
+    select r.id, n.status, a.paused, a.active and (
+        exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null)
+        or exists (select 1 from oauth_grants g where g.actor_id = a.id and ${sql.unsafe(LIVE_CONNECTION)})
+      ) as can_read
     from requests r join actors a on a.id = r.asked_by
       left join mentions n on n.message_id = r.answer_message_id and n.actor_id = r.asked_by
     where r.id in ${sql(ids)}`;
@@ -62,7 +66,7 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
   const notes = new Map(
     rows.map((r) => {
       if (r.status && !["pending", "failed"].includes(r.status)) return [r.id, null];
-      if (!r.has_key) return [r.id, "has no working key, so it can't read this"];
+      if (!r.can_read) return [r.id, "has no working key or connected app, so it can't read this"];
       if (r.status === "failed") return [r.id, "could not be reached by webhook. The answer is still in its inbox"];
       if (r.paused || allPaused) return [r.id, "is paused, and gets this when you resume it"];
       return [r.id, null];

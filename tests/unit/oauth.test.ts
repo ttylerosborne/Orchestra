@@ -41,6 +41,8 @@ describe("which app is asking", () => {
     "http://user@localhost/callback",
     "http://localhost/callback#x",
     "http://localhost/callback#",
+    "http://localhost/callback\u0000",
+    "http://localhost/callback%00",
     "javascript:alert(1)",
     "",
   ])("refuses %s", (uri) => {

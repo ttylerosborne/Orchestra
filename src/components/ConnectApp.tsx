@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { answerAppAction } from "@/app/actions";
 
 type Props = { appName: string; host: string; query: string; agents: { id: string; name: string; handle: string }[] };
+
+const never = () => () => {};
 
 /** Yes or no to an app that wants in, and which agent it works as. */
 export function ConnectApp({ appName, host, query, agents }: Props) {
@@ -14,12 +16,14 @@ export function ConnectApp({ appName, host, query, agents }: Props) {
   const answer = (agentId: string | null) =>
     start(async () => {
       setError(null);
-      const result = await answerAppAction(query, agentId).catch(() => ({ error: "That didn't work. Try again." }));
+      const result = await answerAppAction(query, agentId).catch(() => ({ error: "That didn't work. Reload this page and try again." }));
       if ("error" in result) return setError(result.error);
       // Not a server redirect: the page's security policy only lets forms go to Orchestra itself.
       setLeaving(true);
       window.location.assign(result.url);
     });
+  // Before the page's script runs, a press would submit an empty form and lose the request, so the buttons wait for it.
+  const ready = useSyncExternalStore(never, () => true, () => false);
   const off = busy || leaving;
   return (
     <form
@@ -57,10 +61,10 @@ export function ConnectApp({ appName, host, query, agents }: Props) {
       )}
       {error && <p className="mt-3 text-sm text-red-600" role="alert">{error}</p>}
       <div className="mt-5 flex gap-2">
-        <button className="btn-primary flex-1 py-2.5" disabled={off || !agents.length}>
+        <button className="btn-primary flex-1 py-2.5" disabled={!ready || off || !agents.length}>
           {off ? "One moment…" : "Connect"}
         </button>
-        <button type="button" className="btn-ghost" disabled={off} onClick={() => answer(null)}>
+        <button type="button" className="btn-ghost" disabled={!ready || off} onClick={() => answer(null)}>
           Cancel
         </button>
       </div>

@@ -11,7 +11,7 @@ const CLAUDE_CALLBACKS = ["https://claude.ai/api/mcp/auth_callback", "https://cl
 
 /** An app on the computer in front of you listens on a port that changes every time, so the port and path are free. */
 function isLoopback(uri: string): boolean {
-  if (!URL.canParse(uri)) return false;
+  if (!URL.canParse(uri) || /[\u0000-\u0020\u007f]|%00/.test(uri)) return false;
   const u = new URL(uri);
   return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) && !u.username && !u.password && !u.hash && !uri.includes("#");
 }

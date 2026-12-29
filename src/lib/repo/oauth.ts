@@ -13,6 +13,12 @@ export const REFRESH_TOKEN_DAYS = 90;
 /** An app whose answer got lost, or that asks twice at once, may use the same refresh token again this soon. */
 export const REFRESH_GRACE_SECONDS = 60;
 
+/** A connection (oauth_grants g) that can still get in. */
+export const LIVE_CONNECTION = `(
+  g.revoked_at is null and g.code_used_at is not null
+  and exists (select 1 from oauth_tokens t where t.grant_id = g.id and t.used_at is null and t.expires_at > now())
+)`;
+
 const hash = (raw: string) => createHash("sha256").update(raw).digest("hex");
 const secret = (prefix: string) => `${prefix}_${randomBytes(32).toString("base64url")}`;
 
@@ -33,13 +39,13 @@ export async function approveApp(input: { agentId: string; clientId: string; red
   return code;
 }
 
-async function issueTokens(sql: postgres.TransactionSql, grantId: string): Promise<TokenPair> {
+async function issueTokens(sql: postgres.TransactionSql, grantId: string, parentId: string | null = null): Promise<TokenPair> {
   const pair = { access_token: secret("oat"), refresh_token: secret("ort") };
   await sql`delete from oauth_tokens where grant_id = ${grantId} and expires_at < now()`;
   await sql`
-    insert into oauth_tokens (grant_id, kind, token_hash, expires_at) values
-      (${grantId}, 'access', ${hash(pair.access_token)}, now() + make_interval(secs => ${ACCESS_TOKEN_SECONDS})),
-      (${grantId}, 'refresh', ${hash(pair.refresh_token)}, now() + make_interval(days => ${REFRESH_TOKEN_DAYS}))`;
+    insert into oauth_tokens (grant_id, kind, token_hash, expires_at, parent_id) values
+      (${grantId}, 'access', ${hash(pair.access_token)}, now() + make_interval(secs => ${ACCESS_TOKEN_SECONDS}), null),
+      (${grantId}, 'refresh', ${hash(pair.refresh_token)}, now() + make_interval(days => ${REFRESH_TOKEN_DAYS}), ${parentId})`;
   return pair;
 }
 
@@ -48,8 +54,8 @@ const revoke = (sql: postgres.TransactionSql, grantId: string) => sql`update oau
 /** Trades the one-time code for tokens. Null if it is wrong, expired or used. A used one also ends the connection, since someone copied it. */
 export async function exchangeCode(input: { code: string; clientId: string; redirectUri: string | null; verifier: string }): Promise<TokenPair | null> {
   return (await db().begin(async (sql) => {
-    const [g] = await sql<{ id: string; client_id: string; redirect_uri: string; code_challenge: string; used: boolean; live: boolean }[]>`
-      select g.id, g.client_id, g.redirect_uri, g.code_challenge, g.code_used_at is not null as used,
+    const [g] = await sql<{ id: string; actor_id: string; client_id: string; redirect_uri: string; code_challenge: string; used: boolean; live: boolean }[]>`
+      select g.id, g.actor_id, g.client_id, g.redirect_uri, g.code_challenge, g.code_used_at is not null as used,
         (g.revoked_at is null and g.code_expires_at > now() and a.active) as live
       from oauth_grants g join actors a on a.id = g.actor_id
       where g.code_hash = ${hash(input.code)} for update of g`;
@@ -61,6 +67,13 @@ export async function exchangeCode(input: { code: string; clientId: string; redi
     if (!g.live || g.client_id !== input.clientId || !pkceMatches(input.verifier, g.code_challenge)) return null;
     if (input.redirectUri !== null && input.redirectUri !== g.redirect_uri) return null;
     await sql`update oauth_grants set code_used_at = now() where id = ${g.id}`;
+    // Connecting Claude again as the same agent replaces the old connection. Orchestra isn't told when it is removed in Claude.
+    // Local apps share one id, so there a second one may well be another program.
+    if (g.client_id === "claude") {
+      await sql`
+        update oauth_grants set revoked_at = now()
+        where actor_id = ${g.actor_id} and client_id = ${g.client_id} and id <> ${g.id} and code_used_at is not null and revoked_at is null`;
+    }
     return issueTokens(sql, g.id);
   })) as TokenPair | null;
 }
@@ -74,8 +87,8 @@ export async function refreshTokens(input: { refreshToken: string; clientId: str
       from oauth_grants g join actors a on a.id = g.actor_id
       where g.id = (select grant_id from oauth_tokens where token_hash = ${hash(input.refreshToken)} and kind = 'refresh') for update of g`;
     if (!g?.live || g.client_id !== input.clientId) return null;
-    const [t] = await sql<{ id: string; expired: boolean; used: boolean; in_grace: boolean }[]>`
-      select id, expires_at <= now() as expired, used_at is not null as used,
+    const [t] = await sql<{ id: string; parent_id: string | null; expired: boolean; used: boolean; in_grace: boolean }[]>`
+      select id, parent_id, expires_at <= now() as expired, used_at is not null as used,
         coalesce(used_at > now() - make_interval(secs => ${REFRESH_GRACE_SECONDS}), false) as in_grace
       from oauth_tokens where token_hash = ${hash(input.refreshToken)}`;
     if (!t || t.expired) return null;
@@ -85,7 +98,10 @@ export async function refreshTokens(input: { refreshToken: string; clientId: str
     }
     // Keeps the first time it was used, so asking again can't stretch the grace.
     await sql`update oauth_tokens set used_at = clock_timestamp() where id = ${t.id} and used_at is null`;
-    return issueTokens(sql, g.id);
+    // Two tokens can come from one, if it was sent twice within the grace. The first to move on wins, and the other
+    // counts as used long ago, so if a copier holds it their next try ends the connection.
+    if (t.parent_id) await sql`update oauth_tokens set used_at = to_timestamp(0) where parent_id = ${t.parent_id} and id <> ${t.id}`;
+    return issueTokens(sql, g.id, t.id);
   })) as TokenPair | null;
 }
 
@@ -108,10 +124,10 @@ export type AppConnection = { id: string; actor_id: string; client_id: string; c
 
 /** Apps that can still get in, oldest first. */
 export async function listAppConnections(): Promise<AppConnection[]> {
-  return db()<AppConnection[]>`
+  const sql = db();
+  return sql<AppConnection[]>`
     select g.id, g.actor_id, g.client_id, g.created_at, g.last_used_at from oauth_grants g
-    where g.revoked_at is null and g.code_used_at is not null
-      and exists (select 1 from oauth_tokens t where t.grant_id = g.id and t.used_at is null and t.expires_at > now())
+    where ${sql.unsafe(LIVE_CONNECTION)}
     order by g.created_at, g.id`;
 }
 
