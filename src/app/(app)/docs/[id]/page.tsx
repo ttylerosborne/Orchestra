@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteDocAction, updateDocAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { ActorName } from "@/components/ActorName";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { Backlinks } from "@/components/Backlinks";
@@ -41,13 +42,13 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
   return (
     <article>
-      <nav className="text-sm text-zinc-500">
+      <nav className="crumbs text-sm text-zinc-500">
         <Link href="/docs" className="hover:underline">
           Docs
         </Link>
       </nav>
 
-      <form action={updateDocAction} className="mt-1">
+      <ActionForm action={updateDocAction} className="mt-1">
         <input type="hidden" name="id" value={doc.id} />
         <AutoSubmitText
           key={doc.title}
@@ -57,7 +58,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           maxLength={500}
           className="w-full rounded-md bg-transparent text-2xl font-semibold tracking-tight outline-none focus:bg-zinc-50 dark:focus:bg-zinc-900"
         />
-      </form>
+      </ActionForm>
       <p className="mt-1 text-sm text-zinc-500" data-testid="doc-changed">
         Last changed by <ActorName actor={doc.updated_by_actor} /> · {formatTimestamp(doc.updated_at)}
       </p>
@@ -72,7 +73,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
       <Backlinks items={backlinks} />
 
-      <form action={updateDocAction} className="mt-8 max-w-xs">
+      <ActionForm action={updateDocAction} className="mt-8 max-w-xs">
         <input type="hidden" name="id" value={doc.id} />
         <label className="section-title block" htmlFor="list_id">List</label>
         <AutoSubmitSelect id="list_id" name="list_id" defaultValue={doc.list_id ?? ""} key={doc.list_id ?? ""} className="input w-full py-1.5">
@@ -82,7 +83,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
             <option key={l.id} value={l.id}>{l.name}</option>
           ))}
         </AutoSubmitSelect>
-      </form>
+      </ActionForm>
 
       <section className="mt-8" data-testid="history">
         <h2 className="section-title">History</h2>
@@ -105,10 +106,10 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         </ol>
       </section>
 
-      <form action={deleteDocAction} className="mt-12">
+      <ActionForm action={deleteDocAction} className="mt-12">
         <input type="hidden" name="id" value={doc.id} />
         <button className="btn-danger">Delete doc</button>
-      </form>
+      </ActionForm>
     </article>
   );
 }

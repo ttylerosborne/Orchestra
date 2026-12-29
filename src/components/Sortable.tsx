@@ -4,6 +4,8 @@ import { startTransition, useOptimistic, type CSSProperties, type ReactNode, typ
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useNotice } from "@/components/Notice";
+import { whySaveFailed } from "@/lib/connection";
 
 type Item = { id: string; title: string };
 
@@ -25,9 +27,10 @@ function SortableRow<T extends Item>({ item, renderRow }: { item: T; renderRow: 
         ref={setActivatorNodeRef}
         {...attributes}
         {...listeners}
+        data-own-touch
         aria-label={`Reorder "${item.title}"`}
         // touch-none lets a finger drag the handle without scrolling the page.
-        className="-mr-2 flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-zinc-300 hover:text-zinc-500 active:cursor-grabbing dark:text-zinc-600"
+        className="flex size-11 md:-mr-2 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-zinc-300 hover:text-zinc-500 active:cursor-grabbing dark:text-zinc-600"
       >
         <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
           <path d="M2 4.5h12V6H2zM2 10h12v1.5H2z" />
@@ -51,6 +54,7 @@ export function Sortable<T extends Item>({
   renderRow: (item: T, row: RowProps) => ReactNode;
 }) {
   // Shows the new order at once, then settles on what the server saved.
+  const showNotice = useNotice();
   const [shown, setShown] = useOptimistic(items);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -66,7 +70,11 @@ export function Sortable<T extends Item>({
     const next = arrayMove(shown, from, to);
     startTransition(async () => {
       setShown(next);
-      await onReorder(String(active.id), next[to - 1]?.id ?? null);
+      try {
+        await onReorder(String(active.id), next[to - 1]?.id ?? null);
+      } catch (e) {
+        showNotice(whySaveFailed(e)); // and the row goes back to where it was
+      }
     });
   }
 

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { archiveListAction, renameListAction, restoreListAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { AutoSubmitText } from "@/components/AutoSubmit";
 import { DocRow } from "@/components/DocRow";
 import { ListColorPicker } from "@/components/ListColor";
@@ -29,10 +30,10 @@ export default async function ListPage({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{list.name}</h1>
         <p className="mt-4 text-sm text-zinc-500">This list is archived. Its tasks are hidden, not deleted, and come back when you restore it.</p>
-        <form action={restoreListAction} className="mt-4">
+        <ActionForm action={restoreListAction} className="mt-4">
           <input type="hidden" name="id" value={list.id} />
           <button className="btn-primary">Restore this list</button>
-        </form>
+        </ActionForm>
       </div>
     );
   }
@@ -57,7 +58,7 @@ export default async function ListPage({
   const add = quickAddDefaults(filters, today);
   return (
     <div>
-      <form action={renameListAction}>
+      <ActionForm action={renameListAction}>
         <input type="hidden" name="id" value={list.id} />
         <AutoSubmitText
           name="name"
@@ -66,7 +67,7 @@ export default async function ListPage({
           maxLength={120}
           className="w-full rounded-md bg-transparent text-2xl font-semibold tracking-tight outline-none focus:bg-zinc-50 dark:focus:bg-zinc-900"
         />
-      </form>
+      </ActionForm>
       <div className="mt-4">
         <QuickAdd listId={list.id} priority={add.priority} dueDate={add.dueDate} placeholder={add.placeholder} />
         {add.hint && <p className="mt-1.5 text-xs text-zinc-500">{add.hint}</p>}
@@ -111,10 +112,10 @@ export default async function ListPage({
         <summary className="cursor-pointer">List options</summary>
         <h2 className="section-title mt-4">Color</h2>
         <ListColorPicker listId={list.id} color={list.color} />
-        <form action={archiveListAction} className="mt-4">
+        <ActionForm action={archiveListAction} className="mt-4">
           <input type="hidden" name="id" value={list.id} />
           <button className="btn-danger">Archive this list</button>
-        </form>
+        </ActionForm>
       </details>
     </div>
   );

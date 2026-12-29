@@ -8,7 +8,7 @@ export function DueChip({ due, today, done }: { due: string | null; today: strin
   const overdue = due !== null && due < today && !done;
   return (
     <span
-      className={`relative inline-flex h-10 items-center rounded-full px-3.5 text-base font-bold focus-within:ring-4 focus-within:ring-indigo-500/30 ${
+      className={`relative inline-flex h-11 md:h-10 items-center rounded-full px-3.5 text-base font-bold focus-within:ring-4 focus-within:ring-indigo-500/30 ${
         overdue ? "border-2 border-ink bg-tomato text-ink" : CHIP_EMPTY
       }`}
     >
@@ -27,7 +27,7 @@ export function DueChip({ due, today, done }: { due: string | null; today: strin
             // Not supported or not allowed here. The input still works.
           }
         }}
-        className="absolute -inset-px h-10 w-[calc(100%+2px)] cursor-pointer opacity-0"
+        className="absolute -inset-px h-11 md:h-10 w-[calc(100%+2px)] cursor-pointer opacity-0"
       />
     </span>
   );

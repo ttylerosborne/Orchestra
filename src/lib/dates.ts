@@ -12,6 +12,12 @@ export function endOfWeek(date: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function shiftDate(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 /** "Today", "Tomorrow", "Yesterday", "Mon, Dec 22" or "Dec 22, 2027". */
 export function formatDue(date: string, today: string): string {
   const diff = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400_000);

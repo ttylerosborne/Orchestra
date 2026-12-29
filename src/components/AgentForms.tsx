@@ -2,6 +2,10 @@
 
 import { useActionState, useState } from "react";
 import { createAgentAction, rotateAgentKeyAction } from "@/app/actions";
+import { withConnectionError } from "@/lib/connection";
+
+const create = withConnectionError(createAgentAction);
+const rotate = withConnectionError(rotateAgentKeyAction);
 
 function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
   const [copied, setCopied] = useState(false);
@@ -28,7 +32,7 @@ function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
 }
 
 export function CreateAgentForm() {
-  const [state, action, pending] = useActionState(createAgentAction, undefined);
+  const [state, action, pending] = useActionState(create, undefined);
   return (
     <div>
       <form action={action} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
@@ -45,7 +49,7 @@ export function CreateAgentForm() {
 }
 
 export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
-  const [state, action, pending] = useActionState(rotateAgentKeyAction, undefined);
+  const [state, action, pending] = useActionState(rotate, undefined);
   return (
     <div>
       <form action={action}>
@@ -55,6 +59,7 @@ export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
           New key
         </button>
       </form>
+      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       {state?.key && <KeyReveal handle={handle} apiKey={state.key} />}
     </div>
   );

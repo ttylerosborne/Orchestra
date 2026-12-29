@@ -153,6 +153,13 @@ html[data-colors="night"] {
   color-scheme: dark;
 }
 
+/* The notch, the home bar and, held sideways, the sides. Use these names, not env(), so the tests can stand in for a real iPhone. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
 html {
   -webkit-text-size-adjust: 100%;
 }
@@ -242,6 +249,31 @@ h1 {
   .prose-orc th,
   .prose-orc td {
     @apply border border-zinc-200 px-2 py-1 text-left dark:border-zinc-700;
+  }
+  /* A link whose tap area is everything in the box around it (the nearest one with position: relative). */
+  .stretched::after {
+    @apply absolute inset-0 content-[""];
+  }
+  /* A finger needs 44px. Tests in tests/e2e/phone-screens.spec.ts measure every screen. */
+  @media (width < 48rem) {
+    .input,
+    .btn-primary,
+    .btn-ghost,
+    .btn-danger,
+    .chip-field {
+      @apply min-h-11 min-w-11;
+    }
+    .tap,
+    .crumbs a {
+      @apply inline-flex min-h-11 min-w-11 items-center;
+    }
+    summary {
+      @apply py-3;
+    }
+    /* Page and task titles that are edited in place. */
+    input.w-full.bg-transparent {
+      @apply min-h-11;
+    }
   }
   /* On a phone the page is lilac, so a list of tasks sits on its own white card. */
   @media (width < 48rem) {

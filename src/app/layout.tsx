@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
+import { startupImage } from "@/lib/launch-screens";
 import "./globals.css";
 
 const body = DM_Sans({ variable: "--font-body", subsets: ["latin"] });
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
   description: "Tasks, docs and messages shared between Tyler and his agents.",
   manifest: "/manifest.webmanifest",
   applicationName: "Orchestra",
-  appleWebApp: { capable: true, title: "Orchestra", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Orchestra", statusBarStyle: "default", startupImage },
   icons: { icon: "/favicon.png", apple: "/apple-touch-icon.png" },
   robots: { index: false, follow: false },
 };

@@ -8,6 +8,8 @@ import { SuggestTextarea, type SuggestSource } from "@/components/SuggestTextare
 import { useUnread } from "@/components/UnreadReplies";
 import { getJson } from "@/lib/get-json";
 import { linkSources } from "@/lib/link-suggestions";
+import { useKeyboard } from "@/lib/use-keyboard";
+import { useOnline } from "@/lib/use-online";
 import { remarkMentions } from "@/lib/remark-mentions";
 
 const POLL_MS = 4000;
@@ -24,23 +26,6 @@ function mergeThreads(old: FeedThread[], fresh: FeedThread[]): FeedThread[] {
   return [...byId.values()].sort((a, b) =>
     a.last_activity_at === b.last_activity_at ? (a.message.id < b.message.id ? -1 : 1) : a.last_activity_at < b.last_activity_at ? -1 : 1,
   );
-}
-
-/** How much of the screen the iPhone keyboard leaves, or null when it is closed. */
-function useKeyboard() {
-  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const read = () => setBox(vv.scale === 1 && window.innerHeight - vv.height > 120 ? { top: vv.offsetTop, height: vv.height } : null);
-    vv.addEventListener("resize", read);
-    vv.addEventListener("scroll", read);
-    return () => {
-      vv.removeEventListener("resize", read);
-      vv.removeEventListener("scroll", read);
-    };
-  }, []);
-  return box;
 }
 
 const STATE_LABEL = { pending: "sent", delivered: "sent", seen: "seen", replied: "replied", failed: "failed", held: "held" } as const;
@@ -64,7 +49,7 @@ function MentionState({ mention }: { mention: FeedMessage["mentions"][number] })
   }
   return (
     <span data-testid="mention-state" className="text-red-600 dark:text-red-400">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="underline">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="underline max-md:min-h-11">
         {text}
       </button>
       {open && <span> ({mention.last_error || "no details"})</span>}
@@ -98,7 +83,7 @@ function MessageView({ message, onReply, focused = false }: { message: FeedMessa
         {agentMentions.map((m) => (
           <MentionState key={m.id} mention={m} />
         ))}
-        <button type="button" onClick={() => onReply(message)} className="py-1 font-medium hover:text-zinc-800 dark:hover:text-zinc-200">
+        <button type="button" onClick={() => onReply(message)} className="py-1 font-medium max-md:-mx-3 max-md:min-h-11 max-md:px-3 hover:text-zinc-800 dark:hover:text-zinc-200">
           Reply
         </button>
       </div>
@@ -130,6 +115,7 @@ function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keyboard = useKeyboard();
+  const online = useOnline();
 
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -281,13 +267,14 @@ function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo
 
   return (
     <div
+      data-own-touch
       style={keyboard ? { top: keyboard.top, height: keyboard.height, bottom: "auto" } : undefined}
-      className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] top-0 flex flex-col px-4 pt-[calc(1rem+env(safe-area-inset-top))] md:static md:h-[calc(100dvh-7.75rem)] md:p-0"
+      className="fixed inset-x-0 bottom-[calc(4.5rem+var(--safe-bottom))] top-0 flex flex-col pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] pt-[calc(1rem+var(--safe-top))] md:static md:h-[calc(100dvh-7.75rem)] md:p-0"
     >
       <h1 className="text-2xl font-semibold tracking-tight">Feed</h1>
-      {offline && (
+      {(offline || !online) && (
         <p role="status" className="text-sm text-amber-700 dark:text-amber-400">
-          Can&apos;t reach Orchestra. Trying again.
+          {online ? "Can't reach Orchestra. Trying again." : "You're offline. Messages won't send."}
         </p>
       )}
 
@@ -357,7 +344,7 @@ function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo
             <span className="truncate">
               Replying to {replyTo.author.display_name}: {replyTo.body_md}
             </span>
-            <button type="button" className="shrink-0 underline" onClick={() => setReplyTo(null)}>
+            <button type="button" className="shrink-0 underline max-md:min-h-11" onClick={() => setReplyTo(null)}>
               Cancel reply
             </button>
           </div>

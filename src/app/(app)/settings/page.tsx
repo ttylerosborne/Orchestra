@@ -1,4 +1,5 @@
 import { logout, revokeAgentKeysAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { cookies } from "next/headers";
 import { ColorPicker } from "@/components/ColorPicker";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
@@ -64,16 +65,16 @@ export default async function SettingsPage() {
                 <div className="flex gap-1">
                   <PauseAgentButton id={a.id} paused={a.paused} />
                   {a.key_prefix && (
-                    <form action={revokeAgentKeysAction}>
+                    <ActionForm action={revokeAgentKeysAction}>
                       <input type="hidden" name="id" value={a.id} />
                       <button className="btn-danger">Revoke key</button>
-                    </form>
+                    </ActionForm>
                   )}
                 </div>
               </div>
               <RotateKeyForm id={a.id} handle={a.handle} />
               <details className="mt-1">
-                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
+                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm max-md:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
                   <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} paused={paused || a.paused} />
                 </div>

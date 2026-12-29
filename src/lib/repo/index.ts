@@ -14,7 +14,6 @@ export {
   listTasks,
   listTasksPage,
   restoreTask,
-  shiftDate,
   suggestTasks,
   todayView,
   updateTask,
@@ -46,3 +45,4 @@ export { search } from "./search";
 export { getUsage } from "./usage";
 export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";
+export { shiftDate } from "@/lib/dates";

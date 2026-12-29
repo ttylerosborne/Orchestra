@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
 import { deleteFileAction, finishUploadAction, startUploadAction } from "@/app/actions";
+import { ActionForm, useSaving } from "@/components/ActionForm";
 import { formatBytes } from "@/lib/file-types";
 import type { Attachment, FileOwner } from "@/lib/repo";
 
@@ -34,7 +34,7 @@ async function finish(token: string) {
 }
 
 function RemoveButton({ filename }: { filename: string }) {
-  const { pending } = useFormStatus();
+  const pending = useSaving();
   return (
     <button className="btn-danger disabled:opacity-40" aria-label={`Remove ${filename}`} disabled={pending}>
       Remove
@@ -135,11 +135,11 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
           return (
             <li key={f.id} className="card p-3" data-testid="file">
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
+                <div className="relative min-w-0 flex-1">
                   <a
                     href={`/files/${f.id}`}
                     {...(opens ? { target: "_blank", rel: "noreferrer" } : {})}
-                    className="block truncate text-sm font-medium hover:underline"
+                    className="stretched block truncate text-sm font-medium hover:underline"
                   >
                     {f.filename}
                   </a>
@@ -147,10 +147,10 @@ export function Files({ owner: { type, id }, files }: { owner: FileOwner; files:
                     {formatBytes(f.size_bytes)} · {f.uploaded_by.display_name}
                   </div>
                 </div>
-                <form action={deleteFileAction}>
+                <ActionForm action={deleteFileAction}>
                   <input type="hidden" name="id" value={f.id} />
                   <RemoveButton filename={f.filename} />
-                </form>
+                </ActionForm>
               </div>
               {picture && (
                 <a href={`/files/${f.id}`} target="_blank" rel="noreferrer">
