@@ -8,6 +8,8 @@ import type { NotificationSettings, NotifyEvent } from "./schemas";
 export type PushMessage = { title: string; body: string; path: string; tag: string; badge?: number };
 
 const MAX_BODY = 180;
+/** Enough to fill a notification. Reading more would only cost time, and very deep nesting can't be read at all. */
+const MAX_READ = 2000;
 const MINUTE = 60_000;
 const DAY = 24 * 60;
 
@@ -47,7 +49,14 @@ function textOf(node: Nodes): string {
 
 /** Markdown as one short line of plain text, for a lock screen. */
 export function plainLine(markdown: string, max = MAX_BODY): string {
-  const text = textOf(fromMarkdown(markdown)).replace(/\s+/g, " ").trim();
+  const start = markdown.slice(0, MAX_READ);
+  let read = start;
+  try {
+    read = textOf(fromMarkdown(start));
+  } catch {
+    // Nested too deep. The raw text is better than no notification.
+  }
+  const text = read.replace(/\s+/g, " ").trim();
   const chars = [...text]; // so a cut never splits an emoji
   return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : text;
 }
@@ -55,7 +64,14 @@ export function plainLine(markdown: string, max = MAX_BODY): string {
 /** What gets sent when more than one thing waited for the quiet hours to end, so a morning starts with one buzz. */
 export function digest(waiting: { event: NotifyEvent }[]): PushMessage {
   const asks = waiting.filter((w) => w.event === "request").length;
-  const rest = waiting.length - asks;
-  const parts = [asks && `${asks} ${asks === 1 ? "question" : "questions"} for you`, rest && `${rest} ${rest === 1 ? "message" : "messages"} from agents`];
-  return { title: "While it was quiet", body: parts.filter(Boolean).join(" and "), path: rest ? "/" : "/needs-me", tag: "digest" };
+  const failed = waiting.filter((w) => w.event === "failed").length;
+  const said = waiting.length - asks - failed;
+  const parts = [
+    asks && `${asks} ${asks === 1 ? "question" : "questions"} for you`,
+    said && `${said} ${said === 1 ? "message" : "messages"} from agents`,
+    failed && `${failed} not delivered to an agent`,
+  ];
+  // Only the feed shows what wasn't delivered. Today has the rest.
+  const path = failed ? "/feed" : said ? "/" : "/needs-me";
+  return { title: "While it was quiet", body: parts.filter(Boolean).join(", "), path, tag: "digest" };
 }

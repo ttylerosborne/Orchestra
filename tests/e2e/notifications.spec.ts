@@ -135,7 +135,7 @@ test("a webhook that failed for good tells him which agent could not be reached"
   expect(phone.received).toHaveLength(0); // it will be tried again
   await sql`update webhook_deliveries set attempts = 5, next_attempt_at = now() where mention_id = (select id from mentions where message_id = ${id})`;
   await runCron(request);
-  expect(phone.received.map((r) => r.message)).toMatchObject([{ title: `Could not reach @${agent.handle}`, path: `/feed?message=${id}` }]);
+  await expect.poll(() => phone.received.map((r) => r.message)).toMatchObject([{ title: `Could not reach @${agent.handle}`, path: `/feed?message=${id}` }]);
 });
 
 test("quiet hours hold everything back, and one notification sums up what still waits", async ({ page, request }) => {
@@ -160,7 +160,7 @@ test("quiet hours hold everything back, and one notification sums up what still 
   await save(EVENTS);
   await makeDue();
   expect(await runCron(request)).toEqual({ sent: 1, failed: 0 });
-  expect(phone.received.map((r) => r.message)).toMatchObject([{ title: "While it was quiet", body: "2 questions for you and 1 message from agents", path: "/" }]);
+  expect(phone.received.map((r) => r.message)).toMatchObject([{ title: "While it was quiet", body: "2 questions for you, 1 message from agents", path: "/" }]);
   expect(await rows(withdrawn.id)).toMatchObject([{ status: "cancelled" }]);
 });
 
@@ -204,6 +204,42 @@ test("a device that is gone is turned off, and the others still get theirs", asy
   expect(gone.received).toHaveLength(1);
   await page.goto("/settings");
   await expect(page.getByTestId("push-device")).toHaveCount(1);
+});
+
+test("a second try never takes the place of a newer message in the same thread", async ({ page, request }) => {
+  const agent = await createAgent(page, "Hasty Bot");
+  const mine = await ownerMessage(page, unique("Which file?"));
+  const phone = await device(503, 201);
+  const first = await post(request, agent, "the old one", mine);
+  await expect.poll(() => rows(first.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await post(request, agent, "no, the new one", mine);
+  await expect.poll(() => phone.received.length).toBe(2);
+  await makeDue();
+  expect(await runCron(request)).toEqual({ sent: 0, failed: 0 });
+  expect(await rows(first.id)).toMatchObject([{ status: "cancelled" }]);
+  expect(phone.received.map((r) => r.message.body)).toEqual(["the old one", "no, the new one"]);
+});
+
+test("a very busy night is still one summary with the full count, and saving settings doesn't repeat it", async ({ page, request }) => {
+  const agent = await createAgent(page, "Busy Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  await sql`
+    with asked as (
+      insert into requests (kind, question, about_type, about_id, asked_by, updated_by)
+      select 'answer', 'Busy ' || n, 'task', ${task.id}, a.id, a.id from generate_series(1, 130) n, actors a where a.handle = ${agent.handle} returning id
+    ) insert into push_notifications (device_id, event, subject_id, held) select ${phone.id}, 'request', id, true from asked`;
+  await Promise.all([runCron(request), runCron(request)]);
+  expect(phone.received.map((r) => r.message.body)).toEqual(["130 questions for you"]);
+
+  // On its way: claimed, but not recorded yet.
+  await sql`update push_notifications set status = 'pending', next_attempt_at = now() + interval '1 minute' where device_id = ${phone.id}`;
+  await page.goto("/settings");
+  await panel(page).getByRole("button", { name: "Save notification settings" }).click();
+  await expect(panel(page).locator("form").getByRole("status")).toHaveText("Saved");
+  await runCron(request);
+  expect(phone.received).toHaveLength(1);
+  await sql`update requests set status = 'withdrawn' where question like 'Busy %'`;
 });
 
 test("two jobs at the same moment send each notification once", async ({ page, request }) => {
@@ -296,6 +332,28 @@ test("signing out turns notifications off on that device", async ({ browser }) =
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
   expect(await sql`select 1 from push_devices where address = ${service.subscription.endpoint} and removed_at is null`).toHaveLength(0);
+  await context.close();
+});
+
+test("signing out stops them on that device even when the server can't be told", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await fakePush(page, (await pushService(201)).subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  let refused = false;
+  await page.route("**/settings", (route) => {
+    if (refused || route.request().method() !== "POST") return route.continue();
+    refused = true;
+    return route.abort();
+  });
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(refused).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
   await context.close();
 });
 

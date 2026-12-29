@@ -13,12 +13,14 @@ import { requestsById } from "./requests";
 import { unreadSummary } from "./unread";
 
 const BATCH = 100;
+/** Held while claiming, so two runs can't split what should arrive as one summary. */
+const CLAIM_LOCK = 7216;
 const RUN_FOR_MS = 30_000;
 const SETTINGS = "notifications";
 const VAPID = "vapid_keys";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
-type Due = { id: string; attempts: number; held: boolean; event: NotifyEvent; subject_id: string; device_id: string } & PushTarget;
+type Due = { id: string; attempts: number; held: boolean; event: NotifyEvent; subject_id: string; device_id: string; created_at: Date } & PushTarget;
 
 export type PushDevice = { id: string; label: string; address: string; created_at: string; last_sent_at: string | null; last_error: string | null };
 
@@ -35,7 +37,7 @@ export async function saveNotificationSettings(settings: NotificationSettings) {
       insert into server_settings (name, value) values (${SETTINGS}, ${JSON.stringify(settings)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
     // What waits for the end of the old quiet hours is looked at again, and waits for the new ones if it is still quiet.
-    await sql`update push_notifications set next_attempt_at = now() where status = 'pending' and held`;
+    await sql`update push_notifications set next_attempt_at = now() where status = 'pending' and held and attempts = 0`; // one with attempts may be on its way right now
   });
   after(() => sendDueNotifications());
 }
@@ -116,13 +118,20 @@ const STILL_WAITING = `case n.event
   when 'failed' then exists (select 1 from mentions m where m.id = n.subject_id and m.status = 'failed')
   else exists (select 1 from owner_replies o where o.message_id = n.subject_id and o.read_at is null) end`;
 
+/** A second try of a message, when a newer one from the same thread already got there. It would take that one's place. */
+const OVERTAKEN = `(n.attempts > 0 and n.event in ('reply', 'mention') and exists (
+  select 1 from push_notifications later join messages l on l.id = later.subject_id join messages m on m.id = n.subject_id
+  where later.device_id = n.device_id and later.event in ('reply', 'mention') and later.status = 'sent'
+    and later.created_at > n.created_at and coalesce(l.thread_id, l.id) = coalesce(m.thread_id, m.id)))`;
+
 async function claimDue(): Promise<Due[]> {
   return tx("system", async (sql) => {
+    await sql`select pg_advisory_xact_lock(${CLAIM_LOCK})`;
     const settings = await getNotificationSettings(sql);
     await sql`
       update push_notifications n set status = 'cancelled', finished_at = now() from push_devices d
       where d.id = n.device_id and n.status = 'pending' and n.next_attempt_at <= now()
-        and (d.removed_at is not null or not n.event = any(${settings.events}::text[]) or not ${sql.unsafe(STILL_WAITING)})`;
+        and (d.removed_at is not null or not n.event = any(${settings.events}::text[]) or not ${sql.unsafe(STILL_WAITING)} or ${sql.unsafe(OVERTAKEN)})`;
     // Every attempt was used without the last one being recorded, because of a crash or an error of ours.
     await sql`
       update push_notifications set status = 'failed', finished_at = now()
@@ -134,13 +143,16 @@ async function claimDue(): Promise<Due[]> {
     }
     return sql<Due[]>`
       with due as (
-        select id from push_notifications where status = 'pending' and next_attempt_at <= now()
-        order by next_attempt_at, created_at limit ${BATCH} for update skip locked
+        -- All that waited out the quiet hours at once, whatever the number, because it goes as one.
+        select id from push_notifications where status = 'pending' and next_attempt_at <= now() and (held or id in (
+          select id from push_notifications where status = 'pending' and next_attempt_at <= now() and not held
+          order by next_attempt_at, created_at limit ${BATCH}))
+        for update skip locked
       )
       update push_notifications n set attempts = n.attempts + 1, next_attempt_at = now() + interval '1 minute'
       from due, push_devices d
       where n.id = due.id and d.id = n.device_id
-      returning n.id, n.attempts, n.held, n.event, n.subject_id, n.device_id, d.kind, d.address, d.keys`;
+      returning n.id, n.attempts, n.held, n.event, n.subject_id, n.device_id, n.created_at, d.kind, d.address, d.keys`;
   });
 }
 
@@ -196,15 +208,14 @@ async function record(sent: Due[], result: PushResult) {
   });
 }
 
-/** What one device gets from this batch: everything on its own, except that what waited out the quiet hours goes as one. */
-function parcels(due: Due[]): Due[][] {
-  const held = new Map<string, Due[]>();
-  const single: Due[][] = [];
-  for (const d of due) {
-    if (!d.held) single.push([d]);
-    else held.set(d.device_id, [...(held.get(d.device_id) ?? []), d]);
+/** What goes out together, oldest first: per device, all that waited out the quiet hours, and what has the same tag. */
+function parcels(due: Due[], said: Map<string, PushMessage>): Due[][] {
+  const groups = new Map<string, Due[]>();
+  for (const d of due.toSorted((a, b) => +a.created_at - +b.created_at)) {
+    const key = `${d.device_id} ${d.held ? "held" : (said.get(d.subject_id)?.tag ?? d.id)}`;
+    groups.set(key, [...(groups.get(key) ?? []), d]);
   }
-  return [...held.values(), ...single];
+  return [...groups.values()];
 }
 
 /** Sends everything that is due. Safe to run twice at once: a notification is only claimed by one. */
@@ -216,9 +227,10 @@ export async function sendDueNotifications(): Promise<{ sent: number; failed: nu
     if (!due.length) break;
     const [vapid, said, { count: badge }] = await Promise.all([vapidKeys(), compose(due), unreadSummary()]);
     await Promise.all(
-      parcels(due).map(async (parcel) => {
+      parcels(due, said).map(async (parcel) => {
         try {
-          const message = parcel.length > 1 ? digest(parcel) : said.get(parcel[0].subject_id);
+          // With the same tag only the newest would stay on screen, so only that one is sent.
+          const message = parcel.length > 1 && parcel[0].held ? digest(parcel) : said.get(parcel.at(-1)!.subject_id);
           if (!message) return;
           const result = await sendPush(parcel[0], { ...message, badge }, vapid);
           await record(parcel, result);

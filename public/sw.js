@@ -25,13 +25,7 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   let url = new URL(event.notification.data?.path ?? "/", self.location.origin);
   if (url.origin !== self.location.origin) url = new URL("/", self.location.origin);
-  event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const open = windows.find((w) => w.url === url.href);
-      // Never moves a window that shows something else, because there may be unsaved typing in it.
-      if (open) await open.focus();
-      else await self.clients.openWindow(url.href);
-    })(),
-  );
+  // Always a new window. A window only reports the address it was first loaded with, so there is no telling
+  // what an open one shows by now, and moving it could lose unsaved typing.
+  event.waitUntil(self.clients.openWindow(url.href));
 });

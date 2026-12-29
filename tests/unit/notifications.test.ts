@@ -60,10 +60,15 @@ describe("the text", () => {
     expect(plainLine("👍👍👍", 3)).toBe("👍👍👍");
   });
 
+  it("survives nesting that is too deep to read", () => {
+    for (const mark of [">", "> ", "- ", "*", "["]) expect(plainLine(mark.repeat(10_000) + "hi").length, mark).toBeLessThanOrEqual(180);
+  });
+
   it("counts what waited, and leads to where all of it is", () => {
     const [ask, reply] = [{ event: "request" as const }, { event: "reply" as const }];
     expect(digest([ask, ask])).toMatchObject({ body: "2 questions for you", path: "/needs-me" });
-    expect(digest([ask, reply, { event: "failed" }])).toMatchObject({ body: "1 question for you and 2 messages from agents", path: "/" });
+    expect(digest([ask, reply, { event: "failed" }])).toMatchObject({ body: "1 question for you, 1 message from agents, 1 not delivered to an agent", path: "/feed" });
+    expect(digest([ask, reply, reply])).toMatchObject({ body: "1 question for you, 2 messages from agents", path: "/" });
   });
 });
 

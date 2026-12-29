@@ -45,8 +45,11 @@ async function turnOffHere() {
   const worker = await navigator.serviceWorker.getRegistration("/");
   const subscription = await worker?.pushManager.getSubscription();
   if (!subscription) return;
-  await removePushDeviceAction({ address: subscription.endpoint });
-  await subscription.unsubscribe();
+  try {
+    await removePushDeviceAction({ address: subscription.endpoint });
+  } finally {
+    await subscription.unsubscribe(); // also without the server, which then finds the address dead
+  }
 }
 
 export function Notifications({ saved, devices, publicKey }: { saved: NotificationSettings; devices: Device[]; publicKey: string }) {

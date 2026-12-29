@@ -7,7 +7,9 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const key = /^Bearer (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
   if (!key || !(await isCronKey(key))) return apiError(401, "unauthorized", "This endpoint is only for Orchestra's own retry job.");
-  const webhooks = await deliverDueWebhooks();
-  // Second, because a webhook that just failed for good makes one.
-  return json({ ...webhooks, notifications: await sendDueNotifications() });
+  // Side by side, so slow or broken webhooks never hold up a notification. One that a webhook causes here is sent after the response.
+  const [webhooks, notifications] = await Promise.allSettled([deliverDueWebhooks(), sendDueNotifications()]);
+  if (webhooks.status === "rejected") throw webhooks.reason;
+  if (notifications.status === "rejected") throw notifications.reason;
+  return json({ ...webhooks.value, notifications: notifications.value });
 }
