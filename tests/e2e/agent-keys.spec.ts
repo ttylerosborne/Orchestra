@@ -185,30 +185,3 @@ test("a task or doc number too big to exist is a 404, not an error", async ({ pa
     }
   }
 });
-
-// TEMPORARY: finds out why saving right after a reload was lost on WebKit.
-for (const [label, reload, wait] of [["no reload", false, 0], ["reload", true, 0], ["reload and wait", true, 2000]] as const) {
-  test(`diag ${label}`, async ({ page }) => {
-    const seen: string[] = [];
-    page.on("console", (m) => seen.push(`console ${m.text()}`));
-    page.on("pageerror", (e) => seen.push(`error ${e.message}`));
-    page.on("request", (r) => r.method() === "POST" && seen.push(`POST ${r.url()} ${r.postData()?.slice(0, 600)}`));
-    page.on("response", (r) => r.request().method() === "POST" && seen.push(`-> ${r.status()}`));
-    page.on("requestfailed", (r) => seen.push(`failed ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
-    const agent = await createAgent(page, "Diag");
-    const row = rowOf(page, agent.handle);
-    const input = row.getByLabel("Key works through");
-    await input.fill(nyDate(3));
-    await row.getByRole("button", { name: "Save date" }).click();
-    await expect(row).toContainText("· works through");
-    if (reload) await page.reload();
-    await page.waitForTimeout(wait);
-    seen.length = 0;
-    await input.fill(nyDate(6));
-    const before = await input.inputValue();
-    await row.getByRole("button", { name: "Save date" }).click();
-    await page.waitForTimeout(2500);
-    const valid = await input.evaluate((el: HTMLInputElement) => `${el.value} valid=${el.validity.valid} min=${el.min}`);
-    console.log(`DIAG ${label}: before=${before} after=${valid} events=${(await events(agent.handle)).length} ${JSON.stringify(seen)}`);
-  });
-}
