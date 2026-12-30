@@ -5,7 +5,7 @@ import type postgres from "postgres";
 import { todayInOwnerTz } from "../../src/lib/dates";
 import { db, tx, type Via } from "../../src/lib/db";
 import * as repo from "../../src/lib/repo";
-import { AGENTS, DOCS, LISTS, MESSAGES, REQUESTS, TASKS, type When, type Who } from "./data";
+import { AGENTS, AGENTS_JOINED, DOCS, LISTS, MESSAGES, REQUESTS, TASKS, type When, type Who } from "./data";
 import { fillIn, isLocalHost, reasonNotToSeed, toDate } from "./plan";
 
 type Step = { at: Date; run: () => Promise<unknown> };
@@ -42,8 +42,13 @@ async function checkDatabase(force: boolean): Promise<boolean> {
         where datname = current_database() and pid <> pg_backend_pid() and backend_type = 'client backend') as others`;
   if (!ready) throw new Error("This database has no Orchestra tables yet. Run npm run migrate first.");
   const [has] = await db()<{ tasks: number; docs: number; messages: number; lists: number }[]>`
-    select (select count(*)::int from tasks) as tasks, (select count(*)::int from docs) as docs,
+    select (select count(*)::int from tasks) as tasks, 
+      -- Not the guide for agents, which the app writes by itself.
+      (select count(*)::int from docs where id::text not in (select value from server_settings where name = 'agent_guide_doc')) as docs,
       (select count(*)::int from messages) as messages, (select count(*)::int from lists) as lists`;
+  if ((await repo.listPushDevices()).length) {
+    throw new Error("A device gets notifications from this database, and the demo messages would set them off. Turn it off in Settings first.");
+  }
   if (!Object.values(has).some(Boolean)) return true;
   if (!force) {
     const what = Object.entries(has).map(([name, n]) => `${n} ${name}`).join(", ");
@@ -77,7 +82,7 @@ async function prepareAgents(who: Map<Who, { actor: repo.Actor; via: Via }>): Pr
   for (const [i, a] of AGENTS.entries()) {
     let actor: repo.Actor | undefined = found[i];
     if (!actor) {
-      const made = await repo.createAgent(a.handle, a.name);
+      const made = await repo.createAgent(who.get("me")!.actor, a.handle, a.name);
       actor = made.agent;
       keys.push(`  @${a.handle}  ${made.key}`);
     }
@@ -202,8 +207,9 @@ async function main() {
   const wasEmpty = await checkDatabase(args.includes("--force"));
 
   const who = new Map<Who, { actor: repo.Actor; via: Via }>([["me", { actor: await repo.getOwner(), via: "web" }]]);
+  const joined = await clock();
   const keys = await prepareAgents(who);
-  const ran: Ran[] = [];
+  const ran: Ran[] = [{ began: joined, ended: await clock(), at: toDate(AGENTS_JOINED).toISOString() }];
   try {
     for (const step of planSteps(who)) {
       const began = await clock();

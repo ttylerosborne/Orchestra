@@ -145,11 +145,15 @@ test("a database with only a doc in it counts as in use", async () => {
   expect(run(["scripts/migrate.mjs"], target.href).status).toBe(0);
   const db = postgres(target.href, { max: 1 });
   const [me] = await db`insert into actors (kind, handle, display_name) values ('human', 'sam', 'Sam') returning id`;
-  await db`insert into docs (title, created_by, updated_by) values ('Mine', ${me.id}, ${me.id})`;
-  await db.end();
+  const [doc] = await db`insert into docs (title, created_by, updated_by) values ('Mine', ${me.id}, ${me.id}) returning id`;
   const { status, output } = run(["--import", "tsx", "scripts/seed/index.ts"], target.href);
   expect(status).toBe(1);
   expect(output).toContain("1 docs");
+
+  // The app writes the guide for agents by itself on the first visit, so that one doesn't count.
+  await db`insert into server_settings (name, value) values ('agent_guide_doc', ${doc.id})`;
+  await db.end();
+  expect(run(["--import", "tsx", "scripts/seed/index.ts"], target.href).status).toBe(0);
 });
 
 test("stops before the first write when an agent's limit is too low", async () => {
@@ -160,6 +164,16 @@ test("stops before the first write when an agent's limit is too low", async () =
   expect(output).toContain("over its limit of 1 an hour");
   expect(await counts()).toEqual(before);
   await sql`update actors set posts_per_hour = 60 where handle = 'claude'`;
+});
+
+test("won't send notifications to a device that is on", async () => {
+  await sql`insert into push_devices (address, label) values ('test-device', 'Test')`;
+  const before = await counts();
+  const { status, output } = await forceSeed();
+  expect(status).toBe(1);
+  expect(output).toContain("A device gets notifications");
+  expect(await counts()).toEqual(before);
+  await sql`update push_devices set removed_at = now()`;
 });
 
 test("won't wake an agent that is really in use", async () => {

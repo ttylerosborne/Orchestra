@@ -43,6 +43,9 @@ export const AGENTS = [
   { handle: "gemini", name: "Gemini", via: "api" },
 ] as const;
 
+/** Before anything else happens. */
+export const AGENTS_JOINED: When = [40, "08:00"];
+
 // The first list is where quick-add puts new tasks.
 export const LISTS: SeedList[] = [
   { key: "inbox", name: "Inbox", at: [40, "08:30"] },

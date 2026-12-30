@@ -7,6 +7,7 @@ import { SortableTasks } from "@/components/SortableTasks";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskFilters } from "@/components/TaskFilters";
 import { TaskRow } from "@/components/TaskRow";
+import { requireOwner } from "@/lib/auth";
 import { todayInOwnerTz } from "@/lib/dates";
 import { getList, listDocs, listTasks, NotFoundError } from "@/lib/repo";
 import { STATUS_LABEL, type Status } from "@/lib/schemas";
@@ -19,6 +20,7 @@ export default async function ListPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requireOwner();
   const { id } = await params;
   const list = await getList(id).catch((e) => {
     if (e instanceof NotFoundError) notFound();
