@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { logout, revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { ColorPicker } from "@/components/ColorPicker";
 import { requireOwner } from "@/lib/auth";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
@@ -13,7 +13,7 @@ import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentKeyHistory, agentsPaused, getHealth, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, getGuide, getHealth, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -29,11 +29,12 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory, health] = await Promise.all([
+  const [agents, usage, paused, keyHistory, guide, health] = await Promise.all([
     listAgents(),
     getUsage(),
     agentsPaused(),
     agentKeyHistory(),
+    getGuide(),
     getHealth().catch(() => null), // pausing and revoking agents has to work even if the status doesn't
   ]);
   const today = todayInOwnerTz();
@@ -119,6 +120,15 @@ export default async function SettingsPage() {
           Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
         </p>
+        {guide && (
+          <p className="mt-2 text-sm text-zinc-500">
+            Agents follow{" "}
+            <Link href={`/docs/${guide.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+              {guide.title}
+            </Link>
+            . Edit it to change how they work. They get the change the next time they connect.
+          </p>
+        )}
       </section>
 
       <section className="mt-10">

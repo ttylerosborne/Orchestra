@@ -4,9 +4,9 @@ import { after } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
-import { actorForApiKey, ConflictError, countRequest, logError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
+import { actorForApiKey, ConflictError, countRequest, getGuide, logError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
 import { BAD_TEXT, isBadText } from "@/lib/db";
-import { MCP_INSTRUCTIONS, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
+import { mcpInstructions, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
 
 function result(data: unknown, isError = false) {
   // Through JSON once, so dates become strings in both forms of the answer.
@@ -26,7 +26,7 @@ function failure(e: unknown) {
   return result({ error: { code: "internal", message: "Something went wrong" } }, true);
 }
 
-const handler = createMcpHandler(
+const createHandler = (instructions: string) => createMcpHandler(
   (server) => {
     for (const tool of MCP_TOOLS as readonly McpTool[]) {
       server.registerTool(
@@ -51,8 +51,17 @@ const handler = createMcpHandler(
       );
     }
   },
-  { serverInfo: { name: "orchestra", version: "1.0.0" }, instructions: MCP_INSTRUCTIONS, telemetry: false },
+  { serverInfo: { name: "orchestra", version: "1.0.0" }, instructions, telemetry: false },
 );
+
+let current: { instructions: string; handler: ReturnType<typeof createHandler> } | undefined;
+
+/** The instructions carry the guide, which Tyler can edit at any time, so a change to it needs a new handler. */
+async function handlerForNow() {
+  const instructions = mcpInstructions(await getGuide());
+  if (current?.instructions !== instructions) current = { instructions, handler: createHandler(instructions) };
+  return current.handler;
+}
 
 function unauthorized() {
   return Response.json(
@@ -89,7 +98,7 @@ async function mcp(req: Request): Promise<Response> {
 
   // The key itself is not passed on, only who it belongs to.
   req.auth = { token: "", clientId: actor.handle, scopes: [], extra: { actor } };
-  return handler(req);
+  return (await handlerForNow())(req);
 }
 
 export { mcp as GET, mcp as POST, mcp as DELETE };

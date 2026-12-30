@@ -8,6 +8,7 @@ import { fileStore, type UploadTarget } from "../storage";
 import { getDoc } from "./docs";
 import { logError } from "./error-log";
 import { NotFoundError, UploadMissingError, ValidationError } from "./errors";
+import { checkMayEdit } from "./guide";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
 import type { Actor, Attachment, FileOwner } from "./types";
@@ -90,6 +91,7 @@ async function fileAt(path: string): Promise<Attachment | null> {
 /** One-step upload, for bytes that came through the server. */
 export async function uploadFile(actor: Actor, ref: FileOwner, input: { filename: string; bytes: Uint8Array }, via: Via): Promise<Attachment> {
   const owner = await resolveOwner(ref);
+  if (owner.type === "doc") await checkMayEdit(actor, owner.id);
   const checked = checkFile(cleanFilename(input.filename), input.bytes);
   const path = await newPath();
   await fileStore().put(path, input.bytes, checked.mime);
@@ -103,6 +105,7 @@ export async function startUpload(
   input: { filename: string; size_bytes: number },
 ): Promise<{ upload: UploadTarget; upload_token: string }> {
   const owner = await resolveOwner(ref);
+  if (owner.type === "doc") await checkMayEdit(actor, owner.id);
   const filename = cleanFilename(input.filename);
   const mime = checkClaim(filename, input.size_bytes);
   const path = await newPath();
@@ -173,5 +176,6 @@ export async function fileDownloadUrl(id: string, { download = false } = {}): Pr
 /** Hides the file. The bytes stay in storage so it can be restored. */
 export async function deleteFile(actor: Actor, id: string, via: Via) {
   const file = await getFile(id);
+  if (file.owner_type === "doc") await checkMayEdit(actor, file.owner_id);
   await tx(via, (sql) => sql`update attachments set deleted_at = now(), updated_by = ${actor.id} where id = ${file.id}`);
 }

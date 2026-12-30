@@ -1,13 +1,15 @@
 import { createDocAction } from "@/app/actions";
 import { DocRow } from "@/components/DocRow";
+import { GuideRow } from "@/components/GuideRow";
 import { requireOwner } from "@/lib/auth";
-import { listDocs } from "@/lib/repo";
+import { getGuide, listDocs } from "@/lib/repo";
 
 export const metadata = { title: "Docs" };
 
 export default async function DocsPage() {
   await requireOwner();
-  const docs = await listDocs();
+  const guide = await getGuide();
+  const docs = (await listDocs()).filter((d) => d.id !== guide?.id);
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Docs</h1>
@@ -15,6 +17,7 @@ export default async function DocsPage() {
         <input name="title" required maxLength={500} placeholder="New doc title" aria-label="New doc title" autoComplete="off" className="input min-w-0 flex-1" />
         <button className="btn-primary">Create doc</button>
       </form>
+      {guide && <GuideRow guide={guide} />}
       <ul className="mt-4">
         {docs.map((d) => (
           <DocRow key={d.id} doc={d} showList />
