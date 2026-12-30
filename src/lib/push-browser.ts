@@ -9,8 +9,11 @@ import type { PushState } from "@/lib/repo";
 const KEPT = "push-device";
 /** Tells the parts of the page that show this device's state to look again. */
 export const PUSH_CHANGED = "push-changed";
+/** Changes each time this browser is turned off, so work that was still running can tell. */
+const TURNED_OFF = "push-turned-off";
 const LOCK = "push";
 const TIMEOUT_MS = 10_000;
+const WAIT_TO_TURN_OFF_MS = 2_000;
 
 export const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
@@ -28,15 +31,27 @@ async function subscribe(publicKey: string): Promise<PushSubscription> {
   const worker = await navigator.serviceWorker.ready;
   // Start clean: an address left from before may be dead, or tied to another key.
   await (await worker.pushManager.getSubscription())?.unsubscribe();
-  return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+  return new Promise((done, failed) => {
+    setTimeout(() => failed(new Error("the browser took too long")), TIMEOUT_MS);
+    worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey }).then(done, failed);
+  });
 }
 
 /** Needs permission first. Returns what went wrong, if anything. */
 export function turnOnHere(publicKey: string, label: string): Promise<{ error?: string }> {
   return alone(async () => {
     const before = localStorage.getItem(KEPT);
-    const { endpoint, keys } = (await subscribe(publicKey)).toJSON();
-    const { id, error } = await addPushDeviceAction({ address: endpoint, keys, label });
+    const turnedOff = localStorage.getItem(TURNED_OFF);
+    const overtaken = () => localStorage.getItem(TURNED_OFF) !== turnedOff;
+    const subscription = await subscribe(publicKey);
+    const { endpoint, keys } = subscription.toJSON();
+    const { id, error } = overtaken() ? {} : await addPushDeviceAction({ address: endpoint, keys, label });
+    if (overtaken()) {
+      // Turning off comes last. Without its subscription the address is dead, also if the server can't be told.
+      await subscription.unsubscribe();
+      if (id) await removePushDeviceAction({ id });
+      return { error: "Notifications were turned off in the meantime." };
+    }
     if (!id) return { error };
     localStorage.setItem(KEPT, id);
     if (before && before !== id) await removePushDeviceAction({ id: before });
@@ -48,9 +63,8 @@ export function turnOnHere(publicKey: string, label: string): Promise<{ error?: 
 /** Stops this browser from getting anything. Safe when it never did. */
 export async function turnOffHere() {
   if (!canPush()) return;
-  // Takes the lock away from whoever has it, so signing out never waits for a check that is stuck. If that check
-  // still finishes, the server tells it that this device is off.
-  await navigator.locks.request(LOCK, { steal: true }, async () => {
+  const work = async () => {
+    localStorage.setItem(TURNED_OFF, crypto.randomUUID());
     const id = localStorage.getItem(KEPT);
     localStorage.removeItem(KEPT);
     const subscription = await currentSubscription();
@@ -61,6 +75,14 @@ export async function turnOffHere() {
       await subscription?.unsubscribe(); // also without the server, which then finds the address dead
       changed();
     }
+  };
+  // Signing out must not hang on something that is stuck, so after a moment this takes the lock away. What had it may
+  // still finish: turning on then undoes itself, and the server refuses to renew a device that is off.
+  let started = false;
+  const once = () => ((started = true), work());
+  await navigator.locks.request(LOCK, { signal: AbortSignal.timeout(WAIT_TO_TURN_OFF_MS) }, once).catch((e) => {
+    if (started) throw e;
+    return navigator.locks.request(LOCK, { steal: true }, work);
   });
 }
 
@@ -101,8 +123,8 @@ export async function keepOn(): Promise<"on" | "off" | "ask"> {
     if (!fresh) return "ask";
     const { endpoint, keys } = fresh.toJSON();
     const { on } = await ask<{ on: boolean }>("/push/renew", { id: device.id, address: endpoint, keys });
-    if (!on) {
-      // He turned it off in the meantime.
+    // He turned it off in the meantime. If he also turned it on again since, that one stays.
+    if (!on && localStorage.getItem(KEPT) === device.id) {
       localStorage.removeItem(KEPT);
       await fresh.unsubscribe();
     }

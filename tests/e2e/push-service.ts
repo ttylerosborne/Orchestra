@@ -83,6 +83,7 @@ export async function fakePush(page: Page, subscription: { endpoint: string }, a
       const manager = {
         getSubscription: async () => (localStorage.getItem(KEY) ? fake() : null),
         subscribe: async (options: PushSubscriptionOptionsInit) => {
+          await new Promise((done) => setTimeout(done, Number(localStorage.getItem("test-push-delay"))));
           localStorage.setItem(USED, localStorage.getItem(USED) ? "2" : "1");
           localStorage.setItem(KEY, String(options.applicationServerKey));
           return fake();

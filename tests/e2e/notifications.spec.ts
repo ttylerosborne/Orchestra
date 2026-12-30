@@ -485,6 +485,26 @@ test("a browser that dropped its address and the permission shows one line, and 
   expect(await page.evaluate(() => localStorage.getItem("push-device"))).toBeNull();
 });
 
+test("leaving it off wins from a turning on that is still running", async ({ page }) => {
+  const [old, renewed] = [await pushService(201), await pushService(201)];
+  await fakePush(page, old.subscription, "granted", renewed.subscription);
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  await dropAll(page);
+  await page.reload();
+  await expect(stopped(page)).toBeVisible();
+  await page.evaluate(() => localStorage.setItem("test-push-delay", "3500"));
+  await turnOn(page).click();
+  await stopped(page).getByRole("button", { name: "Leave off" }).click();
+  await expect(stopped(page)).toHaveCount(0);
+  // Once the browser hands over its address after all, it is given up again.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("test-push-used"))).toBe("2");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
+  expect(await onNow()).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("push-device"))).toBeNull();
+});
+
 test("a device that he turned off somewhere else stays off", async ({ page }) => {
   const service = await pushService(201);
   await fakePush(page, service.subscription);
