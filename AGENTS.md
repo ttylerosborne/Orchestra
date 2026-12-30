@@ -95,6 +95,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Agent keys: history and end dates, and the request limit | `src/lib/repo/actors.ts`, `src/lib/repo/request-limit.ts` |
 | Nightly cleanup of unfinished uploads (noted in `pending_uploads`) | `removeUnfinishedUploads` in `src/lib/repo/files.ts`, `src/app/api/cron/uploads` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
+| Requests from the server to an address someone entered: public internet only, no redirects. Use it instead of `fetch` for those | `src/lib/outgoing.ts`, `src/lib/public-url.ts` |
 | Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
 | Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |

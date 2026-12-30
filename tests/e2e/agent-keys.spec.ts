@@ -177,6 +177,21 @@ test("using a key adds nothing to its history", async ({ page, request }) => {
   expect(await events(agent.handle)).toHaveLength(1);
 });
 
+test("a list of MCP messages counts as that many requests", async ({ page, request }) => {
+  const agent = await createAgent(page, "Lister");
+  const count = async () => (await sql`select count from request_counts where actor_id = (select id from actors where handle = ${agent.handle})`)[0]?.count ?? 0;
+  const post = (data: unknown) => request.post("/api/mcp", { headers: { ...agent.headers, accept: "application/json, text/event-stream" }, data });
+  const ping = (id: number) => ({ jsonrpc: "2.0", id, method: "ping" });
+
+  expect((await post(ping(1))).status()).toBe(200);
+  expect(await count()).toBe(1);
+  expect((await post(Array.from({ length: 50 }, (_, i) => ping(i + 1)))).status()).toBe(200);
+  expect(await count()).toBe(51);
+
+  await sql`update request_counts set count = 560 where actor_id = (select id from actors where handle = ${agent.handle})`;
+  expect((await post(Array.from({ length: 50 }, (_, i) => ping(i + 1)))).status()).toBe(429);
+});
+
 test("a task or doc number too big to exist is a 404, not an error", async ({ page, request }) => {
   const { headers } = await createAgent(page, "Big Numbers");
   for (const kind of ["tasks", "docs"]) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentTriggerSchema } from "@/lib/schemas";
 
 const accepts = (webhook_url: string | undefined) => agentTriggerSchema.safeParse({ trigger_mode: "webhook", webhook_url }).success;
@@ -14,6 +14,17 @@ describe("agentTriggerSchema", () => {
       expect(accepts(url)).toBe(false);
     },
   );
+
+  describe("on the live site", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("takes https only, also for this computer", () => {
+      vi.stubEnv("VERCEL", "1");
+      expect(accepts("https://example.com/hook")).toBe(true);
+      expect(accepts("http://localhost:4000/hook")).toBe(false);
+      expect(accepts("http://127.0.0.1:4000")).toBe(false);
+    });
+  });
 
   it("needs no address for poll and manual", () => {
     expect(agentTriggerSchema.parse({ trigger_mode: "poll", webhook_url: "nonsense" })).toEqual({ trigger_mode: "poll" });
