@@ -28,6 +28,17 @@ export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage }
 export { getWebhookSecret, rotateWebhookSecret, sendTestWebhook, setAgentPaused, setAgentTrigger } from "./agent-triggers";
 export { agentsPaused, setAgentLimits, setAgentsPaused } from "./guards";
 export { deliverDueWebhooks, isCronKey } from "./webhooks";
+export {
+  addPushDevice,
+  getNotificationSettings,
+  listPushDevices,
+  pushPublicKey,
+  removePushDevice,
+  saveNotificationSettings,
+  sendDueNotifications,
+  sendTestNotification,
+  type PushDevice,
+} from "./notifications";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, removeUnfinishedUploads, startUpload, uploadFile } from "./files";
 export {
   createDoc,

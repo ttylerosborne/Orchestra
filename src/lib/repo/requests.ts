@@ -6,6 +6,7 @@ import { getDoc } from "./docs";
 import { ConflictError, NotFoundError } from "./errors";
 import { agentsPaused, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
+import { notifyOf } from "./notifications";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
 import type { Actor, DeliveredRequest, OwnerRequest } from "./types";
@@ -109,6 +110,7 @@ export async function createRequest(actor: Actor, input: RequestCreate, via: Via
       insert into requests (kind, question, choices, about_type, about_id, asked_by, updated_by)
       values (${input.kind}, ${input.question}, ${input.choices ?? DEFAULT_CHOICES[input.kind]}, ${input.about_type}, ${aboutId}, ${actor.id}, ${actor.id})
       returning id`;
+    await notifyOf(sql, "request", row.id);
     return row.id;
   });
   return getRequest(id);

@@ -9,9 +9,12 @@ export async function sessionsCutoff(): Promise<number | null> {
   return row ? Number(row.value) : null;
 }
 
-/** Ends every session there is, on every device. The next sign-in makes a new one. */
+/** Ends every session there is, on every device, and turns notifications off there, because a lost one would keep showing what agents write. */
 export async function signOutEverywhere(now = Date.now()) {
-  await tx("web", (sql) => sql`
-    insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
-    on conflict (name) do update set value = excluded.value, updated_at = now()`);
+  await tx("web", async (sql) => {
+    await sql`
+      insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
+      on conflict (name) do update set value = excluded.value, updated_at = now()`;
+    await sql`update push_devices set removed_at = now() where removed_at is null`;
+  });
 }

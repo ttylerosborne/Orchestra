@@ -1,4 +1,4 @@
-import { logout, revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
+import { revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ColorPicker } from "@/components/ColorPicker";
@@ -8,12 +8,13 @@ import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
 import { AgentKeyExpiryForm } from "@/components/AgentKeys";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
+import { Notifications, SignOut } from "@/components/Notifications";
 import { KeyHistory } from "@/components/KeyHistory";
 import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentKeyHistory, agentsPaused, getGuide, getHealth, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -29,13 +30,16 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory, guide, health] = await Promise.all([
+  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey] = await Promise.all([
     listAgents(),
     getUsage(),
     agentsPaused(),
     agentKeyHistory(),
     getGuide(),
     getHealth().catch(() => null), // pausing and revoking agents has to work even if the status doesn't
+    getNotificationSettings(),
+    listPushDevices(),
+    pushPublicKey(),
   ]);
   const today = todayInOwnerTz();
   const warnings = signInWarnings();
@@ -109,6 +113,20 @@ export default async function SettingsPage() {
       </section>
 
       <section className="mt-10">
+        <h2 className="section-title">Notifications</h2>
+        <Notifications
+          saved={notifications}
+          publicKey={publicKey}
+          devices={devices.map(({ id, label, address, last_sent_at, last_error }) => ({
+            id,
+            label,
+            address,
+            status: last_error ?? (last_sent_at ? `last one sent ${formatTimestamp(last_sent_at)}` : "nothing sent yet"),
+          }))}
+        />
+      </section>
+
+      <section className="mt-10">
         <h2 className="section-title">Colors</h2>
         <p className="mb-3 text-sm text-zinc-500">Pick the colors for this device. Your other devices keep their own choice.</p>
         <ColorPicker current={colors} />
@@ -160,15 +178,13 @@ export default async function SettingsPage() {
       <section className="mt-10">
         <h2 className="section-title">Sign out</h2>
         <div className="flex flex-wrap gap-2">
-          <form action={logout}>
-            <button className="btn-ghost">Sign out</button>
-          </form>
+          <SignOut />
           <form action={signOutEverywhereAction}>
             <button className="btn-danger">Sign out everywhere</button>
           </form>
         </div>
         <p className="mt-2 text-sm text-zinc-500">
-          Signing out everywhere ends every session on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.
+          Signing out everywhere ends every session and turns off notifications on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.
         </p>
       </section>
     </div>

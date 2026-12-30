@@ -9,6 +9,7 @@ import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webho
 import { logError } from "./error-log";
 import { agentsPaused } from "./guards";
 import { messagesById } from "./messages";
+import { notifyOf } from "./notifications";
 import type { Message, Task } from "./types";
 
 const BATCH = 10;
@@ -95,11 +96,12 @@ async function record(due: Due, result: SendResult) {
       where id = ${due.id}`;
     // A quick agent can answer before its receiver returns, so only a pending mention changes status.
     // History needs someone, and via = system says it wasn't them: whoever wrote the mention caused the delivery.
-    await sql`
+    const [mention] = await sql<{ status: string }[]>`
       update mentions set updated_by = created_by, attempts = ${due.attempts}, last_error = ${result.error},
         delivered_at = ${result.ok ? sql`now()` : null},
         status = case when status = 'pending' then ${status} else status end
-      where id = ${due.mention_id}`;
+      where id = ${due.mention_id} returning status`;
+    if (mention.status === "failed") await notifyOf(sql, "failed", due.mention_id);
   });
 }
 
@@ -111,9 +113,12 @@ async function giveUp() {
     returning id, mention_id, attempts`;
   for (const { id, mention_id, attempts } of stuck) {
     try {
-      await tx("system", (sql) => sql`
-        update mentions set updated_by = created_by, status = 'failed', attempts = ${attempts}, last_error = coalesce(last_error, ${UNRECORDED})
-        where id = ${mention_id} and status = 'pending'`);
+      await tx("system", async (sql) => {
+        const closed = await sql`
+          update mentions set updated_by = created_by, status = 'failed', attempts = ${attempts}, last_error = coalesce(last_error, ${UNRECORDED})
+          where id = ${mention_id} and status = 'pending' returning id`;
+        if (closed.length) await notifyOf(sql, "failed", mention_id);
+      });
     } catch (e) {
       console.error("webhook delivery", id, e);
       await logError(e, FAULT);

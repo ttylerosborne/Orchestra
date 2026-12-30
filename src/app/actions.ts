@@ -18,6 +18,8 @@ import {
   listCreateSchema,
   listUpdateSchema,
   messageCreateSchema,
+  notificationSettingsSchema,
+  pushDeviceSchema,
   requestAnswerSchema,
   taskCreateSchema,
   taskUpdateSchema,
@@ -326,6 +328,45 @@ export async function answerRequestAction(input: { id: string; answer: string })
   }
   revalidatePath("/", "layout");
   return { error };
+}
+
+// ---------- notifications ----------
+
+/** Turns notifications on for the browser that sends this. */
+export async function addPushDeviceAction(input: unknown): Promise<{ error?: string }> {
+  await requireOwner();
+  const parsed = pushDeviceSchema.safeParse(input);
+  if (!parsed.success) return { error: "This browser gave an address that Orchestra can't send to." };
+  await repo.addPushDevice(parsed.data);
+  revalidatePath("/settings");
+  return {};
+}
+
+export async function removePushDeviceAction(which: { id: string } | { address: string }) {
+  await requireOwner();
+  await repo.removePushDevice("id" in which ? { id: String(which.id) } : { address: String(which.address) });
+  revalidatePath("/settings");
+}
+
+export async function saveNotificationSettingsAction(input: unknown): Promise<{ error?: string }> {
+  await requireOwner();
+  const parsed = notificationSettingsSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  await repo.saveNotificationSettings(parsed.data);
+  revalidatePath("/settings");
+  return {};
+}
+
+export async function sendTestNotificationAction(deviceId: string): Promise<{ error: string | null }> {
+  await requireOwner();
+  try {
+    const { error } = await repo.sendTestNotification(deviceId);
+    if (error) revalidatePath("/settings");
+    return { error };
+  } catch (e) {
+    if (e instanceof repo.NotFoundError) return { error: e.message };
+    throw e;
+  }
 }
 
 // ---------- agents ----------
