@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { createSessionToken, verifySessionToken, SESSION_DAYS } from "@/lib/session";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { b64url, createSessionToken, hmac, issuedAfter, sessionIssuedAt, verifySessionToken, SESSION_DAYS } from "@/lib/session";
 
 beforeAll(() => {
   process.env.SESSION_SECRET = "unit-test-secret";
@@ -26,5 +26,51 @@ describe("session tokens", () => {
   });
   it("rejects garbage", async () => {
     for (const t of [undefined, "", "abc", "a.b.c", "."]) expect(await verifySessionToken(t)).toBe(false);
+  });
+});
+
+describe("sign out everywhere", () => {
+  it("refuses a token made before the cut-off, or at the same moment, and accepts a later one", async () => {
+    const cutoff = Date.now() - 1000;
+    const issued = async (at: number) => (await sessionIssuedAt(await createSessionToken(at)))!;
+    expect(issuedAfter(await issued(cutoff - 1), cutoff)).toBe(false);
+    expect(issuedAfter(await issued(cutoff), cutoff)).toBe(false);
+    expect(issuedAfter(await issued(cutoff + 1), cutoff)).toBe(true);
+    expect(issuedAfter(await issued(cutoff - 1), null)).toBe(true);
+  });
+  it("works out the time of a token from before tokens carried one", async () => {
+    const made = Date.now() - 5000;
+    const payload = b64url(new TextEncoder().encode(JSON.stringify({ sub: "owner", exp: made + SESSION_DAYS * 86400_000 })));
+    expect(await sessionIssuedAt(`${payload}.${await hmac(payload)}`)).toBe(made);
+  });
+  it("gives no time for a forged or expired token", async () => {
+    const token = await createSessionToken();
+    expect(await sessionIssuedAt(`${token}x`)).toBeNull();
+    expect(await sessionIssuedAt(await createSessionToken(Date.now() - (SESSION_DAYS + 1) * 86400_000))).toBeNull();
+  });
+});
+
+describe("the session cookie", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  const load = async (env: string, e2e: string) => {
+    vi.stubEnv("NODE_ENV", env);
+    vi.stubEnv("E2E", e2e);
+    vi.resetModules();
+    return import("@/lib/session");
+  };
+  it("is tied to this one site when live, with everything a __Host- cookie needs", async () => {
+    const live = await load("production", "");
+    expect(live.SESSION_COOKIE).toBe("__Host-orchestra_session");
+    expect(live.SESSION_COOKIE_OPTIONS).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/" });
+  });
+  it("has a plain name where there is no https", async () => {
+    for (const [env, e2e] of [["development", ""], ["production", "1"]]) {
+      const local = await load(env, e2e);
+      expect(local.SESSION_COOKIE).toBe("orchestra_session");
+      expect(local.SESSION_COOKIE_OPTIONS.secure).toBe(false);
+    }
   });
 });

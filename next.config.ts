@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import type { NextConfig } from "next";
 
 // Sent with every response. Pages also get a content security policy from src/proxy.ts,
@@ -15,6 +16,8 @@ const securityHeaders = [
 // request. Cache Components is left off on purpose for now.
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Built into the code, so the health check can tell whether the database has every migration this version needs.
+  env: { MIGRATIONS: readdirSync("db/migrations").filter((f) => f.endsWith(".sql")).join(",") },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

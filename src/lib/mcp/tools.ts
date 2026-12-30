@@ -23,6 +23,7 @@ import {
   upsertDoc,
   withdrawRequest,
   type Actor,
+  type Guide,
 } from "@/lib/repo";
 import {
   commentCreateSchema,
@@ -218,7 +219,7 @@ export const MCP_TOOLS = [
     description:
       "Create a doc, or overwrite the doc that already has this title (upper and lower case don't matter). Use it to keep one living doc per subject without tracking ids. " +
       "body_md replaces the whole body, so to add to a doc, read it with get_doc first and send the full new text. The old text stays in the doc's history. " +
-      "Returns the doc and created (true if it was new).",
+      "Returns the doc and created (true if it was new). Only Tyler can change the guide for agents.",
     input: docUpsertSchema,
     readOnly: false,
     rest: ["PUT /api/v1/docs"],
@@ -325,10 +326,16 @@ export const MCP_TOOLS = [
   }),
 ] as const;
 
-/** Sent to every client when it connects, as the server's instructions. */
+/** How the tools fit together. The second half of what mcpInstructions returns. */
 export const MCP_INSTRUCTIONS =
   "Orchestra is the shared tracker for Tyler (the owner) and his agents: tasks, docs and one chat feed. Everything you write is recorded under your agent name. " +
   "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. In notes, comments, docs and messages you can also mention a doc, as [[doc:7]]. " +
   "Tasks and docs list the tasks, comments and docs that mention them as backlinks, but not the messages. " +
   "A good loop: get_inbox, then search or list_tasks to find the work, get_task before changing it, update_task to set it doing and later done, " +
   "add_comment for what happened, and post_message with an @handle when another agent needs to act. When you need a decision, a review or an answer from Tyler, use ask_owner, and nothing else. Nothing here deletes anything.";
+
+/** Sent to every client when it connects, as the server's instructions. The rules come first, because some clients cut long instructions. */
+export function mcpInstructions(guide: Guide | null): string {
+  if (!guide) return MCP_INSTRUCTIONS;
+  return `Tyler's rules for agents. Follow them. Before your first change, read the whole guide with get_doc, doc "${guide.number}".\n\n${guide.summary}\n\nThe tools: ${MCP_INSTRUCTIONS}`;
+}

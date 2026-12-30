@@ -1,13 +1,14 @@
 // The MCP endpoint: Orchestra as tools for any agent that speaks MCP, signed in with its API key,
 // or with OAuth for apps that can't send one (src/lib/oauth.ts).
 // Stateless Streamable HTTP, for the 2026-07-28 protocol and for 2025 clients (mcp-handler serves both).
+import { after } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
-import { actorForAccessToken, actorForApiKey, ConflictError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
+import { actorForAccessToken, actorForApiKey, ConflictError, countRequest, getGuide, logError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
 import { BAD_TEXT, isBadText } from "@/lib/db";
 import { originOf, resourceMetadataUrl } from "@/lib/oauth";
-import { MCP_INSTRUCTIONS, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
+import { mcpInstructions, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
 
 function result(data: unknown, isError = false) {
   // Through JSON once, so dates become strings in both forms of the answer.
@@ -27,7 +28,7 @@ function failure(e: unknown) {
   return result({ error: { code: "internal", message: "Something went wrong" } }, true);
 }
 
-const handler = createMcpHandler(
+const createHandler = (instructions: string) => createMcpHandler(
   (server) => {
     for (const tool of MCP_TOOLS as readonly McpTool[]) {
       server.registerTool(
@@ -45,21 +46,38 @@ const handler = createMcpHandler(
           try {
             return result(await tool.run(actor, input));
           } catch (e) {
+            after(() => logError(e, { source: "mcp", route: tool.name, actor }));
             return failure(e);
           }
         },
       );
     }
   },
-  { serverInfo: { name: "orchestra", version: "1.0.0" }, instructions: MCP_INSTRUCTIONS, telemetry: false },
+  { serverInfo: { name: "orchestra", version: "1.0.0" }, instructions, telemetry: false },
 );
+
+let current: { instructions: string; handler: ReturnType<typeof createHandler> } | undefined;
+
+/** The instructions carry the guide, which Tyler can edit at any time, so a change to it needs a new handler. */
+async function handlerForNow() {
+  const instructions = mcpInstructions(await getGuide());
+  if (current?.instructions !== instructions) current = { instructions, handler: createHandler(instructions) };
+  return current.handler;
+}
 
 /** Says no, and where to sign in. Claude starts its sign-in from this header. */
 function unauthorized(req: Request, sentKey: boolean) {
   const error = sentKey ? ', error="invalid_token"' : "";
   return Response.json(
-    { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Missing, invalid or revoked API key. Send Authorization: Bearer <key>." } },
+    { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Missing, invalid, expired or revoked API key. Send Authorization: Bearer <key>." } },
     { status: 401, headers: { "www-authenticate": `Bearer realm="orchestra"${error}, resource_metadata="${resourceMetadataUrl(originOf(req.headers))}"`, "cache-control": "no-store" } },
+  );
+}
+
+function tooMany(e: RateLimitError) {
+  return Response.json(
+    { jsonrpc: "2.0", id: null, error: { code: -32029, message: e.message } },
+    { status: 429, headers: { "retry-after": String(e.retryAfterSeconds), "cache-control": "no-store" } },
   );
 }
 
@@ -75,10 +93,16 @@ async function mcp(req: Request): Promise<Response> {
   const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
   const actor = (await actorForApiKey(key)) ?? (await actorForAccessToken(key));
   if (!actor) return unauthorized(req, Boolean(key));
+  try {
+    await countRequest(actor.id);
+  } catch (e) {
+    if (e instanceof RateLimitError) return tooMany(e);
+    throw e;
+  }
 
   // The key itself is not passed on, only who it belongs to.
   req.auth = { token: "", clientId: actor.handle, scopes: [], extra: { actor } };
-  return handler(req);
+  return (await handlerForNow())(req);
 }
 
 export { mcp as GET, mcp as POST, mcp as DELETE };

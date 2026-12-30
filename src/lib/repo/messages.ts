@@ -5,6 +5,7 @@ import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
 import { agentsPaused, checkPostLimit, hopsFor, lockAgents, reasonToHold } from "./guards";
+import { notifyOfMessage } from "./notifications";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
 import { queueWebhooks } from "./webhooks";
@@ -99,14 +100,14 @@ export async function insertMessage(
   actor: Actor,
   input: MessageCreate & { mentions_in?: string; never_hold?: string },
 ): Promise<string> {
-  let parent: { id: string; thread_id: string | null } | undefined;
+  let parent: { id: string; thread_id: string | null; by_owner: boolean } | undefined;
   if (input.reply_to_id) {
     [parent] = await sql<NonNullable<typeof parent>[]>`
-      select id, thread_id from messages where id = ${input.reply_to_id}`;
+      select m.id, m.thread_id, a.kind = 'human' as by_owner from messages m join actors a on a.id = m.author_id where m.id = ${input.reply_to_id}`;
     if (!parent) throw new NotFoundError("the message you are replying to was not found");
   }
   // An actor naming itself is not a mention.
-  const others = await sql<{ id: string; handle: string }[]>`select id, handle from actors where active and id <> ${actor.id}`;
+  const others = await sql<{ id: string; handle: string; kind: Actor["kind"] }[]>`select id, handle, kind from actors where active and id <> ${actor.id}`;
   const handles = parseMentions(input.mentions_in ?? input.body_md, others.map((o) => o.handle));
   const named = others.filter((o) => handles.includes(o.handle));
 
@@ -127,6 +128,7 @@ export async function insertMessage(
       values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
   }
   if (named.length) await queueWebhooks(sql, row.id);
+  if (actor.kind === "agent") await notifyOfMessage(sql, row.id, { reply: !!parent?.by_owner, mention: named.some((n) => n.kind === "human") });
   if (parent) {
     await sql`
       update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}

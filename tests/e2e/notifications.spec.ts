@@ -1,0 +1,389 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import postgres from "postgres";
+import { TEST_DB, TEST_PASSWORD } from "../../playwright.config";
+import { createAgent, unique } from "./helpers";
+import { closePushServices, fakePush, pushService, readVapid } from "./push-service";
+import { closeReceivers, receiver } from "./webhook-receiver";
+
+const CRON_KEY = "e2e-cron-key";
+const EVENTS = ["request", "reply", "mention", "failed"];
+const sql = postgres(TEST_DB, { max: 2, onnotice: () => {} });
+
+type Agent = Awaited<ReturnType<typeof createAgent>>;
+type Service = Awaited<ReturnType<typeof pushService>>;
+
+const save = (events: string[], quiet = { on: false, from: "22:00", to: "07:00" }) => {
+  const value = JSON.stringify({ events, quiet });
+  return sql`insert into server_settings (name, value) values ('notifications', ${value}) on conflict (name) do update set value = excluded.value`;
+};
+/** Quiet hours that are on now, whatever the time is. */
+const quietNow = () => {
+  const at = (hours: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(Date.now() + hours * 3600_000);
+  return { on: true, from: at(-2), to: at(2) };
+};
+
+test.beforeEach(async () => {
+  await sql`insert into server_settings (name, value) values ('cron_key', ${CRON_KEY}) on conflict (name) do update set value = excluded.value`;
+  await sql`update push_devices set removed_at = now() where removed_at is null`;
+  await save(EVENTS);
+});
+test.afterEach(async () => {
+  closePushServices();
+  closeReceivers();
+});
+test.afterAll(async () => {
+  await sql`update push_devices set removed_at = now() where removed_at is null`;
+  await sql.end();
+});
+
+const panel = (page: Page) => page.getByTestId("notifications");
+const turnOn = (page: Page) => panel(page).getByRole("button", { name: "Turn on for this device" });
+
+/** A device that is on, without going through the screen. */
+async function device(...statuses: number[]) {
+  const service = await pushService(...statuses);
+  const { endpoint, keys } = service.subscription;
+  const [row] = await sql`insert into push_devices (address, keys, label) values (${endpoint}, ${sql.json(keys)}, 'Test phone') returning id`;
+  return { ...service, id: row.id as string };
+}
+
+async function call(request: APIRequestContext, agent: Agent, path: string, data: object) {
+  const res = await request.post(`/api/v1/${path}`, { headers: agent.headers, data });
+  expect(res.status(), await res.text()).toBe(201);
+  return res.json();
+}
+const post = async (request: APIRequestContext, agent: Agent, body_md: string, reply_to_id?: string) =>
+  (await call(request, agent, "messages", { body_md, reply_to_id })).message as { id: string };
+const newTask = async (request: APIRequestContext, agent: Agent) => (await call(request, agent, "tasks", { title: unique("Fence") })).task as { id: string };
+const ask = async (request: APIRequestContext, agent: Agent, taskId: string, question: string) =>
+  (await call(request, agent, "requests", { kind: "decide", question, about_type: "task", about_id: taskId })).request as { id: string };
+
+/** Tyler's own message in the feed. */
+async function ownerMessage(page: Page, text: string) {
+  await page.goto("/feed");
+  await page.getByLabel("Message", { exact: true }).fill(`${text} `);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByTestId("message").filter({ hasText: text })).toBeVisible();
+  const [row] = await sql`select id from messages where body_md like ${`${text}%`}`;
+  return row.id as string;
+}
+
+const owner = async () => (await sql`select handle from actors where kind = 'human'`)[0].handle as string;
+const rows = (subject: string) => sql`select event, status, held, attempts, last_error from push_notifications where subject_id = ${subject}`;
+const runCron = async (request: APIRequestContext) => {
+  const res = await request.post("/api/cron/webhooks", { headers: { authorization: `Bearer ${CRON_KEY}` } });
+  expect(res.status()).toBe(200);
+  return (await res.json()).notifications as { sent: number; failed: number };
+};
+const makeDue = () => sql`update push_notifications set next_attempt_at = now() where status = 'pending'`;
+const titles = (service: Service) => service.received.map((r) => r.message.title);
+
+test("a question from an agent reaches the device, encrypted and signed, and leads to its task", async ({ page, request }) => {
+  const agent = await createAgent(page, "Gate Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  const question = unique("Paint it **red**?");
+  await ask(request, agent, task.id, question);
+  await expect.poll(() => phone.received.length).toBe(1);
+  const [{ headers, message }] = phone.received;
+  expect(message).toMatchObject({ title: "Gate Bot asks", body: question.replaceAll("*", ""), path: `/tasks/${task.id}`, badge: expect.any(Number) });
+  expect(headers).toMatchObject({ "content-encoding": "aes128gcm", urgency: "high", ttl: "86400", topic: expect.stringMatching(/^[\w-]{1,32}$/) });
+  const vapid = readVapid(headers.authorization!);
+  expect(vapid.valid).toBe(true);
+  expect(vapid.claims).toMatchObject({ aud: phone.origin, sub: expect.stringMatching(/^https:\/\//) });
+  expect(vapid.claims.exp * 1000 - Date.now()).toBeLessThan(24 * 3600_000);
+});
+
+test("replies and mentions tell him once each, and agents talking to each other don't", async ({ page, request }) => {
+  const agent = await createAgent(page, "Chatty Bot");
+  const other = await createAgent(page, "Quiet Bot");
+  const mine = await ownerMessage(page, unique("How is the fence?"));
+  const phone = await device(201);
+
+  await post(request, agent, unique("just thinking"));
+  await post(request, agent, `@${other.handle} your turn`);
+  const reply = await post(request, agent, `@${await owner()} nearly done`, mine);
+  await expect.poll(() => phone.received.length).toBe(1);
+  const mention = await post(request, other, `@${await owner()} look at this`);
+  await expect.poll(() => phone.received.length).toBe(2);
+  expect(phone.received.map((r) => r.message)).toMatchObject([
+    { title: "Chatty Bot replied", path: `/feed?message=${reply.id}` },
+    { title: "Quiet Bot mentioned you", path: `/feed?message=${mention.id}` },
+  ]);
+  await ownerMessage(page, unique("Thanks"));
+  expect((await runCron(request)).sent).toBe(0);
+});
+
+test("only the events he picked are sent", async ({ page, request }) => {
+  await save(["mention"]);
+  const agent = await createAgent(page, "Picky Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  await ask(request, agent, task.id, unique("Really?"));
+  await post(request, agent, `@${await owner()} hello`);
+  await expect.poll(() => titles(phone)).toEqual(["Picky Bot mentioned you"]);
+});
+
+test("a webhook that failed for good tells him which agent could not be reached", async ({ page, request }) => {
+  const hook = await receiver(500);
+  const agent = await createAgent(page, "Broken Bot");
+  await sql`update actors set trigger_mode = 'webhook', webhook_url = ${hook.url}, webhook_secret = 'whsec_dGVzdA==' where handle = ${agent.handle}`;
+  const phone = await device(201);
+  const id = await ownerMessage(page, `@${agent.handle} are you there?`);
+  await expect.poll(() => hook.received.length).toBe(1);
+  await expect.poll(async () => (await sql`select last_error from mentions where message_id = ${id}`)[0].last_error).toContain("500");
+  expect(phone.received).toHaveLength(0); // it will be tried again
+  await sql`update webhook_deliveries set attempts = 5, next_attempt_at = now() where mention_id = (select id from mentions where message_id = ${id})`;
+  await runCron(request);
+  await expect.poll(() => phone.received.map((r) => r.message)).toMatchObject([{ title: `Could not reach @${agent.handle}`, path: `/feed?message=${id}` }]);
+});
+
+test("quiet hours hold everything back, and one notification sums up what still waits", async ({ page, request }) => {
+  await save(EVENTS, quietNow());
+  const agent = await createAgent(page, "Night Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  const first = await ask(request, agent, task.id, unique("First?"));
+  const second = await ask(request, agent, task.id, unique("Second?"));
+  const withdrawn = await ask(request, agent, task.id, unique("Never mind?"));
+  const said = await post(request, agent, `@${await owner()} good night`);
+  for (const { id } of [first, second, withdrawn, said]) await expect.poll(() => rows(id)).toMatchObject([{ status: "pending", held: true, attempts: 0 }]);
+  const [{ hours }] = await sql`select extract(epoch from next_attempt_at - now()) / 3600 as hours from push_notifications where subject_id = ${first.id}`;
+  expect(Number(hours)).toBeGreaterThan(1.9);
+  expect(Number(hours)).toBeLessThanOrEqual(2);
+  await request.post(`/api/v1/requests/${withdrawn.id}/withdraw`, { headers: agent.headers });
+
+  // Still quiet: looking again early changes nothing.
+  await makeDue();
+  expect(await runCron(request)).toEqual({ sent: 0, failed: 0 });
+
+  await save(EVENTS);
+  await makeDue();
+  expect(await runCron(request)).toEqual({ sent: 1, failed: 0 });
+  expect(phone.received.map((r) => r.message)).toMatchObject([{ title: "While it was quiet", body: "2 questions for you, 1 message from agents", path: "/" }]);
+  expect(await rows(withdrawn.id)).toMatchObject([{ status: "cancelled" }]);
+});
+
+test("a message he already read is not sent late", async ({ page, request }) => {
+  await save(EVENTS, quietNow());
+  const agent = await createAgent(page, "Early Bot");
+  const phone = await device(201);
+  const said = await post(request, agent, `@${await owner()} are you up?`);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ held: true }]);
+  await sql`update owner_replies set read_at = now() where message_id = ${said.id}`;
+  await save(EVENTS);
+  await makeDue();
+  await runCron(request);
+  expect(phone.received).toHaveLength(0);
+  expect(await rows(said.id)).toMatchObject([{ status: "cancelled" }]);
+});
+
+test("a failed send is tried again, and stops after the last try", async ({ page, request }) => {
+  const agent = await createAgent(page, "Retry Bot");
+  const phone = await device(503, 503, 503, 503);
+  const said = await post(request, agent, `@${await owner()} hello`);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1, last_error: "The push service answered 503" }]);
+  expect(await runCron(request)).toEqual({ sent: 0, failed: 0 }); // not due yet
+  for (let i = 0; i < 4; i++) {
+    await makeDue();
+    await runCron(request);
+  }
+  expect(phone.received).toHaveLength(4);
+  expect(await rows(said.id)).toMatchObject([{ status: "failed", attempts: 4 }]);
+  await page.goto("/settings");
+  await expect(page.getByTestId("push-device")).toContainText("The push service answered 503");
+});
+
+test("a device that is gone is turned off, and the others still get theirs", async ({ page, request }) => {
+  const agent = await createAgent(page, "Loyal Bot");
+  const [gone, kept] = [await device(410), await device(201)];
+  const said = await post(request, agent, `@${await owner()} one`);
+  await expect.poll(async () => (await rows(said.id)).map((r) => r.status).sort()).toEqual(["failed", "sent"]);
+  await post(request, agent, `@${await owner()} two`);
+  await expect.poll(() => kept.received.length).toBe(2);
+  expect(gone.received).toHaveLength(1);
+  await page.goto("/settings");
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+});
+
+test("a second try never takes the place of a newer message in the same thread", async ({ page, request }) => {
+  const agent = await createAgent(page, "Hasty Bot");
+  const mine = await ownerMessage(page, unique("Which file?"));
+  const phone = await device(503, 201);
+  const first = await post(request, agent, "the old one", mine);
+  await expect.poll(() => rows(first.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await post(request, agent, "no, the new one", mine);
+  await expect.poll(() => phone.received.length).toBe(2);
+  await makeDue();
+  expect(await runCron(request)).toEqual({ sent: 0, failed: 0 });
+  expect(await rows(first.id)).toMatchObject([{ status: "cancelled" }]);
+  expect(phone.received.map((r) => r.message.body)).toEqual(["the old one", "no, the new one"]);
+});
+
+test("a very busy night is still one summary with the full count, and saving settings doesn't repeat it", async ({ page, request }) => {
+  const agent = await createAgent(page, "Busy Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  await sql`
+    with asked as (
+      insert into requests (kind, question, about_type, about_id, asked_by, updated_by)
+      select 'answer', 'Busy ' || n, 'task', ${task.id}, a.id, a.id from generate_series(1, 130) n, actors a where a.handle = ${agent.handle} returning id
+    ) insert into push_notifications (device_id, event, subject_id, held) select ${phone.id}, 'request', id, true from asked`;
+  await Promise.all([runCron(request), runCron(request)]);
+  expect(phone.received.map((r) => r.message.body)).toEqual(["130 questions for you"]);
+
+  // On its way: claimed, but not recorded yet.
+  await sql`update push_notifications set status = 'pending', next_attempt_at = now() + interval '1 minute' where device_id = ${phone.id}`;
+  await page.goto("/settings");
+  await panel(page).getByRole("button", { name: "Save notification settings" }).click();
+  await expect(panel(page).locator("form").getByRole("status")).toHaveText("Saved");
+  await runCron(request);
+  expect(phone.received).toHaveLength(1);
+  await sql`update requests set status = 'withdrawn' where question like 'Busy %'`;
+});
+
+test("turning quiet hours off sends what waited, also when its first try had failed", async ({ page, request }) => {
+  const agent = await createAgent(page, "Patient Bot");
+  const phone = await device(503, 201);
+  const said = await post(request, agent, `@${await owner()} hello`);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await save(EVENTS, quietNow());
+  await makeDue();
+  await runCron(request);
+  expect(await rows(said.id)).toMatchObject([{ held: true, attempts: 1 }]);
+  await page.goto("/settings");
+  await panel(page).getByLabel("Quiet hours").uncheck();
+  await panel(page).getByRole("button", { name: "Save notification settings" }).click();
+  await expect.poll(() => phone.received.length).toBe(2);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "sent" }]);
+});
+
+test("two jobs at the same moment send each notification once", async ({ page, request }) => {
+  await save(EVENTS, quietNow());
+  const agent = await createAgent(page, "Twin Bot");
+  const phone = await device(201);
+  const said = await post(request, agent, `@${await owner()} hello`);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ held: true }]);
+  await save(EVENTS);
+  await makeDue();
+  await Promise.all([runCron(request), runCron(request), runCron(request)]);
+  expect(phone.received).toHaveLength(1);
+});
+
+test("Tyler turns a device on, sends a test at night, and turns it off", async ({ page, request }) => {
+  await save(EVENTS, quietNow());
+  const agent = await createAgent(page, "Setup Bot");
+  const service = await pushService(201);
+  await fakePush(page, service.subscription);
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(panel(page).getByRole("status")).toContainText("On.");
+  const row = page.getByTestId("push-device");
+  await expect(row).toContainText("(this device)");
+
+  await panel(page).getByRole("button", { name: "Send a test notification" }).click();
+  await expect(panel(page).getByRole("status")).toContainText("Sent.");
+  expect(titles(service)).toEqual(["Orchestra"]);
+  // The browser was given the same key that signs what is sent to it.
+  const key = await page.evaluate(() => localStorage.getItem("test-push"));
+  expect(readVapid(service.received[0].headers.authorization!).key).toBe(key);
+
+  await page.reload();
+  await expect(row).toContainText("(this device)");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await panel(page).getByRole("button", { name: "Turn off for this device" }).click();
+  await expect(turnOn(page)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await save(EVENTS);
+  await post(request, agent, `@${await owner()} anyone?`);
+  await runCron(request);
+  expect(service.received).toHaveLength(1);
+});
+
+test("turning on after a refusal says how to allow it", async ({ page }) => {
+  await fakePush(page, (await pushService(201)).subscription, "denied");
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(panel(page)).toContainText("are blocked on this device");
+  await expect(page.getByTestId("push-device")).toHaveCount(0);
+});
+
+test("a browser without push says so instead of offering a button", async ({ page, isMobile }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, "PushManager"));
+  await page.goto("/settings");
+  await expect(panel(page)).toContainText(isMobile ? "tap Share, then Add to Home Screen" : "can't show notifications");
+  await expect(turnOn(page)).toHaveCount(0);
+});
+
+test("the choices and quiet hours are saved", async ({ page }) => {
+  await page.goto("/settings");
+  const form = panel(page).locator("form");
+  await form.getByLabel("An agent mentions me").uncheck();
+  await form.getByLabel("Quiet hours").check();
+  await form.getByLabel("From").fill("21:30");
+  await form.getByLabel("To", { exact: true }).fill("21:30");
+  await form.getByRole("button", { name: "Save notification settings" }).click();
+  await expect(form.getByRole("status")).toContainText("different times");
+  await form.getByLabel("To", { exact: true }).fill("06:45");
+  await form.getByRole("button", { name: "Save notification settings" }).click();
+  await expect(form.getByRole("status")).toHaveText("Saved");
+  await page.reload();
+  await expect(form.getByLabel("An agent mentions me")).not.toBeChecked();
+  await expect(form.getByLabel("An agent asks me something")).toBeChecked();
+  await expect(form.getByLabel("From")).toHaveValue("21:30");
+  await expect(form.getByLabel("To", { exact: true })).toHaveValue("06:45");
+});
+
+test("signing out turns notifications off on that device", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  const service = await pushService(201);
+  await fakePush(page, service.subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await sql`select 1 from push_devices where address = ${service.subscription.endpoint} and removed_at is null`).toHaveLength(0);
+  await context.close();
+});
+
+test("signing out stops them on that device even when the server can't be told", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await fakePush(page, (await pushService(201)).subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  // Not with page.route: Safari's engine sends requests past it once the service worker is on.
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = async (...request) => {
+      if (request[1]?.method !== "POST") return real(...request);
+      window.fetch = real;
+      sessionStorage.setItem("refused", "yes");
+      throw new TypeError("offline");
+    };
+  });
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await page.evaluate(() => sessionStorage.getItem("refused"))).toBe("yes");
+  expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
+  await context.close();
+});
+
+test("the service worker is served to a signed-out browser too, and an agent's key opens nothing here", async ({ page, playwright, baseURL }) => {
+  const agent = await createAgent(page, "Nosy Bot");
+  const outside = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const worker = await outside.get("/sw.js");
+  expect(worker.status()).toBe(200);
+  expect(worker.headers()["content-type"]).toContain("javascript");
+  const { endpoints } = await (await outside.get("/api/v1", { headers: agent.headers })).json();
+  expect(JSON.stringify(endpoints)).not.toMatch(/push|notification/i);
+  await outside.dispose();
+});

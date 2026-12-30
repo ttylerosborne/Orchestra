@@ -1,6 +1,7 @@
+import { after } from "next/server";
 import { json } from "@/lib/api";
 import { isOurResource, oauthClient, originOf } from "@/lib/oauth";
-import { ACCESS_TOKEN_SECONDS, exchangeCode, refreshTokens, type TokenPair } from "@/lib/repo";
+import { ACCESS_TOKEN_SECONDS, exchangeCode, logError, refreshTokens, type TokenPair } from "@/lib/repo";
 
 const refuse = (error: string, error_description: string) => json({ error, error_description }, 400);
 
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
     return json({ ...tokens, token_type: "Bearer", expires_in: ACCESS_TOKEN_SECONDS });
   } catch (e) {
     console.error(e);
+    after(() => logError(e, { source: "api", route: "POST /api/oauth/token", actor: null }));
     return json({ error: "server_error", error_description: "Something went wrong" }, 500);
   }
 }

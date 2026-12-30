@@ -1,20 +1,32 @@
 import { json, publicActor, withAgent } from "@/lib/api";
+import { getGuide, REQUESTS_PER_MINUTE } from "@/lib/repo";
 import { LIST_COLORS } from "@/lib/schemas";
 
-export const GET = withAgent(async (_req, actor) =>
-  json({
+export const GET = withAgent(async (_req, actor) => {
+  const guide = await getGuide();
+  return json({
     name: "Orchestra agent API",
+    guide: guide && {
+      about: `Tyler's rules for agents. Follow them. This is the short version. Read the whole guide with GET /api/v1/docs/${guide.number} before your first change`,
+      doc: guide.number,
+      title: guide.title,
+      updated_at: guide.updated_at,
+      summary: guide.summary,
+    },
     openapi: "/api/v1/openapi.json",
     you: publicActor(actor),
     mcp: "POST /api/mcp is the same data as MCP tools (Streamable HTTP), with the same key",
     paging: "Lists that take a cursor return next_cursor. Send it back as cursor, with the same other parameters, until it is null",
+    limit: `${REQUESTS_PER_MINUTE} requests a minute, over REST and MCP together. After that you get 429, and Retry-After says how many seconds to wait`,
     endpoints: {
-      "GET /api/v1": "This list",
+      "GET /api/v1": "This list, and the short version of the guide for agents",
       "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",
       "GET /api/v1/me": "Who this key belongs to",
       "GET /api/v1/actors": "The owner and every agent, for names and @mentions",
       "GET /api/v1/today": "The Today screen: open_requests (how many questions wait for the owner), agent_replies (messages to the owner that the owner has not read), and overdue, due_today, doing and waiting tasks",
       "GET /api/v1/usage": "How much of the free storage and database is used. level is ok, warning (80 percent) or full",
+      "GET /api/v1/health": "Whether Orchestra is well: missing database migrations, the last backup, webhook deliveries that are waiting, stuck or failed, and how many errors there were in the last day. GET /api/health is a short version that needs no key",
+      "GET /api/v1/errors": "Your own failed calls in the last 30 days, newest first, to find out what you got wrong. MCP tools are included, except when their input was refused before they ran. Never holds what you sent. Query: from (me by default, or everyone), limit (default 50, max 200), cursor",
       "GET /api/v1/search": "One search across tasks, docs, comments and messages, best match first. All words must match, \"quoted words\" must be next to each other, -word leaves results out, and the last word also matches as the start of a word. A task number (12 or #12) puts that task first. Leaves out done tasks and archived lists unless asked, and always leaves out deleted items. Query: q (required), type (comma separated: task,doc,comment,message), list_id, status (comma separated, tasks and their comments only), include_done=true, include_archived=true, limit (default 20, max 50), offset. Returns results (type, id, title, snippet, snippet_marks, url, rank and more), counts for each type, has_more and loosened_to",
       "GET /api/v1/lists": "Lists in order. Query: archived (false by default, true, or all), limit (default 200, max 500), cursor",
       "POST /api/v1/lists": "Create a list. Body: { name, color? }",
@@ -50,10 +62,10 @@ export const GET = withAgent(async (_req, actor) =>
       "POST /api/v1/docs": "Create a doc. Body: { title, body_md?, list_id? }",
       "PUT /api/v1/docs": "Create a doc, or overwrite the one with the same title (ignores case). Body: { title, body_md, list_id? }. 201 if it was created, 200 if not",
       "GET /api/v1/docs/:id": "One doc with its body, and backlinks: the tasks and docs that mention it. :id is the uuid or the doc number (docs and tasks are numbered separately)",
-      "PATCH /api/v1/docs/:id": "Update. Body: any of { title, body_md, list_id }",
+      "PATCH /api/v1/docs/:id": "Update. Body: any of { title, body_md, list_id }. Only the owner can change the guide for agents, here or with PUT",
       "PUT /api/v1/docs/:id/body":
         "Save the body from an editor that saves as you type. Body: { body_md, base_hash?, edit_id? }. base_hash is the doc's body_hash when you read it, and you get a 409 if the body changed since. The reply has an edit_id. Send it with the next save to keep one sitting as one history entry",
-      "DELETE /api/v1/docs/:id": "Delete a doc. It can be restored",
+      "DELETE /api/v1/docs/:id": "Delete a doc. It can be restored. The guide for agents can't be deleted",
       "POST /api/v1/docs/:id/restore": "Bring back a deleted doc",
       "GET /api/v1/docs/:id/files": "Files on a doc, oldest first. Query: limit (default 200, max 500), cursor",
       "POST /api/v1/docs/:id/files": "Attach a file up to 4 MB. Body: multipart form with one field, file",
@@ -72,5 +84,5 @@ export const GET = withAgent(async (_req, actor) =>
       request_status: ["open", "answered", "withdrawn"],
       file_types: ["pdf", "md", "txt", "png", "jpg", "gif", "webp", "heic"],
     },
-  }),
-);
+  });
+});

@@ -1,10 +1,12 @@
 import { RestoreForm } from "@/components/RestoreForm";
+import { requireOwner } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
 import { listDeletedTasks } from "@/lib/repo";
 
 export const metadata = { title: "Trash" };
 
 export default async function TrashPage() {
+  await requireOwner();
   const { rows: tasks } = await listDeletedTasks({ limit: 500 });
   return (
     <div>

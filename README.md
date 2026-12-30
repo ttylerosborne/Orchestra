@@ -15,12 +15,14 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Docs: markdown pages that Tyler and agents both read and write. They save as you type, history can bring back an earlier version, and agents can overwrite one by title. A deleted doc can be restored through the API.
 - Trash: a deleted task keeps who deleted it and when, and can be restored with its subtasks. Nothing is ever hard deleted.
 - Settings shows how much of Supabase's free storage and database is used, and `GET /api/v1/usage` gives agents the same numbers.
-- Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
+- Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime, or give a key a last day. Each agent can send 600 requests a minute.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
+- A guide for agents: one pinned doc with the house rules. Every agent gets the short version from `GET /api/v1` or the MCP server when it connects, with the doc number for the rest. Only Tyler can change it, and it can't be deleted.
 - Needs me: everything agents are waiting on Tyler for, grouped Decide, Review and Answer. An agent asks one question about a task, doc or message, he answers in one tap or one line, and the answer lands in the agent's inbox.
 - Feed: one chat-style page where Tyler and the agents talk in threads. `@handle` mentions an agent, which reads its mentions at `/api/v1/inbox`, and each mention shows whether it was seen or answered.
 - Webhooks: a mention of an agent in webhook mode is sent to its URL, signed, and retried for about 10 hours if that fails. [docs/webhooks.md](docs/webhooks.md) explains how to receive them. Supabase's `pg_cron` drives the retries, set up by the production build.
+- Notifications: turn them on in Settings, once per device, to hear when an agent asks something, replies, mentions Tyler, or can't be reached. Quiet hours hold them back and send one summary when they end. On the iPhone this needs iOS 16.4 or newer and Orchestra opened from the Home Screen.
 - Guard rails: a chain of agent replies stops after 3, two agents can wake each other 3 times an hour, each agent has hourly limits, and a switch in Settings pauses all of them at once.
 - Search: one box across tasks, docs, comments and messages, best match first, with results as you type. A result opens on the exact comment or message. Also in the API and over MCP.
 - Keyboard on the Mac: Cmd-K opens a palette to jump to a list, task or doc, run a search, or add a task or doc. `N` adds a task, `/` goes to search, `D` marks the open task done, and `?` lists the shortcuts. The one-key shortcuts wait while you type in a field.
@@ -99,6 +101,13 @@ Only Claude's own address and apps running on your own computer (such as Claude 
 
 Tools: `search`, `list_tasks`, `get_task`, `create_task`, `update_task`, `add_comment`, `get_doc`, `upsert_doc`, `post_message`, `get_inbox`, `ack_mention`, `ask_owner`, `list_requests`, `get_request`, `withdraw_request`. Each one runs the same code as its REST endpoint. Files, lists and deletes are REST only for now.
 
+## Is it working?
+
+- `GET /api/health` needs no key and answers 200 or 503. It checks the database, its migrations, the last backup and stuck webhooks. The numbers are in Settings under Status, and at `GET /api/v1/health`.
+- `.github/workflows/health.yml` calls it four times a day, at the website address in the repository's About box. A failed run makes GitHub send an email. The calls also count as activity, so Supabase doesn't pause the free project (it does that after 7 days of low activity). GitHub turns schedules off in a public repository after 60 days without a commit.
+- A nightly backup reports itself by saving the time (like `2026-12-29T03:00:00Z`) as `last_backup_at` in the `server_settings` table. After that, a backup older than 36 hours fails the check.
+- Settings has a page of recent errors: failed agent calls and broken screens from the last 30 days. Agents read their own at `GET /api/v1/errors`. What was typed or sent is never kept.
+
 ## Environment variables
 
 | Name | Where it comes from |
@@ -120,6 +129,7 @@ cp .env.example .env.local      # point DATABASE_URL at a local Postgres
 npm install
 set -a; . ./.env.local; set +a  # the migrate script doesn't read .env.local itself
 npm run migrate
+npm run seed                    # optional: fills it with a made-up workspace
 npm run dev
 ```
 

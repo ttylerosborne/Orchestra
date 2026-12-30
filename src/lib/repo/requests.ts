@@ -6,6 +6,7 @@ import { getDoc } from "./docs";
 import { ConflictError, NotFoundError } from "./errors";
 import { agentsPaused, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
+import { notifyOf } from "./notifications";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
 import { LIVE_CONNECTION } from "./oauth";
@@ -56,7 +57,7 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
   const sql = db();
   const rows = await sql<{ id: string; status: MentionStatus | null; paused: boolean; can_read: boolean }[]>`
     select r.id, n.status, a.paused, a.active and (
-        exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null)
+        exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
         or exists (select 1 from oauth_grants g where g.actor_id = a.id and ${sql.unsafe(LIVE_CONNECTION)})
       ) as can_read
     from requests r join actors a on a.id = r.asked_by
@@ -113,6 +114,7 @@ export async function createRequest(actor: Actor, input: RequestCreate, via: Via
       insert into requests (kind, question, choices, about_type, about_id, asked_by, updated_by)
       values (${input.kind}, ${input.question}, ${input.choices ?? DEFAULT_CHOICES[input.kind]}, ${input.about_type}, ${aboutId}, ${actor.id}, ${actor.id})
       returning id`;
+    await notifyOf(sql, "request", row.id);
     return row.id;
   });
   return getRequest(id);

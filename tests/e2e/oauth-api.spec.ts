@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/client";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
+import { REQUESTS_PER_MINUTE } from "../../src/lib/repo/request-limit";
 import { createAgent, unique } from "./helpers";
 import { approve, callTool, CLAUDE, signInApp, startSignIn, token } from "./oauth-helpers";
 
@@ -229,4 +230,17 @@ test("the connect screen can report back to the window that opened it, and other
   expect(await policy("/login?next=%2Fsettings", signedOut)).toBe("same-origin");
   expect(await policy("/settings")).toBe("same-origin");
   await signedOut.dispose();
+});
+
+test("an app that signed in shares its agent's limit of requests a minute, and keeps working after the key's last day", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "Busy App");
+  const { tokens } = await signInApp(page, request, baseURL!, agent.handle);
+  await sql`update api_keys set expires_at = now() - interval '1 day' where actor_id = (select id from actors where handle = ${agent.handle})`;
+  expect((await request.get("/api/v1/me", { headers: agent.headers })).status()).toBe(401);
+  expect((await callTool(request, tokens.access_token, "whoami")).status()).toBe(200);
+
+  await sql`update request_counts set count = ${REQUESTS_PER_MINUTE}, started_at = now() where actor_id = (select id from actors where handle = ${agent.handle})`;
+  const refused = await callTool(request, tokens.access_token, "whoami");
+  expect(refused.status()).toBe(429);
+  expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(0);
 });

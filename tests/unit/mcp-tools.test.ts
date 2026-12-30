@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { MCP_INSTRUCTIONS, MCP_TOOLS } from "@/lib/mcp/tools";
+import { GUIDE_BODY, GUIDE_SUMMARY_MAX, guideSummary } from "@/lib/guide";
+import { MCP_INSTRUCTIONS, mcpInstructions, MCP_TOOLS } from "@/lib/mcp/tools";
 
 describe("MCP tool definitions", () => {
   it("has the eleven tools from the plan, in a fixed order", () => {
@@ -42,5 +43,22 @@ describe("MCP tool definitions", () => {
   it("tells the agent how to refer to tasks", () => {
     expect(MCP_INSTRUCTIONS).toContain("#42");
     expect(MCP_INSTRUCTIONS).not.toContain("\u2014");
+  });
+
+  const guide = (summary: string) => ({ id: "x", number: 123456, title: "Guide", updated_at: "", summary });
+
+  it("sends the rules first, then says how to read the rest", () => {
+    const text = mcpInstructions(guide(guideSummary(GUIDE_BODY)));
+    expect(text).toContain('get_doc, doc "123456"');
+    expect(text.indexOf("Claim before you start")).toBeLessThan(text.indexOf(MCP_INSTRUCTIONS));
+    expect(text).toContain(MCP_INSTRUCTIONS);
+  });
+
+  it("fits in what Claude Code reads, even with the longest summary", () => {
+    expect(mcpInstructions(guide("x".repeat(GUIDE_SUMMARY_MAX))).length).toBeLessThanOrEqual(2048);
+  });
+
+  it("still explains the tools when there is no guide", () => {
+    expect(mcpInstructions(null)).toBe(MCP_INSTRUCTIONS);
   });
 });

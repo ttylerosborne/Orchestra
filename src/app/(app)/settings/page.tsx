@@ -1,15 +1,21 @@
-import { disconnectAppAction, logout, revokeAgentKeysAction } from "@/app/actions";
+import { disconnectAppAction, revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { ColorPicker } from "@/components/ColorPicker";
+import { requireOwner } from "@/lib/auth";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
+import { AgentKeyExpiryForm } from "@/components/AgentKeys";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
+import { Notifications, SignOut } from "@/components/Notifications";
+import { KeyHistory } from "@/components/KeyHistory";
+import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
-import { formatTimestamp } from "@/lib/dates";
+import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { oauthClient } from "@/lib/oauth";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentsPaused, getUsage, listAgents, listAppConnections, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listAppConnections, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -24,7 +30,20 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 }
 
 export default async function SettingsPage() {
-  const [agents, usage, paused, apps] = await Promise.all([listAgents(), getUsage(), agentsPaused(), listAppConnections()]);
+  await requireOwner();
+  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey, apps] = await Promise.all([
+    listAgents(),
+    getUsage(),
+    agentsPaused(),
+    agentKeyHistory(),
+    getGuide(),
+    getHealth().catch(() => null), // pausing and revoking agents has to work even if the status doesn't
+    getNotificationSettings(),
+    listPushDevices(),
+    pushPublicKey(),
+    listAppConnections(),
+  ]);
+  const today = todayInOwnerTz();
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
@@ -51,6 +70,11 @@ export default async function SettingsPage() {
                     {a.key_prefix ? (
                       <>
                         Key {a.key_prefix}… · {a.last_used_at ? `last used ${formatTimestamp(a.last_used_at)}` : "never used"}
+                        {a.key_expired ? (
+                          <strong className="text-amber-700 dark:text-amber-400"> · Expired: it stopped working after {formatDue(a.key_last_day!, today)}. Make a new key, or pick a later day.</strong>
+                        ) : (
+                          a.key_last_day && ` · works through ${formatDue(a.key_last_day, today)}`
+                        )}
                       </>
                     ) : (
                       "No active key"
@@ -80,12 +104,14 @@ export default async function SettingsPage() {
                     <span className="text-xs text-zinc-500">
                       {oauthClient(c.client_id)?.name ?? c.client_id} is signed in · connected {formatTimestamp(c.created_at)} ·{" "}
                       {c.last_used_at ? `last used ${formatTimestamp(c.last_used_at)}` : "never used"}
-                      {a.key_prefix && " · revoking the key does not disconnect it"}
+                      {a.key_prefix && " · revoking the key does not disconnect it, and neither does its last day"}
                     </span>
                     <button className="btn-danger">Disconnect</button>
                   </form>
                 ))}
               <RotateKeyForm id={a.id} handle={a.handle} />
+              {a.key_prefix && <AgentKeyExpiryForm key={a.key_prefix} id={a.id} lastDay={a.key_last_day} today={today} />}
+              <KeyHistory events={keyHistory.get(a.id) ?? []} today={today} />
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
@@ -99,6 +125,20 @@ export default async function SettingsPage() {
         <div className="mt-4">
           <CreateAgentForm />
         </div>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="section-title">Notifications</h2>
+        <Notifications
+          saved={notifications}
+          publicKey={publicKey}
+          devices={devices.map(({ id, label, address, last_sent_at, last_error }) => ({
+            id,
+            label,
+            address,
+            status: last_error ?? (last_sent_at ? `last one sent ${formatTimestamp(last_sent_at)}` : "nothing sent yet"),
+          }))}
+        />
       </section>
 
       <section className="mt-10">
@@ -116,6 +156,23 @@ export default async function SettingsPage() {
         <p className="mt-2 text-sm text-zinc-500">
           Claude on the web and on the iPhone signs in instead of using a key. Add <code className="font-mono">/api/mcp</code> on this site as a custom connector there.
         </p>
+        {guide && (
+          <p className="mt-2 text-sm text-zinc-500">
+            Agents follow{" "}
+            <Link href={`/docs/${guide.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+              {guide.title}
+            </Link>
+            . Edit it to change how they work. They get the change the next time they connect.
+          </p>
+        )}
+      </section>
+
+      <section className="mt-10">
+        <h2 className="section-title">Status</h2>
+        <StatusPanel health={health} />
+        <Link href="/settings/errors" className="mt-2 inline-block py-2 text-sm underline">
+          Recent errors{health && ` (${health.errors_last_day} in the last day)`}
+        </Link>
       </section>
 
       <section className="mt-10 space-y-3">
@@ -136,9 +193,18 @@ export default async function SettingsPage() {
         </section>
       )}
 
-      <form action={logout} className="mt-10">
-        <button className="btn-ghost">Sign out</button>
-      </form>
+      <section className="mt-10">
+        <h2 className="section-title">Sign out</h2>
+        <div className="flex flex-wrap gap-2">
+          <SignOut />
+          <form action={signOutEverywhereAction}>
+            <button className="btn-danger">Sign out everywhere</button>
+          </form>
+        </div>
+        <p className="mt-2 text-sm text-zinc-500">
+          Signing out everywhere ends every session and turns off notifications on every device, this one too. Use it if you lost a device. Agents and connected apps keep working. Stop those above, with Revoke key and Disconnect.
+        </p>
+      </section>
     </div>
   );
 }

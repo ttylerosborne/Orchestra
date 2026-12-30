@@ -34,12 +34,13 @@ Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share t
 
 - **Data layer only.** All database access goes through `src/lib/repo`. Pages, server actions and API routes never run SQL. Import from `@/lib/repo`, not from the files inside it.
 - **One file per area.** A new area (docs, files, messages) gets its own file in `src/lib/repo` and in `src/lib/schemas`, plus a line in each `index.ts`. Don't add it to an existing area's file.
+- **Every page calls `requireOwner()` first**, before it loads anything. The layout's check doesn't run when you move between pages, and the proxy can't see "Sign out everywhere". A unit test fails if a page forgets.
 - **Actor and `via` on every write.** A function that writes user data takes the `Actor` and a `Via` (`web`, `api`, `mcp` or `system`), sets `updated_by` (or `author_id`), and runs inside `tx(via, ...)`.
 - **History comes from database triggers.** Every new table that holds user data needs a `log_activity('<entity>')` trigger in its migration. See the end of `db/migrations/001_init.sql`. Test updates as well as inserts.
 - **New kinds of data join the change feed.** `GET /api/v1/changes` is how agents and the iPhone app keep up. Add the new history entity to `CHANGE_TYPES` in `src/lib/schemas/changes.ts` and follow the type errors. A unit test fails if you forget. Write through `tx()`, which the feed relies on to not miss anything.
 - **Lock new tables down.** Supabase exposes the public schema, so every new table also needs `enable row level security`.
 - **Migrations** are new files in `db/migrations` with the next free number (`004_links.sql`). Never edit a merged one. If another migration merged first, renumber yours when you rebase. They run by themselves in the production build after a merge, so they must be safe on live data. Preview builds skip them, so a preview of a pull request with a migration may not work until it merges. Rely on e2e for those.
-- **API parity.** Anything the web can do, the API must do too, except what only Tyler may do: signing in, managing agent keys, connecting and disconnecting apps, and how agents get triggered (mode, webhook, limits and pausing), marking agent replies as read, and answering the questions agents ask. Never put those behind an agent key. If you add a screen action, add or extend the endpoint under `/api/v1` and its line in `src/app/api/v1/route.ts` and its description in `src/lib/openapi`, which `GET /api/v1/openapi.json` is built from. A unit test fails if a route isn't described. Put query and body schemas in `src/lib/schemas`, so the route and the description share them. Tyler will ship an iPhone app on this API.
+- **API parity.** Anything the web can do, the API must do too, except what only Tyler may do: signing in, managing agent keys, connecting and disconnecting apps, and how agents get triggered (mode, webhook, limits and pausing), marking agent replies as read, answering the questions agents ask, changing the guide for agents, and his devices and notification settings. Never put those behind an agent key. If you add a screen action, add or extend the endpoint under `/api/v1` and its line in `src/app/api/v1/route.ts` and its description in `src/lib/openapi`, which `GET /api/v1/openapi.json` is built from. A unit test fails if a route isn't described. Put query and body schemas in `src/lib/schemas`, so the route and the description share them. Tyler will ship an iPhone app on this API.
 - **Lists come in pages.** An endpoint that returns a list takes `limit` and `cursor` and returns `next_cursor`. Use `paging()` from `src/lib/schemas/paging.ts` and `fetchPage()` from `src/lib/repo/page.ts`, with an order that ends in a unique column. A new server action also goes in the table in `tests/unit/api-parity.test.ts`, next to its endpoint.
 - **MCP follows REST.** The MCP tools in `src/lib/mcp/tools.ts` call the same data layer functions with the same Zod schemas as the REST endpoints they name in `rest`, with `via` set to `mcp`. When you add a REST endpoint, give it a tool or add it to `REST_ONLY` in `tests/e2e/mcp.spec.ts`. That test fails until you choose.
 - **Agents ask Tyler with a request.** `POST /api/v1/requests` or the `ask_owner` tool is the only way to ask him for a decision, a review or an answer. Don't build a second one.
@@ -88,9 +89,17 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Owner sign-in and sessions | `src/lib/auth.ts`, `src/lib/session.ts`, `src/proxy.ts` |
 | Shared UI | `src/components` |
 | Questions agents ask Tyler ("Needs me") | `src/lib/repo/requests.ts`, `src/components/RequestCard.tsx` |
+| The guide every agent gets when it connects (the live text is a doc) | `src/lib/guide.ts`, `src/lib/repo/guide.ts` |
 | Agent guard rails: hop limit, hourly limits, pause switch | `src/lib/repo/guards.ts` |
 | Per-agent trigger settings and the webhook test | `src/lib/repo/agent-triggers.ts` |
+| Sign out everywhere (the stored cut-off) | `src/lib/repo/sessions.ts`, checked by `requireOwner` in every page |
+| Agent keys: history and end dates, and the request limit | `src/lib/repo/actors.ts`, `src/lib/repo/request-limit.ts` |
+| Nightly cleanup of unfinished uploads (noted in `pending_uploads`) | `removeUnfinishedUploads` in `src/lib/repo/files.ts`, `src/app/api/cron/uploads` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
+| Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
+| Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
+| Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
+| Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 
@@ -116,6 +125,7 @@ npm ci
 cp .env.example .env.local
 set -a; . ./.env.local; set +a   # the migrate script doesn't read .env.local itself
 npm run migrate
+npm run seed                     # optional: a made-up workspace to look at instead of empty screens
 npm run dev                      # http://localhost:3000, password is in .env.local
 ```
 
@@ -129,6 +139,7 @@ npx next build        # e2e tests the last build, so rebuild after every change
 npx playwright test
 ```
 
+- `npm run seed` only works on a database on this computer, and refuses one that is already in use unless you add `-- --force`, which adds the demo data next to what is there (stop `npm run dev` first). To start over, drop the database and create it again.
 - `npm run build` also runs migrations on whatever database is configured. Use `npx next build` for tests.
 - First time on your own machine: `npx playwright install chromium webkit`.
 - In a Claude cloud container, don't install browsers. Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium E2E_SKIP_WEBKIT=1 npx playwright test`. WebKit isn't available there, so CI covers the iPhone tests. Check that CI is green before you call the task done.

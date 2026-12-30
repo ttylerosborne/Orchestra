@@ -1,5 +1,6 @@
 import { AnsweredRequests, OpenRequests } from "@/components/Requests";
 import { KeepFresh } from "@/components/UnreadReplies";
+import { requireOwner } from "@/lib/auth";
 import { listRequests, recentAnswers, resolveRefs, unreadSummary } from "@/lib/repo";
 import { KIND_LABEL } from "@/lib/request-text";
 import { REQUEST_KINDS } from "@/lib/schemas";
@@ -9,6 +10,7 @@ export const metadata = { title: "Needs me" };
 const MAX_SHOWN = 200;
 
 export default async function NeedsMePage() {
+  await requireOwner();
   // The summary first: a question that arrives in between then makes the page load again, instead of being missed.
   const { open_requests, newest_request } = await unreadSummary();
   const [{ rows: open }, answered] = await Promise.all([listRequests({ statuses: ["open"], limit: MAX_SHOWN }), recentAnswers()]);

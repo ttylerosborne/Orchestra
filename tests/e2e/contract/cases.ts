@@ -19,6 +19,11 @@ export const cases: Cases = {
     },
   },
   "GET /api/v1/usage": { call: () => ({}) },
+  "GET /api/v1/health": { call: () => ({}) },
+  "GET /api/v1/errors": {
+    call: () => ({ query: { from: "everyone", limit: "5" } }),
+    invalid: [{ query: { from: "tyler" } }, { query: { cursor: "page 2" } }, { query: { limit: "201" } }],
+  },
 
   "GET /api/v1/lists": {
     call: async (make) => {
