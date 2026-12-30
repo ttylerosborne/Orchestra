@@ -85,6 +85,37 @@ export function parseRefs(markdown: string): Ref[] {
   return [...refs.values()];
 }
 
+/**
+ * For text that comes from another system, where #12 is something else than task 12 here. Puts an invisible character
+ * (a word joiner) after the # so it reads the same but links to nothing. The same for [[task:12]] and [[doc:12]].
+ */
+export function unlinkNumbers(markdown: string): string {
+  if ((!markdown.includes("#") && !markdown.includes("[[")) || isTooSlow(markdown)) return markdown;
+  let tree: Root;
+  try {
+    // The step that turns bare email addresses into links is left out, because the text around them would lose its place.
+    const extensions = gfmFromMarkdown().map((e) => ({ ...e, transforms: [] }));
+    tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [extensions] });
+  } catch {
+    return markdown; // parseRefs finds nothing in it either
+  }
+  const at: number[] = []; // where to put the invisible character
+  const queue: Nodes[] = [tree];
+  while (queue.length) {
+    const node = queue.pop()!;
+    if (node.type === "text" && node.position) {
+      const start = node.position.start.offset!;
+      const text = markdown.slice(start, node.position.end.offset!);
+      for (const f of findRefs(text).filter((f) => /^\d+$/.test(f.ref.value))) {
+        at.push(start + f.start + 1);
+        // [[task:#12]] has a # of its own, which would count by itself once the brackets don't.
+        if (!f.short && text.slice(f.start, f.end).includes("#")) at.push(start + text.indexOf("#", f.start) + 1);
+      }
+    } else if ("children" in node && !isLink(node)) queue.push(...node.children);
+  }
+  return at.sort((a, b) => b - a).reduce((text, i) => `${text.slice(0, i)}\u2060${text.slice(i)}`, markdown);
+}
+
 export const refHref = (t: Pick<RefTarget, "type" | "id">) => (t.type === "task" ? `/tasks/${t.id}` : `/docs/${t.id}`);
 
 /** Remark plugin that turns references into links. One that points at nothing stays as it was typed. */

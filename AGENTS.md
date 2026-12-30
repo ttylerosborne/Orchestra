@@ -99,6 +99,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
 | Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
 | Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |
+| ClickUp import (`npm run import:clickup`): reading the backup, converting, deciding, and writing | `scripts/import`, `src/lib/repo/import.ts`, rules in `docs/import/mapping.md` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 
