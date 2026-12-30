@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { parseRefs, unlinkNumbers } from "@/lib/refs";
 import type { Imported } from "@/lib/repo";
 import type { Backup } from "../../scripts/import/backup";
-import { closeFence, fieldText, splitText, toDue, toMarkdown, toStatus } from "../../scripts/import/convert";
-import { choicesSchema, planImport } from "../../scripts/import/plan";
+import { closeFence, fieldText, MAX_COMMENT, splitText, toComments, toDue, toMarkdown, toStatus } from "../../scripts/import/convert";
+import { choicesSchema, planImport, type Plan } from "../../scripts/import/plan";
 import { hasSecrets, secretsIn } from "../../scripts/import/secrets";
-import { fakeTask, HELPER, SAM } from "../e2e/clickup-backup";
+import { fakeComment, fakeTask, HELPER, NEIGHBOR, SAM } from "../e2e/clickup-backup";
 
 describe("statuses", () => {
   test.each([
@@ -100,6 +101,22 @@ test("closes a code block that was left open", () => {
   expect(closeFence("```js\nx")).toBe("```js\nx\n```");
   expect(closeFence("~~~\n```\n~~~")).toBe("~~~\n```\n~~~");
   expect(closeFence("plain")).toBe("plain");
+  expect(closeFence("a <b>\n\n<!-- hidden")).toBe("a <b>\n\n<!-- hidden\n-->");
+});
+
+test.each(["- ```sh\n  npm ci\n  ```\n- done", "> ```\n> x\n> ```", "- ```\n  never closed", "<!-- a --> b", "    ```"])("leaves alone what ends by itself: %j", (text) => {
+  expect(closeFence(text)).toBe(text);
+  expect(parseRefs(`${text}\n\n- Waits for: #12`)).toEqual([{ type: "task", value: "12" }]);
+});
+
+test("a long comment that is split inside a code block stays code, and none of its numbers link", () => {
+  for (const [before, after] of [["", ""], ["- ", ""], ["", "\n\nSee #7"]]) {
+    const parts = toComments(unlinkNumbers(`${before}\`\`\`\n${"x = 1 #12\n".repeat(4500)}\`\`\`${after}`));
+    expect(parts.length).toBeGreaterThan(2);
+    expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(MAX_COMMENT);
+    expect(parts.flatMap(parseRefs)).toEqual([]);
+    if (!before) expect(parts.every((p) => p.startsWith("```\n"))).toBe(true);
+  }
 });
 
 test("splits long text without losing any or cutting a character in half", () => {
@@ -133,6 +150,20 @@ describe("secrets", () => {
   it("reads text that was split into pieces, and skips ClickUp's own ids", () => {
     expect(hasSecrets({ comment: [{ text: "Password: ", attributes: { bold: true } }, { text: "beans4ever" }] })).toBe(true);
     expect(hasSecrets({ id: "4111111111111111", text: "pin: 4111111111111111" })).toBe(false);
+  });
+
+  it("reads the name of a custom field together with its value", () => {
+    const field = (name: string, value: unknown) => ({ custom_fields: [{ name, type: "short_text", value }] });
+    expect(hasSecrets(field("Password", "beans4ever"))).toBe(true);
+    expect(hasSecrets(field("Door PIN:", 48213))).toBe(true);
+    expect(hasSecrets(field("Password", "[removed, see password manager]"))).toBe(false);
+    expect(hasSecrets(field("Agent/Owner", "Helper"))).toBe(false);
+  });
+
+  it("finds a login or key in a web address, and lets ordinary addresses and ids through", () => {
+    expect(hasSecrets({ bookmark: { url: "https://bob:hunter22@example.com/" } })).toBe(true);
+    expect(hasSecrets({ url: `https://example.com/ghp_${"a".repeat(36)}` })).toBe(true);
+    expect(hasSecrets({ url: "https://app.clickup.com/t/86abc123", id: "123-45-6789", hash: "4111111111111111" })).toBe(false);
   });
 });
 
@@ -169,6 +200,95 @@ describe("the plan", () => {
     expect(plan.tasks.create[0].notes_md.length).toBeLessThanOrEqual(100_000);
     expect(plan.tasks.create[0].notes_md).toContain("[Open in ClickUp]");
     expect([...plan.notes.keys()]).toContain("Notes longer than Orchestra takes, so cut off");
+  });
+
+  describe("on a second run", () => {
+    type Lists = Record<string, object[]>;
+    const two = (lists: Lists) => {
+      const all = Object.entries(lists).map(([id, tasks]) => ({ id, name: `List ${id}`, tasks }));
+      return { manifest: { lists: all.map((l) => ({ ...l, folder: null, tasks: l.tasks.length, comments: 0, replies: 0 })), failures: [] }, lists: all } as unknown as Backup;
+    };
+    const pick = (more: object = {}, people: object = { "101": "me", "103": "other" }) =>
+      choicesSchema.parse({ lists: { "900": { do: "import" }, "901": { do: "import" }, ...more }, people });
+    const make = (id: string, more: object = {}) => ({ ...fakeTask("900", id, `Task ${id}`), date_created: 1, date_updated: 2, ...more });
+    const md5 = (s: string) => createHash("md5").update(s).digest("hex");
+    const first = (backup: Backup, c = pick()) => planImport(backup, c, empty, Array.from({ length: 20 }, (_, i) => i + 1));
+    /** What Orchestra would hold after a first import. */
+    const after = (plan: Plan, deleted: string[] = []): Imported => ({
+      lists: plan.lists.create.map((l) => ({ ...l, edited: false })),
+      tasks: plan.tasks.create.map((t) => ({ ...t, creator: t.by, edited: false, deleted: deleted.includes(t.source_id), has_own_subtasks: false })),
+      comments: plan.comments.map((c) => ({ source_id: c.source_id, body_hash: md5(c.body_md) })),
+      actors: [],
+      own_lists: [],
+    });
+    const idOf = (now: Imported, id: string) => now.tasks.find((t) => t.source_id === id)!.id;
+
+    it("doesn't move a task under one that was deleted in Orchestra", () => {
+      const now = after(first(two({ "900": [make("d"), make("t")] })), ["d"]);
+      const plan = planImport(two({ "900": [make("d"), make("t", { parent: "d" })] }), pick(), now, []);
+      expect(plan.tasks.update).toEqual([]);
+      expect(plan.notes.get("Moved in ClickUp under a task that was deleted in Orchestra, so left alone")).toEqual(["t: Task t"]);
+    });
+
+    it("doesn't make a task a subtask while it keeps subtasks of its own", () => {
+      const now = after(first(two({ "900": [make("t"), make("s", { parent: "t" }), make("d")] })));
+      const gone = planImport(two({ "900": [make("t", { parent: "d" }), make("d")] }), pick(), now, []);
+      expect(gone.tasks.update).toEqual([]);
+      expect([...gone.notes.keys()]).toContain("Became a subtask in ClickUp but has subtasks that stay in Orchestra, so left alone");
+      // When the subtask comes along, both move.
+      const along = planImport(two({ "900": [make("t", { parent: "d" }), make("s", { parent: "t" }), make("d")] }), pick(), now, []);
+      expect(along.tasks.update.map((u) => u.task.parent_id)).toEqual([idOf(now, "d"), idOf(now, "d")]);
+    });
+
+    it("gives no number to a task that is left out, and doesn't link to it", () => {
+      const now = after(first(two({ "900": [make("d"), make("t")] })), ["d"]);
+      const next = two({ "900": [make("d"), make("t", { linked_tasks: [{ task_id: "t", link_id: "n" }] }), make("n", { parent: "d" }), make("m", { date_created: 5 })] });
+      expect(planImport(next, pick(), now, []).tasks.create.map((t) => t.source_id)).toEqual(["m"]);
+      const plan = planImport(next, pick(), now, [77]);
+      expect(plan.tasks.create).toMatchObject([{ source_id: "m", number: 77 }]);
+      expect(plan.tasks.update[0].task.notes_md).toContain('- Linked to: "Task n", which wasn\'t imported');
+    });
+
+    it("keeps subtasks and links of a task whose list is skipped from now on, or is gone from the backup", () => {
+      const lists = { "901": [make("p")], "900": [make("s", { parent: "p" }), make("t", { linked_tasks: [{ task_id: "t", link_id: "p" }] })] };
+      const now = after(first(two(lists)));
+      const skipped = planImport(two(lists), pick({ "901": { do: "skip" } }), now, []);
+      const gone = planImport(two({ ...lists, "901": [] }), pick(), now, []);
+      for (const plan of [skipped, gone]) {
+        expect(plan.tasks.update).toEqual([]);
+        expect(plan.notes.get("Imported before but not in this import, so left alone")).toHaveLength(1);
+      }
+    });
+
+    it("leaves a comment as it was when it became too long in ClickUp, and finishes one that broke off halfway", () => {
+      const say = (text: string) => two({ "900": [make("t", { comments: [{ ...fakeComment("c", "2025-03-03T10:00:00Z", SAM, text), date: 5 }] })] });
+      const long = "word ".repeat(9000);
+      const edited = planImport(say(long), pick(), after(first(say("short"))), []);
+      expect(edited.comments).toEqual([]);
+      expect([...edited.notes.keys()]).toContain("Comments edited in ClickUp since the last import, so the first version stays");
+      const half = after(first(say(long)));
+      expect(half.comments).toHaveLength(3);
+      half.comments.pop();
+      expect(planImport(say(long), pick(), half, []).comments.map((c) => c.source_id)).toEqual(["c:3"]);
+    });
+
+    it("moves someone's tasks to their own handle when the choices file gives them one", () => {
+      const backup = two({ "900": [make("t", { creator: NEIGHBOR, comments: [{ ...fakeComment("c", "2025-03-03T10:00:00Z", NEIGHBOR, "hi"), date: 5 }] })] });
+      const now = after(first(backup));
+      expect(now.tasks[0]).toMatchObject({ creator: "clickup", notes_md: expect.stringContaining("Created by: Pat Neighbor") });
+      const plan = planImport(backup, pick({}, { "101": "me", "103": { handle: "pat", name: "Pat" } }), now, []);
+      expect(plan.tasks.update).toMatchObject([{ by: "pat" }]);
+      expect(plan.tasks.update[0].task.notes_md).not.toContain("Created by");
+      expect(plan.comments).toEqual([]);
+      expect([...plan.notes.keys()]).toContain("Comments whose author changed in the choices file, so they stay under the old one");
+      expect([...plan.notes.keys()]).not.toContain("Comments edited in ClickUp since the last import, so the first version stays");
+    });
+
+    it("treats Tyler's own handle in the choices file as him", () => {
+      const now = { ...after(first(two({ "900": [make("t")] }))), actors: [{ id: "1", handle: "sam", kind: "human" as const }] };
+      const plan = planImport(two({ "900": [make("t")] }), pick({}, { "101": { handle: "sam", name: "Sam" } }), now, []);
+      expect([plan.tasks.update, plan.people]).toEqual([[], []]);
+    });
   });
 
   it("refuses a choices file with a typo in it", () => {

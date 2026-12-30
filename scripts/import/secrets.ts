@@ -1,5 +1,6 @@
 // Looks for passwords and keys in a backup, so one that wasn't cleaned is never imported. These are the rules of
-// scripts/scrub.py in the private backup repo, which does the cleaning. Keep the two the same.
+// scripts/scrub.py in the private backup repo, which does the cleaning, and two more in walk() below: the name of a
+// custom field is read together with its value, and web addresses are checked for logins and keys.
 
 const LABEL =
   "(?:pass\\s?(?:word|code|phrase)|passwd|pwd|pw|pin(?:\\s?(?:code|number))?|api[ _-]?key|secret(?:[ _-]?key)?|" +
@@ -25,8 +26,8 @@ const TOKENS = [
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----/g,
   /(?<=:\/\/)[^\s/:@]+:[^\s/@]+(?=@)/g,
-  /\b\d{3}-\d{2}-\d{4}\b/g,
 ];
+const SSN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const QUERY = /[?&](?:token|authz_token|key|api_key|apikey|secret|password|sig|signature|access_token|code)=([^&\s"')\]>]{8,})/gi;
 const CARD = /(?<![\d.-])(?:\d[ -]?){12,18}\d(?![\d-])/g;
 const CARD_SHAPE = /^(?:4(?:\d{12}|\d{15}|\d{18})|(?:5[1-5]|2[2-7])\d{14}|3[47]\d{13}|3[068]\d{12}|6\d{15})$/;
@@ -44,16 +45,21 @@ function isCard(text: string): boolean {
   return sum % 10 === 0;
 }
 
+/** Keys and logins that can be told by their shape alone, whatever is around them. */
+function tokensIn(text: string): string[] {
+  return TOKENS.flatMap((rx) => [...text.matchAll(rx)].map(([found]) => found)).filter((found) => !found.includes("[removed, see password manager]"));
+}
+
 /** The secrets in one text. Never print these. */
 export function secretsIn(text: string): Set<string> {
-  const out = new Set<string>();
+  const out = new Set(tokensIn(text));
   for (const rx of [LABELLED, NEXT_LINE]) {
     for (const m of text.matchAll(rx)) {
       const value = m[1].replace(/[.;)]+$/, "");
       if (value.length >= 3 && !PLAIN.has(value.toLowerCase().replace(/^[():]+|[():]+$/g, "")) && !/^(?:\[removed|http|\{\{|<)/.test(value)) out.add(value);
     }
   }
-  for (const rx of TOKENS) for (const [found] of text.matchAll(rx)) if (!found.includes("[removed, see password manager]")) out.add(found);
+  for (const [found] of text.matchAll(SSN)) out.add(found);
   for (const m of text.matchAll(QUERY)) if (!m[1].startsWith("[removed")) out.add(m[1]);
   for (const [found] of text.matchAll(CARD)) if (isCard(found) && !/^1\d{12}$/.test(found)) out.add(found);
   return out;
@@ -61,24 +67,31 @@ export function secretsIn(text: string): Set<string> {
 
 const isStructural = (key: string, value: string) => ID_KEY.test(key) && !value.includes("?");
 
-function walk(node: unknown, key: string, texts: string[], ids: Set<string>) {
+type Found = { texts: string[]; ids: Set<string>; tokens: string[] };
+
+function walk(node: unknown, key: string, found: Found) {
   if (typeof node === "string") {
-    if (isStructural(key, node)) ids.add(node);
-    if (!isStructural(key, node) || /\s/.test(node)) texts.push(node);
+    if (isStructural(key, node)) {
+      found.ids.add(node);
+      found.tokens.push(...tokensIn(node));
+    }
+    if (!isStructural(key, node) || /\s/.test(node)) found.texts.push(node);
   } else if (Array.isArray(node)) {
     // Rich text comes in pieces ("Password: " in bold, then the value), so read the pieces joined up too.
     const joined = node.map((x) => (typeof x?.text === "string" ? x.text : typeof x?.insert === "string" ? x.insert : "")).join("");
-    if (joined) texts.push(joined);
-    for (const item of node) walk(item, key, texts, ids);
+    if (joined) found.texts.push(joined);
+    for (const item of node) walk(item, key, found);
   } else if (node && typeof node === "object") {
-    for (const [k, v] of Object.entries(node)) walk(v, k, texts, ids);
+    // A custom field has its label in one place and its value in another.
+    const { name, value } = node as { name?: unknown; value?: unknown };
+    if (typeof name === "string" && (typeof value === "string" || typeof value === "number")) found.texts.push(`${name.trim().replace(/[\s:?]+$/, "")}: ${value}`);
+    for (const [k, v] of Object.entries(node)) walk(v, k, found);
   }
 }
 
 /** Whether a file from the backup, already parsed, still has something in it that looks like a secret. */
 export function hasSecrets(json: unknown): boolean {
-  const texts: string[] = [];
-  const ids = new Set<string>();
-  walk(json, "", texts, ids);
-  return texts.some((text) => [...secretsIn(text)].some((found) => !ids.has(found)));
+  const found: Found = { texts: [], ids: new Set(), tokens: [] };
+  walk(json, "", found);
+  return found.tokens.length > 0 || found.texts.some((text) => [...secretsIn(text)].some((s) => !found.ids.has(s)));
 }

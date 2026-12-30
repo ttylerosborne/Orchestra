@@ -101,7 +101,7 @@ export async function readBackup(dir: string): Promise<Backup> {
   if (unclean.length) {
     const some = unclean.slice(0, 20).join("\n  ");
     throw new Error(
-      `${unclean.length} files still have something in them that looks like a password or key, so nothing is imported. Run scrub.py again.\n  ${some}${unclean.length > 20 ? "\n  ..." : ""}`,
+      `${unclean.length} files still have something in them that looks like a password or key, so nothing is imported. Run scrub.py again, and take out by hand what it leaves.\n  ${some}${unclean.length > 20 ? "\n  ..." : ""}`,
     );
   }
   return backup;

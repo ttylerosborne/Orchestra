@@ -30,10 +30,13 @@ Every imported list, task and comment keeps its ClickUp id (`source` and `source
 | Nothing changed | Nothing is written |
 | Changed in ClickUp only | The task is updated, and history shows the change |
 | Changed in Orchestra, by Tyler or an agent | It is left alone, whatever ClickUp says now, and the report lists it |
-| Deleted in Orchestra | It stays deleted, and so does anything new under it |
+| Changed in Orchestra while the import runs | The same: it is left alone, and the report lists it |
+| Deleted in Orchestra | It stays deleted. Anything new under it is left out, and a task that moved under it stays where it is |
+| Made a subtask in ClickUp, but it has subtasks that stay | It is left alone, because subtasks only go one level deep |
 | New comments in ClickUp | They are added |
 | A comment edited in ClickUp | The first version stays, because Orchestra has no history for comments |
-| Gone from the backup, or now skipped | It stays in Orchestra, and the report lists it |
+| Gone from the backup, or now skipped | It stays in Orchestra with its subtasks and links, and the report lists it |
+| Someone gets their own handle in the choices file | Their tasks move to it. Their comments stay under "From ClickUp", with their name |
 
 ## The choices file
 

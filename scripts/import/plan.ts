@@ -6,7 +6,7 @@ import { parseRefs, unlinkNumbers, type Ref } from "../../src/lib/refs";
 import type { Imported, ImportList, ImportTask, NewImportComment, NewImportTask } from "../../src/lib/repo";
 import { STATUSES } from "../../src/lib/schemas";
 import type { Backup, ClickUpComment, ClickUpTask, ClickUpUser } from "./backup";
-import { clean, closeFence, fieldText, MAX_COMMENT, MAX_NOTES, oneLine, splitText, toDue, toMarkdown, toNotes, toPriority, toStatus } from "./convert";
+import { clean, closeFence, fieldText, MAX_NOTES, oneLine, toComments, toDue, toMarkdown, toNotes, toPriority, toStatus } from "./convert";
 
 export const SOURCE = "clickup";
 /** Stands in for everyone the choices file calls "other". */
@@ -31,7 +31,7 @@ export type Plan = {
   blockers: string[];
   people: { handle: string; name: string }[];
   lists: { create: ImportList[]; update: ImportList[] };
-  tasks: { create: NewTask[]; update: { task: ImportTask; refs: Ref[] }[] };
+  tasks: { create: NewTask[]; update: { task: ImportTask; by: string; refs: Ref[] }[] };
   comments: NewComment[];
   /** One line per list, for the report. */
   perList: { name: string; does: string; tasks: Record<Kept, number>; comments: number }[];
@@ -90,7 +90,8 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
   /** Whose name something goes under. Only right for people the choices file knows, and the import stops at anyone else. */
   const by = (u: ClickUpUser): string => {
     const who = u && isKnown(u) ? choices.people[u.id] : "other";
-    return who === "me" ? "me" : who === "other" ? OTHER.handle : who.handle;
+    const handle = who === "me" ? "me" : who === "other" ? OTHER.handle : who.handle;
+    return now.actors.some((a) => a.kind === "human" && a.handle === handle) ? "me" : handle;
   };
   const isOther = (u: ClickUpUser) => by(u) === OTHER.handle;
 
@@ -116,27 +117,37 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
     }
   }
   for (const [id, { name, count }] of unknown) plan.blockers.push(`${name} (${id}) wrote ${count} things and isn't under people in the choices file`);
-  /** Everything above a task, nearest first. */
-  const above = (t: ClickUpTask): ClickUpTask[] => {
-    const chain: ClickUpTask[] = [];
-    for (let p = t.parent; p; ) {
-      const parent = all.get(p);
-      if (!parent || parent === t || chain.includes(parent)) break;
-      chain.push(parent);
-      p = parent.parent;
-    }
+
+  // What an earlier import made counts as well, even when it is skipped or gone from the backup now.
+  const oldTasks = new Map(now.tasks.map((t) => [t.source_id, t]));
+  const sourceIds = new Map(now.tasks.map((t) => [t.id, t.source_id]));
+  for (const t of now.tasks) if (!chosen.has(t.source_id)) note("Imported before but not in this import, so left alone", `#${t.number} (${t.source_id})`);
+  const isHere = (id: string) => chosen.has(id) || oldTasks.has(id);
+  const titleOf = (id: string) => all.get(id)?.name ?? oldTasks.get(id)?.title ?? id;
+  const parentOf = (id: string) => (all.has(id) ? all.get(id)!.parent : sourceIds.get(oldTasks.get(id)?.parent_id ?? ""));
+  /** The ids of everything above a task, nearest first. */
+  const above = (t: ClickUpTask): string[] => {
+    const chain: string[] = [];
+    for (let p = t.parent; p && p !== t.id && !chain.includes(p) && (all.has(p) || oldTasks.has(p)); p = parentOf(p)) chain.push(p);
     return chain;
   };
-  const topOf = (t: ClickUpTask) => above(t).findLast((p) => chosen.has(p.id));
-
-  const oldTasks = new Map(now.tasks.map((t) => [t.source_id, t]));
-  for (const t of now.tasks) if (!chosen.has(t.source_id)) note("Imported before but not in this import, so left alone", `#${t.number} (${t.source_id})`);
+  const topOf = (t: ClickUpTask) => above(t).findLast(isHere);
+  /** New, but under something that was deleted in Orchestra. Known up front, so nothing links to a task that won't be there. */
+  const leftOut = new Set([...chosen.values()].filter(({ t }) => !oldTasks.has(t.id) && above(t).some((p) => oldTasks.get(p)?.deleted)).map(({ t }) => t.id));
+  /** Subtasks from an earlier import that this one won't move, so their parent has to stay a normal task. */
+  const keepsSubtasks = new Set(
+    now.tasks
+      .filter((s) => s.parent_id && !s.deleted)
+      .filter((s) => !chosen.has(s.source_id) || oldTasks.get(topOf(chosen.get(s.source_id)!.t) ?? "")?.deleted)
+      .map((s) => s.parent_id),
+  );
 
   // Oldest first, so the numbers follow the order things were made in. Every id and number is known before any text is written.
   const inOrder = [...chosen.values()].sort((a, b) => a.t.date_created - b.t.date_created || (a.t.id < b.t.id ? -1 : 1));
   const ids = new Map<string, { id: string; number: number }>();
   const numbers = [...reserve];
   for (const { t } of inOrder) {
+    if (leftOut.has(t.id)) continue;
     const old = oldTasks.get(t.id);
     ids.set(t.id, old ? { id: old.id, number: old.number } : { id: randomUUID(), number: numbers.shift() ?? 0 });
   }
@@ -147,13 +158,14 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
   }
 
   const describe = (id: string) => {
-    if (ids.has(id)) return `#${ids.get(id)!.number}`;
+    const here = ids.get(id) ?? oldTasks.get(id);
+    if (here) return `#${here.number}`;
     const t = all.get(id);
     return t ? `"${unlinkNumbers(oneLine(t.name))}", which wasn't imported` : `a task that wasn't imported (https://app.clickup.com/t/${id})`;
   };
 
   /** What ClickUp knew that Orchestra has no place for, as a short list under the notes. */
-  const details = (t: ClickUpTask, home: string, top: ClickUpTask | undefined, statusNote: string | null) => {
+  const details = (t: ClickUpTask, home: string, top: string | undefined, statusNote: string | null) => {
     const lines: string[] = [];
     const add = (label: string, value: string) => lines.push(`- ${label}: ${value}`);
     const text = (s: string) => unlinkNumbers(oneLine(s));
@@ -161,7 +173,7 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
     if (t.archived) add("Archived", "yes");
     const chain = above(t);
     const between = top ? chain.slice(0, chain.indexOf(top)) : chain;
-    if (between.length) add("Was under", between.reverse().map((p) => text(p.name)).join(" > "));
+    if (between.length) add("Was under", between.reverse().map((p) => text(titleOf(p))).join(" > "));
     else if (t.parent && !top) add("Was under", describe(t.parent));
     if (isOther(t.creator)) add("Created by", text(nameOf(t.creator)));
     if (t.assignees.some((a) => choices.people[a.id] !== "me")) add("Assigned to", t.assignees.map((a) => text(nameOf(a))).join(", "));
@@ -190,27 +202,26 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
   };
 
   // Tasks. The ones without a parent first, because a subtask lives in whatever list its parent ends up in.
-  const final = new Map<string, { id: string; list_id: string; parent_id: string | null; deleted: boolean }>();
+  const final = new Map<string, { id: string; list_id: string; parent_id: string | null; deleted: boolean }>(now.tasks.filter((t) => !chosen.has(t.source_id)).map((t) => [t.source_id, t]));
   const counts = new Map(wanted.map((l) => [l.id, { create: 0, update: 0, same: 0, kept: 0 } as Record<Kept, number>]));
   for (const { t, home } of [...inOrder.filter((x) => !topOf(x.t)), ...inOrder.filter((x) => topOf(x.t))]) {
     const old = oldTasks.get(t.id);
     const count = (k: Kept) => counts.get(home)![k]++;
     const label = `${t.id}: ${oneLine(t.name)}`;
-    const { id, number } = ids.get(t.id)!;
     const top = topOf(t);
-    const parent = top && final.get(top.id);
-    if (old?.deleted) {
-      final.set(t.id, old);
-      note("Deleted in Orchestra, so not brought back", label);
-      count("kept");
-      continue;
-    }
-    if (parent?.deleted && !old) {
-      final.set(t.id, { id, list_id: parent.list_id, parent_id: parent.id, deleted: true });
+    const parent = top === undefined ? undefined : final.get(top);
+    if (leftOut.has(t.id)) {
       note("New in ClickUp under a task that was deleted in Orchestra, so left out", label);
       count("kept");
       continue;
     }
+    if (old?.deleted || (old && parent?.deleted)) {
+      final.set(t.id, old);
+      note(old.deleted ? "Deleted in Orchestra, so not brought back" : "Moved in ClickUp under a task that was deleted in Orchestra, so left alone", label);
+      count("kept");
+      continue;
+    }
+    const { id, number } = ids.get(t.id)!;
     // Someone made the parent a subtask in Orchestra, and subtasks only go one level deep.
     const tooDeep = Boolean(parent?.parent_id);
     if (tooDeep) note("Its parent became a subtask in Orchestra, so this is a normal task", label);
@@ -219,7 +230,7 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
     const chain = above(t);
     if (top && chain.indexOf(top) > 0) note("Deeper than one level, so moved up. The notes say where it was", label);
     if (t.parent && !top) note("Its parent isn't imported, so this is a normal task", label);
-    if (parentRow && home !== chosen.get(top!.id)!.home) note("Moved to its parent's list, because subtasks live there", label);
+    if (parentRow && parentRow.list_id !== listIds.get(home)) note("Moved to its parent's list, because subtasks live there", label);
 
     const status = toStatus(t.status, choices.statuses);
     if (status.guessed) note(`Status "${t.status.status}" isn't in the mapping, so it became "${status.status}"`, label);
@@ -232,7 +243,11 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
     let notes = [title.length > 500 && `**${unlinkNumbers(title)}**`, toNotes(t)].filter(Boolean).join("\n\n");
     const room = MAX_NOTES - tail.length - 100;
     if (notes.length > room) {
-      notes = closeFence(`${notes.slice(0, Math.max(room, 0)).toWellFormed()}\n\n(Cut off here. The rest is in the ClickUp backup.)`);
+      // Cutting can turn what was code into plain text, so the numbers in it are looked at again.
+      const cut = (at: number) => `${unlinkNumbers(closeFence(notes.slice(0, at).toWellFormed()))}\n\n(Cut off here. The rest is in the ClickUp backup.)`;
+      let at = Math.max(room, 0);
+      while (at && cut(at).length > room + 100) at = Math.floor(at * 0.9);
+      notes = cut(at);
       note("Notes longer than Orchestra takes, so cut off", label);
     }
     const row: ImportTask = {
@@ -260,15 +275,15 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
       });
       final.set(t.id, { ...row, deleted: false });
       count("create");
-    } else if (sameTask(old, row)) {
+    } else if (sameTask(old, row) && old.creator === by(t.creator)) {
       final.set(t.id, old);
       count("same");
-    } else if (old.edited || (row.parent_id && old.has_own_subtasks)) {
+    } else if (old.edited || (row.parent_id && (old.has_own_subtasks || keepsSubtasks.has(old.id)))) {
       final.set(t.id, old);
-      note("Changed in Orchestra since the last import, so left alone", `#${old.number} ${oneLine(old.title)}`);
+      note(old.edited ? "Changed in Orchestra since the last import, so left alone" : "Became a subtask in ClickUp but has subtasks that stay in Orchestra, so left alone", `#${old.number} ${oneLine(old.title)}`);
       count("kept");
     } else {
-      plan.tasks.update.push({ task: row, refs: parseRefs(row.notes_md) });
+      plan.tasks.update.push({ task: row, by: by(t.creator), refs: parseRefs(row.notes_md) });
       final.set(t.id, { ...row, deleted: false });
       count("update");
     }
@@ -283,23 +298,35 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
     seen.add(c.id);
     const body = textOf(c);
     if (!body) return note("Comments with no text in them, so left out", `${c.id} on ${t.id}`);
-    const start = [
-      isOther(c.user) && `**${unlinkNumbers(nameOf(c.user))}** wrote:`,
-      answers && `> Reply to ${unlinkNumbers(nameOf(answers.user))}: ${unlinkNumbers(shorten(oneLine(answers.comment_text || textOf(answers))))}`,
-    ].filter(Boolean);
-    const parts = splitText([...start, closeFence(body)].join("\n\n"), MAX_COMMENT - 100).map(closeFence);
+    const write = (named: boolean) =>
+      toComments(
+        [
+          named && `**${unlinkNumbers(nameOf(c.user))}** wrote:`,
+          answers && `> Reply to ${unlinkNumbers(nameOf(answers.user))}: ${unlinkNumbers(shorten(oneLine(answers.comment_text || textOf(answers))))}`,
+          body,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      );
+    const parts = write(isOther(c.user));
     if (parts.length > 1) note("Comments longer than Orchestra takes, so split up", `${c.id} on ${t.id}`);
+    const idOf = (i: number) => (i ? `${c.id}:${i + 1}` : c.id);
+    // Comments can't be edited here, so there would be no history of a change. A part that is missing is one that an
+    // import that broke off didn't get to, unless the parts that are here have changed.
+    const isSame = (parts: string[]) => !oldComments.has(idOf(parts.length)) && parts.every((p, i) => (oldComments.get(idOf(i)) ?? md5(p)) === md5(p));
+    if (oldComments.has(c.id) && !isSame(parts)) {
+      const moved = isSame(write(!isOther(c.user)));
+      note(moved ? "Comments whose author changed in the choices file, so they stay under the old one" : "Comments edited in ClickUp since the last import, so the first version stays", `${c.id} on ${t.id}`);
+      return;
+    }
     parts.forEach((part, i) => {
-      const source_id = i ? `${c.id}:${i + 1}` : c.id;
-      const hash = oldComments.get(source_id);
-      // Comments can't be edited here, so there would be no history of a change.
-      if (hash !== undefined) return hash === md5(part) || note("Comments edited in ClickUp since the last import, so the first version stays", `${c.id} on ${t.id}`);
-      plan.comments.push({ id: randomUUID(), source_id, task_id: ids.get(t.id)!.id, by: by(c.user), body_md: part, created_at: new Date(c.date + i), refs: parseRefs(part) });
+      if (oldComments.has(idOf(i))) return;
+      plan.comments.push({ id: randomUUID(), source_id: idOf(i), task_id: ids.get(t.id)!.id, by: by(c.user), body_md: part, created_at: new Date(c.date + i), refs: parseRefs(part) });
       added.set(home, (added.get(home) ?? 0) + 1);
     });
   };
   for (const { t, home } of inOrder) {
-    if (final.get(t.id)!.deleted) continue;
+    if (final.get(t.id)?.deleted ?? true) continue;
     for (const c of t.comments) {
       addComment(t, home, c);
       for (const r of c.replies) addComment(t, home, r, c);
@@ -316,10 +343,3 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
 
 const textOf = (c: ClickUpComment) => unlinkNumbers(clean(toMarkdown(c.comment).trim() || c.comment_text || "").trim());
 const shorten = (s: string) => (s.length > 120 ? `${s.slice(0, 117).toWellFormed().trim()}...` : s);
-
-/** How many task numbers a first run needs. More than are used would leave gaps, so this counts exactly the new ones. */
-export function countNew(backup: Backup, choices: Choices, now: Imported): number {
-  const have = new Set(now.tasks.map((t) => t.source_id));
-  const ids = backup.lists.filter((l) => (choices.lists[l.id]?.do ?? "skip") !== "skip").flatMap((l) => l.tasks.map((t) => t.id));
-  return new Set(ids.filter((id) => !have.has(id))).size;
-}

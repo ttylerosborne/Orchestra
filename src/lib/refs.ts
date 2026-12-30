@@ -65,6 +65,32 @@ function isTooSlow(markdown: string): boolean {
   return cost > 300;
 }
 
+/**
+ * What it takes to close a code block, HTML comment or HTML block that some markdown leaves open at its end, or null.
+ * One inside a list or quote doesn't count, because it ends where the list or quote does.
+ */
+export function openBlock(markdown: string): string | null {
+  if (!/`{3}|~{3}|<(?:!--|pre|script|style|textarea)/i.test(markdown) || isTooSlow(markdown)) return null;
+  let last: RootContent | undefined;
+  try {
+    last = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }).children.at(-1);
+  } catch {
+    return null;
+  }
+  if (!last?.position) return null;
+  const source = markdown.slice(last.position.start.offset, last.position.end.offset);
+  if (last.type === "html") {
+    const tag = /^<(pre|script|style|textarea)\b/i.exec(source)?.[1];
+    const end = tag ? `</${tag}>` : source.startsWith("<!--") ? "-->" : null;
+    return end && !source.toLowerCase().includes(end.toLowerCase()) ? end : null;
+  }
+  const fence = last.type === "code" ? /^(?:`{3,}|~{3,})/.exec(source)?.[0] : undefined;
+  if (!fence) return null; // an indented block has no fence and ends by itself
+  const [, ...lines] = source.split("\n");
+  const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+  return lines.length && closing.test(lines.at(-1)!) ? null : fence;
+}
+
 /** Every reference in some markdown, once each, in order. Reads it the way <Markdown> does, so both agree. */
 export function parseRefs(markdown: string): Ref[] {
   if (!markdown.includes("#") && !markdown.includes("[[")) return [];

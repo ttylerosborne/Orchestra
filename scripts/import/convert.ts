@@ -1,6 +1,6 @@
 // Turns ClickUp's values into Orchestra's. No database and no files, so all of it is easy to test.
 import { OWNER_TZ, todayInOwnerTz } from "../../src/lib/dates";
-import { unlinkNumbers } from "../../src/lib/refs";
+import { openBlock, unlinkNumbers } from "../../src/lib/refs";
 import type { Priority, Status } from "../../src/lib/schemas";
 import { PRIORITIES } from "../../src/lib/schemas";
 import type { ClickUpTask, Run } from "./backup";
@@ -55,14 +55,8 @@ export const oneLine = (s: string) => clean(s).replace(/\s+/g, " ").trim();
 
 /** Closes a code block that was left open, or it would swallow whatever comes after. */
 export function closeFence(markdown: string): string {
-  let open: string | null = null;
-  for (const line of markdown.split("\n")) {
-    const [, fence, rest] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-    if (!fence) continue;
-    if (!open) open = fence[0] === "`" && rest.includes("`") ? null : fence;
-    else if (fence[0] === open[0] && fence.length >= open.length && !rest.trim()) open = null;
-  }
-  return open ? `${markdown}\n${open}` : markdown;
+  const end = openBlock(markdown);
+  return end ? `${markdown}\n${end}` : markdown;
 }
 
 const attr = (a: Record<string, unknown>, key: string): unknown => {
@@ -228,4 +222,18 @@ export function splitText(text: string, max: number): string[] {
     rest = rest.slice(at).replace(/^\n+/, "");
   }
   return [...parts, rest].filter((p) => p.trim());
+}
+
+/** A text as comments that fit. A code block that is split goes on as code, and no part links to a number from ClickUp. */
+export function toComments(text: string, max = MAX_COMMENT): string[] {
+  for (let size = max - 100; ; size = Math.floor(size / 2)) {
+    let open: string | null = null;
+    const parts = splitText(text, size).map((part) => {
+      const whole: string = open && /^[`~]/.test(open) ? `${open}\n${part}` : part;
+      open = openBlock(whole);
+      // Splitting can turn what was code into plain text, so this has to look at each part by itself.
+      return unlinkNumbers(open ? `${whole}\n${open}` : whole);
+    });
+    if (size < 100 || parts.every((p) => p.length <= max)) return parts;
+  }
 }

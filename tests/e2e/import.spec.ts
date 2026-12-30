@@ -1,5 +1,5 @@
 // Runs the real import script against a database of its own, with an invented backup.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,11 +16,9 @@ const dir = mkdtempSync(path.join(tmpdir(), "clickup-import-"));
 const data = path.join(dir, "data");
 const choicesFile = path.join(dir, "choices.json");
 
+const envFor = (database: string) => ({ ...process.env, DATABASE_URL: database, DATABASE_URL_UNPOOLED: "", POSTGRES_URL_NON_POOLING: "", OWNER_NAME: "Sam", OWNER_TZ: "America/New_York" });
 function run(script: string[], database = IMPORT_DB) {
-  const { status, stdout, stderr } = spawnSync("node", script, {
-    encoding: "utf8",
-    env: { ...process.env, DATABASE_URL: database, DATABASE_URL_UNPOOLED: "", POSTGRES_URL_NON_POOLING: "", OWNER_NAME: "Sam", OWNER_TZ: "America/New_York" },
-  });
+  const { status, stdout, stderr } = spawnSync("node", script, { encoding: "utf8", env: envFor(database) });
   return { status, output: stdout + stderr };
 }
 function importBackup(backup: FakeBackup, args: string[] = [], choices: object = gardenChoices) {
@@ -193,6 +191,33 @@ test("a newer backup updates what changed, adds what is new, and leaves alone wh
   expect((await comments("g1")).map((c) => c.source_id)).toEqual(["c1", "c2", "r1", "c9"]);
   const [log] = await sql`select changes, via from activity_log where entity_id = ${bed.id} and changes ? 'status'`;
   expect(log).toMatchObject({ via: "system", changes: { status: { from: "doing", to: "done" } } });
+});
+
+test("an edit made while the import runs is not written over", async () => {
+  const next = gardenBackup();
+  next[0].tasks.find((t) => t.id === "g5")!.name = "Pick a sunny spot";
+  writeBackup(data, next);
+  writeFileSync(choicesFile, JSON.stringify(gardenChoices));
+  // Holds the task while the import has already read it, then saves an edit.
+  const other = postgres(IMPORT_DB, { max: 1, onnotice: () => {} });
+  const { number } = await task("g5");
+  let output = "";
+  let done: Promise<number | null>;
+  await other.begin(async (t) => {
+    await t`select set_config('orchestra.via', 'web', true)`;
+    await t`select 1 from tasks where source_id = 'g5' for update`;
+    const child = spawn("node", ["--import", "tsx", "scripts/import/index.ts", data, "--choices", choicesFile, "--write"], { env: envFor(IMPORT_DB) });
+    child.stdout.on("data", (d) => (output += d));
+    child.stderr.on("data", (d) => (output += d));
+    done = new Promise((resolve) => child.on("close", resolve));
+    await expect.poll(async () => (await sql`select 1 from pg_stat_activity where datname = ${name} and wait_event_type = 'Lock'`).length, { timeout: 20_000 }).toBe(1);
+    await t`update tasks set title = 'Pick a spot by the fence' where source_id = 'g5'`;
+  });
+  expect(await done!).toBe(0);
+  await other.end();
+  expect(output).toContain(`Changed in Orchestra while this ran, so left alone (1): #${number}`);
+  expect(output).toMatch(/Imported: 0 new tasks, \d+ updated/);
+  expect((await task("g5")).title).toBe("Pick a spot by the fence");
 });
 
 test.describe("refuses, and writes nothing,", () => {
