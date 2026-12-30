@@ -22,6 +22,32 @@ jobs:
       - run: npm run lint
       - run: npm run test:unit
 
+  # Backs up a filled database with the nightly backup's own scripts, restores it somewhere empty, and compares the two.
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The same two steps as backup.yml. pg_dump must be at least as new as the database.
+      - run: sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && sudo apt-get install -y postgresql-client-17
+      - run: echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - run: npm run test:backup
+
   # The tests in one job outgrew its 20 minutes, so they run in parallel parts, each with its own database.
   # To add a part, raise the count in every shard of that project. tests/unit/ci-parts.test.ts fails if a
   # project or a part is missing here, so no test can be left out by accident.

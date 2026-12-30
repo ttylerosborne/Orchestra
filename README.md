@@ -101,7 +101,7 @@ Tools: `search`, `list_tasks`, `get_task`, `create_task`, `update_task`, `add_co
 
 - `GET /api/health` needs no key and answers 200 or 503. It checks the database, its migrations, the last backup and stuck webhooks. The numbers are in Settings under Status, and at `GET /api/v1/health`.
 - `.github/workflows/health.yml` calls it four times a day, at the website address in the repository's About box. A failed run makes GitHub send an email. The calls also count as activity, so Supabase doesn't pause the free project (it does that after 7 days of low activity). GitHub turns schedules off in a public repository after 60 days without a commit.
-- A nightly backup reports itself by saving the time (like `2026-12-29T03:00:00Z`) as `last_backup_at` in the `server_settings` table. After that, a backup older than 36 hours fails the check.
+- A nightly backup keeps the last 30 encrypted copies of the database in a private repository, and restores each one to check it. When one is stored, its time is saved as `last_backup_at` in the `server_settings` table, and from then on a backup older than 36 hours fails the check. [docs/backups.md](docs/backups.md) has the setup and how to restore.
 - Settings has a page of recent errors: failed agent calls and broken screens from the last 30 days. Agents read their own at `GET /api/v1/errors`. What was typed or sent is never kept.
 
 ## Environment variables
@@ -134,6 +134,7 @@ npm run dev
 ```sh
 npm run test:unit                # Vitest
 npx next build && npm run test:e2e   # Playwright, needs a Postgres at E2E_DATABASE_URL
+npm run test:backup              # the restore drill, needs that Postgres, pg_dump and gpg
 ```
 
 Working on the code, as a person or an agent? `AGENTS.md` has the rules, a map of the repo, and the full setup, including cloud containers.

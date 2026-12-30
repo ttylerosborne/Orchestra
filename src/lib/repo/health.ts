@@ -3,7 +3,7 @@ import { judge, type Health } from "../health";
 
 /**
  * Throws when the database can't be reached.
- * The nightly backup (P0.7) records itself by setting last_backup_at in server_settings to the time, like 2026-12-29T03:00:00Z.
+ * The nightly backup (scripts/backup) records itself by setting last_backup_at in server_settings to the time, like 2026-12-29T03:00:00Z.
  */
 export async function getHealth(): Promise<Health> {
   const sql = db();
