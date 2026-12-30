@@ -15,6 +15,7 @@ import { ParentForm } from "@/components/ParentForm";
 import { QuickAdd } from "@/components/QuickAdd";
 import { SortableTasks } from "@/components/SortableTasks";
 import { CHIP_EMPTY, PRIORITY_STYLE, STATUS_STYLE } from "@/components/TaskRow";
+import { requireOwner } from "@/lib/auth";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { attachmentIds, getTask, listActivity, listBacklinks, listComments, listFiles, listLists, listRequestsAbout, listTasks, NotFoundError, resolveRefs, type Activity } from "@/lib/repo";
 import { describeRequest } from "@/lib/request-text";
@@ -54,6 +55,7 @@ function describe(a: Activity): string {
 }
 
 export default async function TaskPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireOwner();
   const { id } = await params;
   const task = await getTask(id).catch((e) => {
     if (e instanceof NotFoundError) notFound();

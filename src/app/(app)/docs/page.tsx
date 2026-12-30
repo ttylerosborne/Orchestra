@@ -1,11 +1,13 @@
 import { createDocAction } from "@/app/actions";
 import { DocRow } from "@/components/DocRow";
 import { GuideRow } from "@/components/GuideRow";
+import { requireOwner } from "@/lib/auth";
 import { getGuide, listDocs } from "@/lib/repo";
 
 export const metadata = { title: "Docs" };
 
 export default async function DocsPage() {
+  await requireOwner();
   const guide = await getGuide();
   const docs = (await listDocs()).filter((d) => d.id !== guide?.id);
   return (

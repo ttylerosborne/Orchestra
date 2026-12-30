@@ -2,7 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { BAD_TEXT, isBadText } from "./db";
-import { actorForApiKey, ConflictError, FileRefusedError, NotFoundError, RateLimitError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
+import { actorForApiKey, ConflictError, countRequest, FileRefusedError, NotFoundError, RateLimitError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -20,8 +20,9 @@ export function withAgent<C>(handler: Handler<C>) {
     const auth = req.headers.get("authorization") ?? "";
     const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
     const actor = await actorForApiKey(key);
-    if (!actor) return apiError(401, "unauthorized", "Missing, invalid or revoked API key. Send Authorization: Bearer <key>.");
+    if (!actor) return apiError(401, "unauthorized", "Missing, invalid, expired or revoked API key. Send Authorization: Bearer <key>.");
     try {
+      await countRequest(actor.id);
       return await handler(req, actor, ctx);
     } catch (e) {
       if (e instanceof ZodError) return apiError(400, "invalid_request", "Request body failed validation", e.issues);

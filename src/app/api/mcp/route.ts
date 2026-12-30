@@ -3,7 +3,7 @@
 import { createMcpHandler } from "mcp-handler";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
-import { actorForApiKey, ConflictError, getGuide, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
+import { actorForApiKey, ConflictError, countRequest, getGuide, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
 import { BAD_TEXT, isBadText } from "@/lib/db";
 import { mcpInstructions, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
 
@@ -63,8 +63,15 @@ async function handlerForNow() {
 
 function unauthorized() {
   return Response.json(
-    { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Missing, invalid or revoked API key. Send Authorization: Bearer <key>." } },
+    { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Missing, invalid, expired or revoked API key. Send Authorization: Bearer <key>." } },
     { status: 401, headers: { "www-authenticate": 'Bearer realm="orchestra"', "cache-control": "no-store" } },
+  );
+}
+
+function tooMany(e: RateLimitError) {
+  return Response.json(
+    { jsonrpc: "2.0", id: null, error: { code: -32029, message: e.message } },
+    { status: 429, headers: { "retry-after": String(e.retryAfterSeconds), "cache-control": "no-store" } },
   );
 }
 
@@ -80,6 +87,12 @@ async function mcp(req: Request): Promise<Response> {
   const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
   const actor = await actorForApiKey(key);
   if (!actor) return unauthorized();
+  try {
+    await countRequest(actor.id);
+  } catch (e) {
+    if (e instanceof RateLimitError) return tooMany(e);
+    throw e;
+  }
 
   // The key itself is not passed on, only who it belongs to.
   req.auth = { token: "", clientId: actor.handle, scopes: [], extra: { actor } };

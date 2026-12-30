@@ -7,6 +7,7 @@ import { Backlinks } from "@/components/Backlinks";
 import { DocEditor } from "@/components/DocEditor";
 import { Files } from "@/components/Files";
 import { Requests } from "@/components/Requests";
+import { requireOwner } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
 import { GUIDE_SUMMARY_MAX } from "@/lib/guide";
 import { getDoc, getGuide, listBacklinks, listDocHistory, listFiles, listLists, listRequestsAbout, NotFoundError, resolveRefs, type DocHistoryEntry } from "@/lib/repo";
@@ -26,6 +27,7 @@ function describe(h: DocHistoryEntry): string {
 }
 
 export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireOwner();
   const { id } = await params;
   const doc = await getDoc(id).catch((e) => {
     if (e instanceof NotFoundError) notFound();

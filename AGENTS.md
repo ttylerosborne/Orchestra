@@ -34,6 +34,7 @@ Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share t
 
 - **Data layer only.** All database access goes through `src/lib/repo`. Pages, server actions and API routes never run SQL. Import from `@/lib/repo`, not from the files inside it.
 - **One file per area.** A new area (docs, files, messages) gets its own file in `src/lib/repo` and in `src/lib/schemas`, plus a line in each `index.ts`. Don't add it to an existing area's file.
+- **Every page calls `requireOwner()` first**, before it loads anything. The layout's check doesn't run when you move between pages, and the proxy can't see "Sign out everywhere". A unit test fails if a page forgets.
 - **Actor and `via` on every write.** A function that writes user data takes the `Actor` and a `Via` (`web`, `api`, `mcp` or `system`), sets `updated_by` (or `author_id`), and runs inside `tx(via, ...)`.
 - **History comes from database triggers.** Every new table that holds user data needs a `log_activity('<entity>')` trigger in its migration. See the end of `db/migrations/001_init.sql`. Test updates as well as inserts.
 - **New kinds of data join the change feed.** `GET /api/v1/changes` is how agents and the iPhone app keep up. Add the new history entity to `CHANGE_TYPES` in `src/lib/schemas/changes.ts` and follow the type errors. A unit test fails if you forget. Write through `tx()`, which the feed relies on to not miss anything.
@@ -90,6 +91,9 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | The guide every agent gets when it connects (the live text is a doc) | `src/lib/guide.ts`, `src/lib/repo/guide.ts` |
 | Agent guard rails: hop limit, hourly limits, pause switch | `src/lib/repo/guards.ts` |
 | Per-agent trigger settings and the webhook test | `src/lib/repo/agent-triggers.ts` |
+| Sign out everywhere (the stored cut-off) | `src/lib/repo/sessions.ts`, checked by `requireOwner` in every page |
+| Agent keys: history and end dates, and the request limit | `src/lib/repo/actors.ts`, `src/lib/repo/request-limit.ts` |
+| Nightly cleanup of unfinished uploads (noted in `pending_uploads`) | `removeUnfinishedUploads` in `src/lib/repo/files.ts`, `src/app/api/cron/uploads` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |

@@ -1,5 +1,5 @@
 import { json, publicActor, withAgent } from "@/lib/api";
-import { getGuide } from "@/lib/repo";
+import { getGuide, REQUESTS_PER_MINUTE } from "@/lib/repo";
 import { LIST_COLORS } from "@/lib/schemas";
 
 export const GET = withAgent(async (_req, actor) => {
@@ -17,6 +17,7 @@ export const GET = withAgent(async (_req, actor) => {
     you: publicActor(actor),
     mcp: "POST /api/mcp is the same data as MCP tools (Streamable HTTP), with the same key",
     paging: "Lists that take a cursor return next_cursor. Send it back as cursor, with the same other parameters, until it is null",
+    limit: `${REQUESTS_PER_MINUTE} requests a minute, over REST and MCP together. After that you get 429, and Retry-After says how many seconds to wait`,
     endpoints: {
       "GET /api/v1": "This list, and the short version of the guide for agents",
       "GET /api/v1/openapi.json": "Every endpoint, parameter and response as OpenAPI 3.1, for tools that can read it",

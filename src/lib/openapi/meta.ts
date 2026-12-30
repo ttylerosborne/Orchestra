@@ -24,6 +24,7 @@ export const metaOperations = {
         you: actorSchema,
         mcp: z.string().describe("Where the MCP endpoint is, for agents that use tools instead of REST"),
         paging: z.string().describe("How to get the next page of a list"),
+        limit: z.string().describe("How many requests you may send"),
         endpoints: z.record(z.string(), z.string()),
         values: z.record(z.string(), z.array(z.string().nullable())),
       }),

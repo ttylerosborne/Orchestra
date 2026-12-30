@@ -10,12 +10,12 @@ const RESPONSE_TEXT: Record<number, string> = {
   204: "Done, nothing to return",
   302: "Go to the Location header",
   400: "Something in the request is wrong",
-  401: "Missing, invalid or revoked key",
+  401: "Missing, invalid, expired or revoked key",
   404: "Not found, or deleted",
   409: "It conflicts with how things are now. The message says how",
   413: "The file is too big",
   415: "Not a file type Orchestra takes",
-  429: "Too many in the last hour. Retry-After says how many seconds to wait",
+  429: "Over your limit of requests a minute, or of posts an hour. Retry-After says how many seconds to wait",
   500: "Something went wrong",
   503: "File storage isn't set up",
 };
@@ -32,7 +32,7 @@ const jsonContent = (name: string) => ({ "application/json": { schema: refTo(nam
 
 /** Every failure an operation can answer with. */
 export function errorStatuses(op: Operation): number[] {
-  const all = [401, 500, ...(op.errors ?? [])];
+  const all = [401, 429, 500, ...(op.errors ?? [])];
   if (op.ref) all.push(404);
   if (op.query || op.body) all.push(400);
   return [...new Set(all)].sort();
