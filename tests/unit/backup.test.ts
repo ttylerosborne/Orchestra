@@ -63,6 +63,10 @@ test("a copy that differs is caught, and one whose numbering moved on is not", (
 test("a pipe fails when any step in it fails, not only the last", async () => {
   const node = (code: string) => ({ command: process.execPath, args: ["-e", code] });
   await expect(pipe(node("console.log('half'); process.exit(3)"), node("process.stdin.resume()"))).rejects.toThrow("(3)");
+  // More than a pipe holds, into a step that stops without reading it: this must fail, not wait forever.
+  const flood = node("process.stdout.write('x'.repeat(5_000_000))");
+  await expect(pipe(flood, node("console.error('stopped early'); process.exit(4)"))).rejects.toThrow("stopped early");
+  await expect(pipe(flood, { command: "no-such-program", args: [] })).rejects.toThrow("could not start");
   await expect(pipe({ command: "no-such-program", args: [] })).rejects.toThrow("could not start");
   expect(await pipe(node("console.log('whole')"), node("process.stdin.pipe(process.stdout)"))).toBe("whole\n");
 });

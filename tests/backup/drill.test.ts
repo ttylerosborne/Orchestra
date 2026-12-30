@@ -125,14 +125,32 @@ describe("a backup", () => {
     expect(await tablesIn(NEW)).toBe(0);
   });
 
-  test("that was damaged is refused, and leaves nothing half restored", async () => {
+  test.each([
+    ["cut short", (bytes: Buffer) => bytes.subarray(0, bytes.length - 2000)],
+    // The data itself is all there, so only gpg's check at the very end can tell.
+    ["changed in its last bytes", (bytes: Buffer) => Buffer.from(bytes.map((b, i) => (i === bytes.length - 5 ? b ^ 1 : b)))],
+  ])("that was %s is refused, and leaves nothing half restored", async (_, damage) => {
     const dir = folder();
     expect(backup(dir).status).toBe(0);
     const file = path.join(dir, readdirSync(dir)[0]);
-    const bytes = readFileSync(file);
-    writeFileSync(file, bytes.subarray(0, bytes.length - 2000));
+    writeFileSync(file, damage(readFileSync(file)));
     expect(restore(file).status).toBe(1);
     expect(await tablesIn(NEW)).toBe(0);
+  });
+
+  test("is thrown away when the restored copy has the right rows with something else in them", () => {
+    const real = spawnSync("sh", ["-c", "command -v pg_restore"], { encoding: "utf8" }).stdout.trim();
+    const bin = folder();
+    writeFileSync(
+      path.join(bin, "pg_restore"),
+      `#!/bin/sh\n"${real}" "$@" || exit 1\n[ "$1" = --version ] || psql -qc "update lists set name = name || '!' where id = (select id from lists limit 1)"\n`,
+    );
+    chmodSync(path.join(bin, "pg_restore"), 0o755);
+    const dir = folder();
+    const { status, output } = backup(dir, { PATH: `${bin}:${process.env.PATH}` });
+    expect(status).toBe(1);
+    expect(output).toMatch(/doesn't match:\nactivity_log.*\nlists/);
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   test("never goes over a database that is in use", async () => {
@@ -233,6 +251,7 @@ else process.exit(9);
     expect(status).toBe(1);
     expect(output).toContain(says);
     expect(await saved()).toEqual([]);
+    if (existsSync(release)) expect(readdirSync(release), "a bad copy is not left behind").not.toContain(NAME);
     if (existsSync(release)) expect(readdirSync(release).filter((n) => n.startsWith("orchestra-202601"))).toHaveLength(35);
     else expect(env).toHaveProperty("FAKE_PRIVATE");
   });

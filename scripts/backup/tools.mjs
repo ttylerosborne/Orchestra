@@ -71,6 +71,8 @@ export async function pipe(...steps) {
     );
     // A step that stops early breaks the pipe into it. Its own exit code already says why.
     if (secret) child.stdio[3].on("error", () => {}).end(secret);
+    // When a step ends early, close the pipe into it, or the step before would wait forever to be read.
+    if (i) child.on("error", () => running[i - 1].stdout.destroy()).on("close", () => running[i - 1].stdout.destroy());
     if (i) running[i - 1].stdout.on("error", () => {}).pipe(child.stdin.on("error", () => {}));
     running.push(child);
   });
@@ -93,6 +95,8 @@ export async function withGpg(passphrase, work) {
     return await work({
       encrypt: (file) => gpg("--symmetric", "--cipher-algo", "AES256", "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--compress-algo", "none", "--output", file),
       decrypt: (file) => gpg("--decrypt", file),
+      /** Unlocks the whole file and throws the result away. Fails if anything in it was changed. */
+      check: (file) => gpg("--output", "/dev/null", "--decrypt", file),
     });
   } finally {
     await pipe({ command: "gpgconf", args: ["--homedir", home, "--kill", "all"] }).catch(() => {});

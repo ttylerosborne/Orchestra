@@ -37,7 +37,10 @@ run(async () => {
   const check = await mkdtemp(path.join(tmpdir(), "stored-"));
   try {
     await gh("release", "download", "backups", "--pattern", name, "--dir", check);
-    if ((await checksum(path.join(check, name))) !== (await checksum(path.join(folder, name)))) throw new Error("What GitHub stored is not what was sent.");
+    if ((await checksum(path.join(check, name))) !== (await checksum(path.join(folder, name)))) {
+      await gh("release", "delete-asset", "backups", name, "--yes"); // or it would look like the newest good one
+      throw new Error("What GitHub stored is not what was sent.");
+    }
   } finally {
     await rm(check, { recursive: true, force: true });
   }

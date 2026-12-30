@@ -6,7 +6,7 @@ Each night a GitHub workflow copies the live database, encrypts the copy with yo
 
 If a night fails, GitHub emails whoever last changed the schedule. And if no backup arrives for 36 hours, the health check fails too.
 
-**Not in the backup:** the contents of attached files. Those are in Supabase Storage, not in the database. A restored Orchestra lists them but can't open them if the storage is gone.
+**Not in the backup:** the contents of attached files. Those are in Supabase Storage, not in the database. A restored Orchestra lists them but can't open them until they are copied over (step 6 below). If the old Supabase project is gone, they are lost.
 
 ## Set it up once
 
@@ -38,7 +38,7 @@ If you change the database password in Supabase, change `BACKUP_DATABASE_URL` to
 
 ## Restore one
 
-You need this repository with `npm ci` done, `gpg` and a `pg_restore` of version 17 or newer (on a Mac: `brew install gnupg postgresql@17`, then `export PATH="$(brew --prefix postgresql@17)/bin:$PATH"`).
+You need this repository with `npm ci` done, `gpg` and a `pg_restore` of version 17 or newer, but not newer than the database you restore into (on a Mac: `brew install gnupg postgresql@17`, then `export PATH="$(brew --prefix postgresql@17)/bin:$PATH"`).
 
 1. Download a file from the `backups` release in the private repository.
 2. Make a new Supabase project. A restore only goes into an empty database, never over one that is in use.
@@ -52,7 +52,10 @@ You need this repository with `npm ci` done, `gpg` and a `pg_restore` of version
 
    It prints how many rows each table got. If anything goes wrong it changes nothing.
 4. In Vercel, connect the project to the new Supabase project and redeploy. The deploy adds any newer migrations and sets up the timers for retries again.
+5. In the private repository, change `BACKUP_DATABASE_URL` to the new project's address and run the workflow once. Otherwise the old database keeps being backed up, and the new one isn't.
+6. Copy the files in the old project's `orchestra-files` bucket to a bucket with the same name in the new one, with the same paths. Don't delete the old project before that.
+7. Everything is back to how it was on the night of the backup, access included. In Settings, revoke again any agent key you revoked since then, and press "Sign out everywhere".
 
-To only look inside a backup, restore it into a Postgres on your own computer the same way.
+To only look inside a backup, restore it into an empty Postgres 17 (or newer) database on your own computer the same way.
 
 `npm run test:backup` does all of this with made-up data, and CI runs it on every pull request.
