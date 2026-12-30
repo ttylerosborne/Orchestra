@@ -46,7 +46,7 @@ test("a mention starts the routine, and the run's answer closes it", async ({ pa
   const claude = await receiver(STARTED);
   const agent = await createAgent(page, "Claude");
   const row = await useRoutine(page, agent.handle, fireUrl(claude));
-  await expect(row.getByTestId("agent-trigger")).toContainText("Claude routine · no run started yet");
+  await expect(row.getByTestId("agent-trigger")).toContainText("Claude routine · not triggered yet");
 
   const text = `private words ${agent.handle}`;
   await mentionInFeed(page, agent.handle, text);
@@ -64,10 +64,13 @@ test("a mention starts the routine, and the run's answer closes it", async ({ pa
   // What the instructions tell the run to do.
   const run = new Client({ name: "orchestra-e2e", version: "1.0.0" });
   await run.connect(new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), { requestInit: { headers: agent.headers } }));
-  const inbox = (await run.callTool({ name: "get_inbox", arguments: { limit: 200 } })).structuredContent as { mentions: { id: string; status: string; message: { id: string; body_md: string } }[] };
-  const mine = inbox.mentions.find((m) => m.id === mention.id)!;
+  type Claim = { changed: boolean; mention: { message: { id: string; body_md: string } } };
+  const claim = async () => (await run.callTool({ name: "ack_mention", arguments: { mention_id: mention.id, status: "seen" } })).structuredContent as Claim;
+  // Two runs for the same mention, as after a repeated start: only one gets it.
+  const claims = await Promise.all([claim(), claim()]);
+  expect(claims.map((c) => c.changed).sort()).toEqual([false, true]);
+  const [{ mention: mine }] = claims;
   expect(mine.message.body_md).toContain(text);
-  await run.callTool({ name: "ack_mention", arguments: { mention_id: mine.id, status: "seen" } });
   expect((await mentionOf(agent.handle)).status).toBe("seen");
   await run.callTool({ name: "post_message", arguments: { body_md: `Here you go ${agent.handle}`, reply_to_id: mine.message.id } });
   await run.close();
@@ -80,7 +83,7 @@ test("a mention starts the routine, and the run's answer closes it", async ({ pa
   expect(history.map((h) => [h.via, h.handle])).toEqual([["mcp", agent.handle], ["mcp", agent.handle]]);
 
   await page.goto("/settings");
-  await expect(row.getByTestId("agent-trigger")).toContainText("last run started");
+  await expect(row.getByTestId("agent-trigger")).toContainText("last triggered");
   await expect(row.getByRole("link", { name: "Open that run" })).toHaveAttribute("href", RUN);
 });
 
@@ -95,7 +98,7 @@ test("a refused token shows as failed in the feed at once, with the reason", asy
   await page.getByRole("button", { name: `@${agent.handle} failed` }).click();
   await expect(page.getByText(/Make a new one in the routine and save it in Settings \(token does not match\)/)).toBeVisible();
   await page.goto("/settings");
-  await expect(rowOf(page, agent.handle).getByTestId("agent-trigger")).toContainText("last run could not start");
+  await expect(rowOf(page, agent.handle).getByTestId("agent-trigger")).toContainText("last trigger failed");
 });
 
 test("a reached limit is tried again later", async ({ page }) => {
@@ -152,6 +155,27 @@ test("the token is never shown again, and only goes with its own routine", async
   await expect(row.getByText("Paste the routine's token too")).toBeVisible();
   const [saved] = await sql`select routine_url from actors where handle = ${agent.handle}`;
   expect(saved.routine_url).toBe(fireUrl(claude));
+});
+
+test("replacing a key gives a command that replaces the connection too", async ({ page }) => {
+  const agent = await createAgent(page, "Claude");
+  await page.reload();
+  const row = rowOf(page, agent.handle);
+  await row.getByRole("button", { name: "New key" }).click();
+  await row.getByText("Connect Claude with this key").click();
+  await expect(row.getByTestId("claude-code-command")).toHaveText(/^claude mcp remove --scope user orchestra; claude mcp add /);
+});
+
+test.describe("before the page's code has loaded", () => {
+  test.use({ javaScriptEnabled: false });
+  test("a new key still shows", async ({ page }) => {
+    const handle = `nojs${Date.now().toString(36)}`;
+    await page.goto("/settings");
+    await page.getByLabel("Agent name").fill("Claude");
+    await page.getByLabel("Agent handle").fill(handle);
+    await page.getByRole("button", { name: "Add agent" }).click();
+    await expect(page.getByTestId("new-api-key")).toHaveText(new RegExp(`^orc_${handle}_`));
+  });
 });
 
 test("a new key comes with the command that connects Claude Code", async ({ page, baseURL }) => {

@@ -86,6 +86,6 @@ export const messageOperations = {
     description: "A mention never moves backwards. A held one stays held when marked seen.",
     ref: "The mention's uuid, from your inbox",
     body: mentionAckSchema,
-    success: { 200: z.strictObject({ mention: mentionSchema }) },
+    success: { 200: z.strictObject({ mention: mentionSchema, changed: z.boolean().describe("False when it already had this status or a later one. If you are one of several runs, false means another one has it") }) },
   },
 } satisfies Operations;

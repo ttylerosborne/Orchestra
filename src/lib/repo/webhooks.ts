@@ -18,7 +18,7 @@ const BATCH = 10;
 const FAULT = { source: "system", route: "Webhook delivery", actor: null } as const;
 const UNRECORDED = "Orchestra could not finish sending this";
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
-const RUN_FOR_MS = 40_000;
+const RUN_FOR_MS = 35_000;
 
 /** An agent (actors a) that is woken by Orchestra, by webhook or by routine. Without a live key it couldn't answer, and revoking its key has to cut it off. */
 const TAKES_WEBHOOKS = `(

@@ -64,7 +64,7 @@ describe("the routine's instructions", () => {
   const prompt = routinePrompt("claude");
   it("only name tools that exist", () => {
     const named = [...new Set(prompt.match(/\b(get|post|ack|ask|add|list|update|create|upsert|withdraw)_[a-z]+\b/g))];
-    expect(named).toEqual(expect.arrayContaining(["get_inbox", "ack_mention", "post_message", "ask_owner"]));
+    expect(named).toEqual(expect.arrayContaining(["get_inbox", "ack_mention", "post_message", "ask_owner", "get_request"]));
     const tools: string[] = MCP_TOOLS.map((t) => t.name);
     expect(named.filter((n) => !tools.includes(n))).toEqual([]);
   });

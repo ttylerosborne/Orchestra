@@ -1,13 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useSyncExternalStore } from "react";
 import { CopyButton } from "@/components/CopyButton";
 import { createAgentAction, rotateAgentKeyAction } from "@/app/actions";
 
-function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
-  // Only ever rendered after a button press, so there is always a browser to ask.
-  const mcp = `${window.location.origin}/api/mcp`;
-  const command = `claude mcp add --transport http --scope user orchestra ${mcp} --header "Authorization: Bearer ${apiKey}"`;
+const never = () => () => {};
+
+/** `replaced` is true when the agent had a key before. Claude Code won't overwrite a server it already has. */
+function KeyReveal({ handle, apiKey, replaced = false }: { handle: string; apiKey: string; replaced?: boolean }) {
+  // A form sent before the page's code has loaded is answered by the server, which has no window. The key must show even then.
+  const origin = useSyncExternalStore(never, () => window.location.origin, () => "https://<this site>");
+  const mcp = `${origin}/api/mcp`;
+  const command = `${replaced ? "claude mcp remove --scope user orchestra; " : ""}claude mcp add --transport http --scope user orchestra ${mcp} --header "Authorization: Bearer ${apiKey}"`;
   return (
     <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950" role="status">
       <p className="font-medium">Key for @{handle}. Copy it now; it won&apos;t be shown again.</p>
@@ -67,7 +71,7 @@ export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
           New key
         </button>
       </form>
-      {state?.key && <KeyReveal handle={handle} apiKey={state.key} />}
+      {state?.key && <KeyReveal handle={handle} apiKey={state.key} replaced />}
     </div>
   );
 }

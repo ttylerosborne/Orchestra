@@ -21,12 +21,13 @@ export const metadata = { title: "Settings" };
 const MODE = { webhook: "Webhook", routine: "Claude routine", poll: "Poll", manual: "Manual" };
 
 function lastDelivery({ last_delivery: d, trigger_mode }: AgentSettings): string {
+  // It can be from before a switch to the routine, so these words fit a webhook too.
   const routine = trigger_mode === "routine";
-  if (!d) return routine ? "no run started yet" : "no webhook sent yet";
+  if (!d) return routine ? "not triggered yet" : "no webhook sent yet";
   const at = formatTimestamp(d.at);
-  if (d.status === "delivered") return routine ? `last run started ${at}` : `last webhook delivered ${at}`;
+  if (d.status === "delivered") return routine ? `last triggered ${at}` : `last webhook delivered ${at}`;
   if (d.status === "pending" && !d.error) return routine ? "a run is waiting to start" : "a webhook is waiting to be sent";
-  return `${routine ? "last run could not start" : "last webhook failed"} ${at} (${d.error ?? "it could not be finished"})`;
+  return `${routine ? "last trigger failed" : "last webhook failed"} ${at} (${d.error ?? "it could not be finished"})`;
 }
 
 export default async function SettingsPage() {
