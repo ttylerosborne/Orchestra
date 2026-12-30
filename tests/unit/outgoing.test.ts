@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isPublicIp, postOut, PrivateAddressError, publicLookup } from "@/lib/outgoing";
 import { sendWebhook } from "@/lib/webhook-send";
@@ -8,11 +8,14 @@ import { newWebhookSecret } from "@/lib/webhook-signature";
 const send = (address: string, timeoutMs = 2000) => postOut(address, { headers: { "x-test": "1" }, body: "caf\u00e9", timeoutMs });
 
 let server: Server | undefined;
+let raw: TcpServer | undefined;
 afterEach(() => {
   vi.unstubAllEnvs();
   server?.closeAllConnections();
   server?.close();
   server = undefined;
+  raw?.close();
+  raw = undefined;
 });
 
 async function listen(status: number | "hang") {
@@ -70,9 +73,22 @@ describe("postOut", () => {
     await expect(send(`http://localhost:${port}/`, 200)).rejects.toMatchObject({ name: "TimeoutError" });
   });
 
+  it.each([
+    ["switches to another protocol", "HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\r\n"],
+    ["hangs up", ""],
+    ["talks nonsense", "hello\r\n\r\n"],
+  ])("always comes to an end when the receiver %s", async (_name, answer) => {
+    raw = createTcpServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", () => socket.end(answer));
+    });
+    await new Promise<void>((done) => raw!.listen(0, "127.0.0.1", done));
+    await expect(send(`http://127.0.0.1:${(raw.address() as AddressInfo).port}/`, 1000)).rejects.toBeInstanceOf(Error);
+  });
+
   it("reaches nothing on this computer from the live site", async () => {
     const { port, received } = await listen(200);
-    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("NODE_ENV", "production");
     for (const host of ["127.0.0.1", "localhost"]) {
       for (const scheme of ["http", "https"]) await expect(send(`${scheme}://${host}:${port}/`), `${scheme}://${host}`).rejects.toBeInstanceOf(PrivateAddressError);
     }
@@ -81,7 +97,7 @@ describe("postOut", () => {
 
   // Written in other ways, these are still the same addresses.
   it.each(["https://169.254.169.254/latest", "https://2130706433/", "https://0x7f.1/", "https://10.0.0.1:8443/", "https://[::1]/", "https://[::ffff:10.0.0.1]/", "http://example.com/"])("refuses %s", async (address) => {
-    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("NODE_ENV", "production");
     await expect(send(address)).rejects.toBeInstanceOf(PrivateAddressError);
   });
 });

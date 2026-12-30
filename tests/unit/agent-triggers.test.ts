@@ -19,7 +19,7 @@ describe("agentTriggerSchema", () => {
     afterEach(() => vi.unstubAllEnvs());
 
     it("takes https only, also for this computer", () => {
-      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("NODE_ENV", "production");
       expect(accepts("https://example.com/hook")).toBe(true);
       expect(accepts("http://localhost:4000/hook")).toBe(false);
       expect(accepts("http://127.0.0.1:4000")).toBe(false);

@@ -83,6 +83,8 @@ export function postOut(address: string, { headers, body, timeoutMs }: { headers
     });
     // Stays on after the answer, because cutting the connection off can still raise an error.
     req.on("error", (e) => reject(signal.aborted ? signal.reason : e));
+    // Some answers, like a switch to another protocol, only close the connection. Does nothing once there is a result.
+    req.on("close", () => reject(signal.aborted ? signal.reason : new Error("The connection closed without an answer")));
     req.on("response", (res) => {
       resolve(res.statusCode ?? 0);
       res.destroy();

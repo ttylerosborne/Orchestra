@@ -17,6 +17,9 @@ export const DEFAULT_CHOICES: Record<RequestKind, string[]> = {
   answer: [],
 };
 
+/** Line breaks, control characters and ones that change the reading direction. A button wouldn't show them, and the choice he taps is posted as his words. */
+const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+
 export const requestCreateSchema = z
   .object({
     kind: z
@@ -24,7 +27,7 @@ export const requestCreateSchema = z
       .describe("decide: pick one of the choices. review: look at the task, doc or message and approve it or not. answer: anything else, which the owner answers in their own words"),
     question: z.string().trim().min(1).max(1000).describe("One question, in plain words that make sense on their own"),
     choices: z
-      .array(z.string().trim().min(1).max(60))
+      .array(z.string().trim().min(1).max(60).refine((c) => !HIDDEN.test(c), "a choice must be one line of plain text"))
       .min(2)
       .max(6)
       .refine((all) => new Set(all.map((c) => c.toLowerCase())).size === all.length, "each choice must be different")
