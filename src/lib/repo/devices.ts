@@ -12,6 +12,9 @@ export type OwnerDevice = { id: string; name: string; created_at: string; last_u
 const hashToken = (raw: string) => createHash("sha256").update(raw).digest("hex");
 const usable = () => db()`revoked_at is null and last_used_at > now() - make_interval(days => ${DEVICE_IDLE_DAYS})`;
 
+/** To the minute is plenty, and saves a write on most calls. */
+const noteUse = (id: string) => db()`update owner_devices set last_used_at = now() where id = ${id} and last_used_at < now() - interval '1 minute'`;
+
 /** Only call this once the password was right. The token is only ever returned here. */
 export async function addOwnerDevice(name: string): Promise<{ device: OwnerDevice; token: string }> {
   const token = `ord_${randomBytes(32).toString("base64url")}`;
@@ -26,13 +29,16 @@ export async function ownerForDeviceToken(raw: string | null | undefined): Promi
   const sql = db();
   const [device] = await sql<{ id: string }[]>`select id from owner_devices where token_hash = ${hashToken(raw)} and ${usable()}`;
   if (!device) return null;
-  // To the minute is plenty, and saves a write on most calls.
-  await sql`update owner_devices set last_used_at = now() where id = ${device.id} and last_used_at < now() - interval '1 minute'`;
+  await noteUse(device.id);
   return { owner: await getOwner(), deviceId: device.id };
 }
 
+/** For a session that was made from a token. Opening a screen counts as using the device. */
 export async function isDeviceSignedIn(id: string): Promise<boolean> {
-  return (await db()`select 1 from owner_devices where id = ${id} and ${usable()}`).length > 0;
+  const [device] = await db()`select 1 from owner_devices where id = ${id} and ${usable()}`;
+  if (!device) return false;
+  await noteUse(id);
+  return true;
 }
 
 /** The ones that can still get in, last used first. */

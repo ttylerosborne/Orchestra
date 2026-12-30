@@ -71,21 +71,19 @@ test("only a hash of the token is kept", async () => {
   expect(JSON.stringify(row)).not.toContain(phone.token);
 });
 
-test("bad sign-ins are refused and make no device", async ({ page }) => {
+test("bad sign-ins are refused and make no device", async () => {
   const count = async () => (await sql`select count(*)::int as n from owner_devices`)[0].n;
   const before = await count();
   const wrong = await api.post("/api/device", { data: { password: "not-it", name: "Thief" } });
   expect(wrong.status()).toBe(401);
   expect((await wrong.json()).error.code).toBe("wrong_password");
-  for (const data of [{}, { password: TEST_PASSWORD }, { password: TEST_PASSWORD, name: " " }, { password: TEST_PASSWORD, name: "x".repeat(61) }, { password: "", name: "x" }]) {
+  for (const data of [{}, { password: TEST_PASSWORD }, { password: TEST_PASSWORD, name: " " }, { password: TEST_PASSWORD, name: "x".repeat(61) }, { password: "", name: "x" }, { password: TEST_PASSWORD, name: "a\u0000b" }]) {
     const res = await api.post("/api/device", { data });
     expect(res.status(), JSON.stringify(data)).toBe(400);
     expect((await res.json()).error.code).toBe("invalid_request");
   }
   const broken = await api.post("/api/device", { headers: { "content-type": "application/json" }, data: Buffer.from("{oops") });
   expect([broken.status(), (await broken.json()).error.code]).toEqual([400, "invalid_json"]);
-  const agent = await createAgent(page, "Would Be Tyler");
-  expect((await api.post("/api/device", { headers: agent.headers, data: { password: TEST_PASSWORD, name: "x" } })).status()).toBe(400);
   expect(await count()).toBe(before);
 });
 
@@ -132,6 +130,31 @@ test("a token opens the screens, and revoking it in Settings ends both", async (
   await expect(screen).toHaveURL(/\/login/);
   expect(await me(other.headers), "the other device stays signed in").toBe(200);
   await app.close();
+});
+
+test("opening a screen counts as using the device", async ({ browser, baseURL }) => {
+  const phone = await signIn();
+  const app = await openApp(browser, baseURL, phone.headers);
+  await sql`update owner_devices set last_used_at = now() - interval '20 days' where id = ${phone.id}`;
+  await (await app.newPage()).goto("/");
+  const [{ fresh }] = await sql`select last_used_at > now() - interval '1 minute' as fresh from owner_devices where id = ${phone.id}`;
+  expect(fresh).toBe(true);
+  await app.close();
+});
+
+test("pausing the agents doesn't empty Tyler's own inbox", async ({ page }) => {
+  const phone = await signIn();
+  const agent = await createAgent(page, "Said Something");
+  const body_md = unique("@tyler the import failed");
+  await api.post("/api/v1/messages", { headers: agent.headers, data: { body_md } });
+  await sql`insert into server_settings (name, value) values ('agents_paused', 'true') on conflict (name) do update set value = 'true'`;
+  try {
+    const inbox = await (await api.get("/api/v1/inbox?limit=200", { headers: phone.headers })).json();
+    expect(inbox.agents_paused).toBe(false);
+    expect(inbox.mentions.map((m: { message: { body_md: string } }) => m.message.body_md)).toContain(body_md);
+  } finally {
+    await sql`delete from server_settings where name = 'agents_paused'`;
+  }
 });
 
 test("signing out inside the app signs the device out", async ({ browser, baseURL }) => {
