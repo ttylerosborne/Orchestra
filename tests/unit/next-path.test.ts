@@ -21,6 +21,9 @@ describe("where sign-in sends you next", () => {
       "/a\\..\\..\\evil.example",
       "javascript:alert(1)",
       "evil.example",
+      "/.//evil.example/x",
+      "/a/..//evil.example/x",
+      "/%2e//evil.example/x",
     ];
     for (const next of elsewhere) expect(safeNextPath(next), next).toBe("/");
   });

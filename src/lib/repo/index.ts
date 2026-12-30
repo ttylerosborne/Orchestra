@@ -3,8 +3,10 @@
 // One file per area. Import from "@/lib/repo", not from the files inside it.
 export * from "./types";
 export * from "./errors";
-export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, type AgentSettings } from "./actors";
+export { agentKeyHistory, createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, setAgentKeyExpiry, type AgentSettings, type KeyEvent } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
+export { sessionsCutoff, signOutEverywhere } from "./sessions";
+export { countRequest, REQUESTS_PER_MINUTE } from "./request-limit";
 export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {
   createTask,
@@ -26,7 +28,7 @@ export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage }
 export { getWebhookSecret, rotateWebhookSecret, sendTestWebhook, setAgentPaused, setAgentTrigger } from "./agent-triggers";
 export { agentsPaused, setAgentLimits, setAgentsPaused } from "./guards";
 export { deliverDueWebhooks, isCronKey } from "./webhooks";
-export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, startUpload, uploadFile } from "./files";
+export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, removeUnfinishedUploads, startUpload, uploadFile } from "./files";
 export {
   createDoc,
   deleteDoc,

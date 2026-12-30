@@ -1,7 +1,7 @@
 import "server-only";
 import { after, NextResponse } from "next/server";
 import { knownFailure, routePattern } from "./failure";
-import { actorForApiKey, logError, RateLimitError, type Actor } from "./repo";
+import { actorForApiKey, countRequest, logError, RateLimitError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -19,8 +19,9 @@ export function withAgent<C>(handler: Handler<C>) {
     const auth = req.headers.get("authorization") ?? "";
     const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
     const actor = await actorForApiKey(key);
-    if (!actor) return apiError(401, "unauthorized", "Missing, invalid or revoked API key. Send Authorization: Bearer <key>.");
+    if (!actor) return apiError(401, "unauthorized", "Missing, invalid, expired or revoked API key. Send Authorization: Bearer <key>.");
     try {
+      await countRequest(actor.id);
       return await handler(req, actor, ctx);
     } catch (e) {
       const route = routePattern(req.method, req.url, await (ctx as { params?: Promise<Record<string, string>> })?.params);

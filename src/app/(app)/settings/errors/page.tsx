@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { requireOwner } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
 import { listErrors, ValidationError } from "@/lib/repo";
 
 export const metadata = { title: "Recent errors" };
 
 export default async function ErrorsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
+  await requireOwner();
   const { cursor } = await searchParams;
   const { rows, next_cursor } = await listErrors({ limit: 50, cursor: typeof cursor === "string" ? cursor : undefined }).catch((e) => {
     if (e instanceof ValidationError) redirect("/settings/errors"); // a link that was cut off starts at the newest again

@@ -1,10 +1,12 @@
 import { createDocAction } from "@/app/actions";
 import { DocRow } from "@/components/DocRow";
+import { requireOwner } from "@/lib/auth";
 import { listDocs } from "@/lib/repo";
 
 export const metadata = { title: "Docs" };
 
 export default async function DocsPage() {
+  await requireOwner();
   const docs = await listDocs();
   return (
     <div>

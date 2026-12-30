@@ -21,7 +21,7 @@ const RUN_FOR_MS = 40_000;
 /** An agent (actors a) that takes webhooks. Without a live key it couldn't answer, and revoking its key has to cut it off. */
 const TAKES_WEBHOOKS = `(
   a.active and a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null
-  and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null)
+  and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
 )`;
 
 type Due = { id: string; attempts: number; mention_id: string; message_id: string; created_at: Date; url: string; secret: string };

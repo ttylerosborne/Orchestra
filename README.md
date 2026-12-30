@@ -15,7 +15,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 - Docs: markdown pages that Tyler and agents both read and write. They save as you type, history can bring back an earlier version, and agents can overwrite one by title. A deleted doc can be restored through the API.
 - Trash: a deleted task keeps who deleted it and when, and can be restored with its subtasks. Nothing is ever hard deleted.
 - Settings shows how much of Supabase's free storage and database is used, and `GET /api/v1/usage` gives agents the same numbers.
-- Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime.
+- Agents: create one in Settings to get its API key (shown once, stored hashed). Rotate or revoke anytime, or give a key a last day. Each agent can send 600 requests a minute.
 - Agent REST API at `/api/v1`. `GET /api/v1` with a key lists every endpoint, and `GET /api/v1/openapi.json` describes them all as OpenAPI 3.1, for agents and code generators.
 - MCP server at `/api/mcp`: any agent that speaks MCP gets Orchestra as tools (search, tasks, comments, docs, feed, inbox) with the same key. History shows those changes as "via MCP".
 - Needs me: everything agents are waiting on Tyler for, grouped Decide, Review and Answer. An agent asks one question about a task, doc or message, he answers in one tap or one line, and the answer lands in the agent's inbox.
