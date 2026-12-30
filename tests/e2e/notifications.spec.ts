@@ -345,7 +345,7 @@ test("signing out turns notifications off on that device", async ({ browser }) =
   await page.getByRole("button", { name: "Sign in" }).click();
   await turnOn(page).click();
   await expect(page.getByTestId("push-device")).toHaveCount(1);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
   expect(await sql`select 1 from push_devices where address = ${service.subscription.endpoint} and removed_at is null`).toHaveLength(0);
   await context.close();
@@ -370,7 +370,7 @@ test("signing out stops them on that device even when the server can't be told",
       throw new TypeError("offline");
     };
   });
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
   expect(await page.evaluate(() => sessionStorage.getItem("refused"))).toBe("yes");
   expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();

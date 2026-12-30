@@ -7,6 +7,7 @@ import { db, tx } from "../db";
 import { digest, eventFor, plainLine, quietUntil, type PushMessage } from "../notifications";
 import { MAX_PUSH_ATTEMPTS, pushRetryDelay, sendPush, type PushResult, type PushTarget, type VapidKeys } from "../push-send";
 import { DEFAULT_NOTIFICATIONS, notificationSettingsSchema, type NotificationSettings, type NotifyEvent, type PushDeviceInput } from "../schemas";
+import { logError } from "./error-log";
 import { NotFoundError } from "./errors";
 import { messagesById } from "./messages";
 import { requestsById } from "./requests";
@@ -241,6 +242,7 @@ export async function sendDueNotifications(): Promise<{ sent: number; failed: nu
         } catch (e) {
           // Our own error. The others still go out, and this one is due again in a minute.
           console.error("notification", parcel[0].id, e);
+          await logError(e, { source: "system", route: "Push notification", actor: null });
           count.failed += 1;
         }
       }),

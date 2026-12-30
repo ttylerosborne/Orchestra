@@ -59,7 +59,7 @@ export const messageOperations = {
       "Each agent can post a limited number of messages an hour, 60 unless the owner changed it.",
     body: messageCreateSchema,
     success: { 201: z.strictObject({ message: messageSchema }) },
-    errors: [404, 429],
+    errors: [404],
   },
   "GET /api/v1/threads": {
     id: "listThreads",

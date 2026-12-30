@@ -55,7 +55,7 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
   if (!ids.length) return requests.map((r) => ({ ...r, delivery_note: null }));
   const sql = db();
   const rows = await sql<{ id: string; status: MentionStatus | null; paused: boolean; has_key: boolean }[]>`
-    select r.id, n.status, a.paused, a.active and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null) as has_key
+    select r.id, n.status, a.paused, a.active and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now())) as has_key
     from requests r join actors a on a.id = r.asked_by
       left join mentions n on n.message_id = r.answer_message_id and n.actor_id = r.asked_by
     where r.id in ${sql(ids)}`;

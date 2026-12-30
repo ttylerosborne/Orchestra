@@ -3,8 +3,10 @@
 // One file per area. Import from "@/lib/repo", not from the files inside it.
 export * from "./types";
 export * from "./errors";
-export { createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, type AgentSettings } from "./actors";
+export { agentKeyHistory, createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, setAgentKeyExpiry, type AgentSettings, type KeyEvent } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
+export { sessionsCutoff, signOutEverywhere } from "./sessions";
+export { countRequest, REQUESTS_PER_MINUTE } from "./request-limit";
 export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {
   createTask,
@@ -37,7 +39,7 @@ export {
   sendTestNotification,
   type PushDevice,
 } from "./notifications";
-export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, startUpload, uploadFile } from "./files";
+export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, removeUnfinishedUploads, startUpload, uploadFile } from "./files";
 export {
   createDoc,
   deleteDoc,
@@ -52,8 +54,11 @@ export {
   updateDoc,
   upsertDoc,
 } from "./docs";
+export { getGuide } from "./guide";
 export { listBacklinks, findTargets, resolveRefs } from "./links";
 export { search } from "./search";
 export { getUsage } from "./usage";
+export { listErrors, logError } from "./error-log";
+export { getHealth } from "./health";
 export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";

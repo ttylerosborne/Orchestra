@@ -6,7 +6,9 @@ import { canShowInline, checkClaim, checkFile, cleanFilename } from "../file-typ
 import { readToken, signToken } from "../signed";
 import { fileStore, type UploadTarget } from "../storage";
 import { getDoc } from "./docs";
+import { logError } from "./error-log";
 import { NotFoundError, UploadMissingError, ValidationError } from "./errors";
+import { checkMayEdit } from "./guide";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
 import { getTask } from "./tasks";
 import type { Actor, Attachment, FileOwner } from "./types";
@@ -63,15 +65,21 @@ export async function attachmentIds(owner: FileOwner): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-function newPath() {
-  return `${new Date().getUTCFullYear()}/${randomUUID()}`;
+/** Where a new file goes. Noted as pending until record() attaches it. */
+async function newPath() {
+  const path = `${new Date().getUTCFullYear()}/${randomUUID()}`;
+  await db()`insert into pending_uploads (storage_path) values (${path})`;
+  return path;
 }
 
 async function record(actor: Actor, owner: FileOwner, path: string, file: { filename: string; mime: string; size: number }, via: Via): Promise<Attachment> {
-  await tx(via, (sql) => sql`
-    insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
-    values (${owner.type}, ${owner.id}, ${path}, ${file.filename}, ${file.mime}, ${file.size}, ${actor.id}, ${actor.id})
-    on conflict (storage_path) do nothing`);
+  await tx(via, async (sql) => {
+    await sql`
+      insert into attachments (owner_type, owner_id, storage_path, filename, mime, size_bytes, uploaded_by, updated_by)
+      values (${owner.type}, ${owner.id}, ${path}, ${file.filename}, ${file.mime}, ${file.size}, ${actor.id}, ${actor.id})
+      on conflict (storage_path) do nothing`;
+    await sql`delete from pending_uploads where storage_path = ${path}`;
+  });
   return (await fileAt(path))!;
 }
 
@@ -83,8 +91,9 @@ async function fileAt(path: string): Promise<Attachment | null> {
 /** One-step upload, for bytes that came through the server. */
 export async function uploadFile(actor: Actor, ref: FileOwner, input: { filename: string; bytes: Uint8Array }, via: Via): Promise<Attachment> {
   const owner = await resolveOwner(ref);
+  if (owner.type === "doc") await checkMayEdit(actor, owner.id);
   const checked = checkFile(cleanFilename(input.filename), input.bytes);
-  const path = newPath();
+  const path = await newPath();
   await fileStore().put(path, input.bytes, checked.mime);
   return record(actor, owner, path, { ...checked, size: input.bytes.length }, via);
 }
@@ -96,9 +105,10 @@ export async function startUpload(
   input: { filename: string; size_bytes: number },
 ): Promise<{ upload: UploadTarget; upload_token: string }> {
   const owner = await resolveOwner(ref);
+  if (owner.type === "doc") await checkMayEdit(actor, owner.id);
   const filename = cleanFilename(input.filename);
   const mime = checkClaim(filename, input.size_bytes);
-  const path = newPath();
+  const path = await newPath();
   const upload = await fileStore().uploadTarget(path, mime);
   const ticket: UploadTicket = { actor: actor.id, owner, filename, path };
   return { upload, upload_token: await signToken(UPLOAD_TOKEN, ticket, UPLOAD_SECONDS) };
@@ -124,6 +134,38 @@ export async function finishUpload(actor: Actor, token: string, via: Via): Promi
   return record(actor, owner, ticket.path, { ...checked, size: bytes.length }, via);
 }
 
+const REMOVE_AT_ONCE = 20;
+const MAX_BATCHES = 50;
+
+/**
+ * Removes uploads that were started more than a day ago and never attached. Nobody can finish them any more, because
+ * the token for that lasts an hour. Files that were attached are never touched, also not after they were removed.
+ */
+export async function removeUnfinishedUploads(): Promise<{ removed: number }> {
+  const store = fileStore();
+  let removed = 0;
+  let after = "-infinity"; // moves past files that couldn't be removed, so they don't hold up the rest
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const batch = await db()<{ storage_path: string; started_at: string }[]>`
+      select storage_path, started_at::text as started_at from pending_uploads p
+      where started_at < now() - interval '1 day' and started_at > ${after}::timestamptz
+        and not exists (select 1 from attachments f where f.storage_path = p.storage_path)
+      order by started_at limit ${REMOVE_AT_ONCE}`;
+    if (!batch.length) break;
+    after = batch[batch.length - 1].started_at;
+    const results = await Promise.allSettled(batch.map((p) => store.remove(p.storage_path)));
+    const gone = batch.filter((_, n) => results[n].status === "fulfilled").map((p) => p.storage_path);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) {
+      console.error(`upload cleanup: ${batch.length - gone.length} files stay for the next night`, failed.reason);
+      await logError(failed.reason, { source: "system", route: "Upload cleanup", actor: null });
+    }
+    if (gone.length) await db()`delete from pending_uploads where storage_path in ${db()(gone)}`;
+    removed += gone.length;
+  }
+  return { removed };
+}
+
 /** A link that works for a minute. PDFs and pictures open in the browser unless a download is asked for. */
 export async function fileDownloadUrl(id: string, { download = false } = {}): Promise<string> {
   const file = await getFile(id);
@@ -134,5 +176,6 @@ export async function fileDownloadUrl(id: string, { download = false } = {}): Pr
 /** Hides the file. The bytes stay in storage so it can be restored. */
 export async function deleteFile(actor: Actor, id: string, via: Via) {
   const file = await getFile(id);
+  if (file.owner_type === "doc") await checkMayEdit(actor, file.owner_id);
   await tx(via, (sql) => sql`update attachments set deleted_at = now(), updated_by = ${actor.id} where id = ${file.id}`);
 }

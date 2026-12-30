@@ -6,14 +6,25 @@ export const metaOperations = {
   "GET /api/v1": {
     id: "getIndex",
     tag: "About",
-    summary: "A short, readable list of every endpoint",
+    summary: "The rules for agents in short, and a readable list of every endpoint",
     success: {
       200: z.strictObject({
         name: z.string(),
+        guide: z
+          .strictObject({
+            about: z.string().describe("What this is and how to read all of it"),
+            doc: z.int().describe("The number of the doc that holds the whole guide"),
+            title: z.string(),
+            updated_at: timestamp.describe("When Tyler last changed it"),
+            summary: z.string().describe("The rules in short, as markdown"),
+          })
+          .nullable()
+          .describe("How agents work in Orchestra. null only on a preview build"),
         openapi: z.string().describe("Where this description lives"),
         you: actorSchema,
         mcp: z.string().describe("Where the MCP endpoint is, for agents that use tools instead of REST"),
         paging: z.string().describe("How to get the next page of a list"),
+        limit: z.string().describe("How many requests you may send"),
         endpoints: z.record(z.string(), z.string()),
         values: z.record(z.string(), z.array(z.string().nullable())),
       }),

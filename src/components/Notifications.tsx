@@ -240,7 +240,6 @@ export function SignOut() {
         await turnOffHere().catch(() => {});
         await logout();
       }}
-      className="mt-10"
     >
       <button className="btn-ghost">Sign out</button>
     </form>

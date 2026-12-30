@@ -1,0 +1,23 @@
+name: Health check
+
+# Asks the live site whether it is well, four times a day. A failed run makes GitHub email whoever last changed the
+# schedule below. Each check also queries the database, which counts as activity, so Supabase doesn't pause the free
+# project after a quiet week.
+on:
+  schedule:
+    - cron: "23 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # The address is the website in the repository's About box, so there is nothing to set up.
+      - run: node scripts/check-health.mjs "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.homepage // ""')"
+        env:
+          GH_TOKEN: ${{ github.token }}

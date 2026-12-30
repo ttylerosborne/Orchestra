@@ -20,6 +20,7 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "@types/mdast": "^4.0.4",
+    "@vercel/functions": "^4.0.8",
     "mcp-handler": "^2.6.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm": "^3.1.0",
