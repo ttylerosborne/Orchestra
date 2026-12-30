@@ -104,6 +104,9 @@ export type DocSummary = {
 
 export type Doc = DocSummary & { body_md: string };
 
+/** The doc with the rules for agents. summary is the part every agent is sent when it connects. */
+export type Guide = Pick<Doc, "id" | "number" | "title" | "updated_at"> & { summary: string };
+
 export type DocFilter = {
   listId?: string;
   title?: string; // exact, ignoring case

@@ -9,7 +9,8 @@ import { Files } from "@/components/Files";
 import { Requests } from "@/components/Requests";
 import { requireOwner } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
-import { getDoc, listBacklinks, listDocHistory, listFiles, listLists, listRequestsAbout, NotFoundError, resolveRefs, type DocHistoryEntry } from "@/lib/repo";
+import { GUIDE_SUMMARY_MAX } from "@/lib/guide";
+import { getDoc, getGuide, listBacklinks, listDocHistory, listFiles, listLists, listRequestsAbout, NotFoundError, resolveRefs, type DocHistoryEntry } from "@/lib/repo";
 import { describeRequest } from "@/lib/request-text";
 
 function describe(h: DocHistoryEntry): string {
@@ -32,13 +33,15 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     if (e instanceof NotFoundError) notFound();
     throw e;
   });
-  const [lists, history, files, backlinks, requests] = await Promise.all([
+  const [lists, history, files, backlinks, requests, guide] = await Promise.all([
     listLists(),
     listDocHistory(doc.id),
     listFiles({ type: "doc", id: doc.id }),
     listBacklinks("doc", doc.id),
     listRequestsAbout("doc", doc.id),
+    getGuide(),
   ]);
+  const isGuide = guide?.id === doc.id;
   const refs = await resolveRefs([doc.body_md, ...requests.map((r) => r.question)]);
 
   return (
@@ -63,6 +66,12 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
       <p className="mt-1 text-sm text-zinc-500" data-testid="doc-changed">
         Last changed by <ActorName actor={doc.updated_by_actor} /> · {formatTimestamp(doc.updated_at)}
       </p>
+
+      {isGuide && (
+        <p className="mt-3 text-sm text-zinc-500" data-testid="guide-note">
+          Every agent gets the text above the first heading when it connects, up to {GUIDE_SUMMARY_MAX} characters, and is told to read the rest. Only you can change this doc.
+        </p>
+      )}
 
       <Requests requests={requests} refs={refs} />
 
@@ -107,10 +116,12 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         </ol>
       </section>
 
-      <form action={deleteDocAction} className="mt-12">
-        <input type="hidden" name="id" value={doc.id} />
-        <button className="btn-danger">Delete doc</button>
-      </form>
+      {!isGuide && (
+        <form action={deleteDocAction} className="mt-12">
+          <input type="hidden" name="id" value={doc.id} />
+          <button className="btn-danger">Delete doc</button>
+        </form>
+      )}
     </article>
   );
 }

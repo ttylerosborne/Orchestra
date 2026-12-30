@@ -1,5 +1,6 @@
 import { logout, revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { ColorPicker } from "@/components/ColorPicker";
 import { requireOwner } from "@/lib/auth";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
@@ -11,7 +12,7 @@ import { KeyHistory } from "@/components/KeyHistory";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentKeyHistory, agentsPaused, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, getGuide, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -27,7 +28,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory] = await Promise.all([listAgents(), getUsage(), agentsPaused(), agentKeyHistory()]);
+  const [agents, usage, paused, keyHistory, guide] = await Promise.all([listAgents(), getUsage(), agentsPaused(), agentKeyHistory(), getGuide()]);
   const today = todayInOwnerTz();
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
@@ -111,6 +112,15 @@ export default async function SettingsPage() {
           Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
         </p>
+        {guide && (
+          <p className="mt-2 text-sm text-zinc-500">
+            Agents follow{" "}
+            <Link href={`/docs/${guide.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+              {guide.title}
+            </Link>
+            . Edit it to change how they work. They get the change the next time they connect.
+          </p>
+        )}
       </section>
 
       <section className="mt-10 space-y-3">
