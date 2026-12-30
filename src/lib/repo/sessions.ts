@@ -9,12 +9,14 @@ export async function sessionsCutoff(): Promise<number | null> {
   return row ? Number(row.value) : null;
 }
 
-/** Ends every session there is, on every device, and turns notifications off there, because a lost one would keep showing what agents write. */
+/** Ends every session there is, on every device, cancels app approvals that weren't picked up yet, and turns notifications off there, because a lost one would keep showing what agents write. */
 export async function signOutEverywhere(now = Date.now()) {
   await tx("web", async (sql) => {
     await sql`
       insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
+    // A connection shows in Settings only once the app picks up its code, so one that is still on its way would slip by unseen.
+    await sql`update oauth_grants set revoked_at = now() where code_used_at is null and revoked_at is null`;
     await sql`update push_devices set removed_at = now() where removed_at is null`;
   });
 }

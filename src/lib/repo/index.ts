@@ -8,11 +8,13 @@ export { actorForApiKey, attemptLogin } from "./auth";
 export {
   ACCESS_TOKEN_SECONDS,
   actorForAccessToken,
+  appHistory,
   approveApp,
   disconnectApp,
   exchangeCode,
   listAppConnections,
   refreshTokens,
+  type AppEvent,
   type TokenPair,
 } from "./oauth";
 export { sessionsCutoff, signOutEverywhere } from "./sessions";

@@ -71,4 +71,8 @@ test("Settings shows the connected app, and Disconnect locks it out", async ({ p
   expect((await callTool(request, tokens.access_token, "get_inbox")).status()).toBe(401);
   const again = await request.post("/api/oauth/token", { form: { grant_type: "refresh_token", client_id: "claude", refresh_token: tokens.refresh_token } });
   expect(await again.json()).toMatchObject({ error: "invalid_grant" });
+
+  const history = row.getByTestId("key-history");
+  await history.getByText("Key and app history").click();
+  await expect(history.getByRole("listitem")).toContainText(["Tyler disconnected Claude", "Tyler connected Claude", "Tyler made key"]);
 });

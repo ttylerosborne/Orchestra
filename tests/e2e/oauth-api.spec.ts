@@ -1,16 +1,18 @@
 // OAuth sign-in for the MCP server, step by step and through the official MCP client.
 import { createHash } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/client";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
 import { REQUESTS_PER_MINUTE } from "../../src/lib/repo/request-limit";
+import { signOutEverywhere } from "../../src/lib/repo/sessions";
 import { createAgent, unique } from "./helpers";
 import { approve, callTool, CLAUDE, signInApp, startSignIn, token } from "./oauth-helpers";
 
 const sql = postgres(TEST_DB, { max: 1, onnotice: () => {} });
 test.afterAll(() => sql.end());
 const hash = (raw: string) => createHash("sha256").update(raw).digest("hex");
+const historyOf = (page: Page, handle: string) => page.getByTestId("agent-row").filter({ hasText: `@${handle}` }).getByTestId("key-history");
 const refresh = (refresh_token: string) => ({ grant_type: "refresh_token", client_id: "claude", refresh_token });
 
 test("the official MCP client signs in by itself, starting from only the address", async ({ page, baseURL }) => {
@@ -92,6 +94,8 @@ test("a code needs the right secret, app and address, and works once", async ({ 
   // A second use means someone copied the code, so the connection ends too.
   expect(await (await token(request, good)).json()).toMatchObject({ error: "invalid_grant" });
   expect((await callTool(request, tokens.access_token, "get_inbox")).status()).toBe(401);
+  await page.goto("/settings");
+  await expect(historyOf(page, agent.handle)).toContainText("Claude was disconnected, because an old sign-in was used a second time");
 });
 
 test("the same code sent many times at once gives tokens once", async ({ page, request, baseURL }) => {
@@ -186,6 +190,7 @@ test("connecting Claude again as the same agent replaces the old connection, and
   for (const live of [fresh, bystander]) expect((await callTool(request, live.tokens.access_token, "get_inbox")).status()).toBe(200);
   await page.goto("/settings");
   await expect(page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByTestId("connected-app")).toHaveCount(1);
+  await expect(historyOf(page, agent.handle)).toContainText("Claude was connected again, which ended the older connection");
 });
 
 test("tokens only open the MCP server, are stored hashed, and stop when the agent is switched off", async ({ page, request, baseURL }) => {
@@ -237,10 +242,25 @@ test("an app that signed in shares its agent's limit of requests a minute, and k
   const { tokens } = await signInApp(page, request, baseURL!, agent.handle);
   await sql`update api_keys set expires_at = now() - interval '1 day' where actor_id = (select id from actors where handle = ${agent.handle})`;
   expect((await request.get("/api/v1/me", { headers: agent.headers })).status()).toBe(401);
-  expect((await callTool(request, tokens.access_token, "whoami")).status()).toBe(200);
+  expect((await callTool(request, tokens.access_token, "get_inbox")).status()).toBe(200);
 
   await sql`update request_counts set count = ${REQUESTS_PER_MINUTE}, started_at = now() where actor_id = (select id from actors where handle = ${agent.handle})`;
-  const refused = await callTool(request, tokens.access_token, "whoami");
+  const refused = await callTool(request, tokens.access_token, "get_inbox");
   expect(refused.status()).toBe(429);
   expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(0);
+});
+
+test("signing out everywhere cancels an approval the app hasn't picked up, and leaves connected apps alone", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "On Its Way");
+  const { tokens } = await signInApp(page, request, baseURL!, agent.handle);
+  const start = startSignIn(baseURL!);
+  const { code } = await approve(page, start.url, agent.handle);
+
+  // The other tests share a session from before this, so the cut-off is long ago and goes away again.
+  process.env.DATABASE_URL = TEST_DB;
+  await signOutEverywhere(0);
+  await sql`delete from server_settings where name = 'sessions_cutoff'`;
+  const late = await token(request, { grant_type: "authorization_code", client_id: "claude", redirect_uri: CLAUDE, code, code_verifier: start.verifier });
+  expect(await late.json()).toMatchObject({ error: "invalid_grant" });
+  expect((await callTool(request, tokens.access_token, "get_inbox")).status()).toBe(200);
 });

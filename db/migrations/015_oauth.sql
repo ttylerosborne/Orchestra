@@ -1,5 +1,6 @@
 -- Apps that sign in to the MCP server with OAuth instead of a key, such as Claude on the web and the iPhone.
--- Like api_keys, these hold credentials and not Tyler's data, so they leave no history. Only hashes are stored.
+-- Like api_keys, these hold credentials and not Tyler's data, so agents never see them in the change feed.
+-- Only hashes are stored. Connections that were made are kept after they end: Settings shows them as history.
 
 -- One row per approval on the connect screen. It becomes a live connection when the app trades in its code.
 create table oauth_grants (
@@ -13,7 +14,8 @@ create table oauth_grants (
   code_used_at timestamptz,
   created_at timestamptz not null default now(),
   last_used_at timestamptz,
-  revoked_at timestamptz
+  revoked_at timestamptz,
+  ended_by text check (ended_by in ('owner', 'newer', 'copied')) -- why it was revoked, for the history in Settings
 );
 create index oauth_grants_actor_idx on oauth_grants (actor_id) where revoked_at is null;
 

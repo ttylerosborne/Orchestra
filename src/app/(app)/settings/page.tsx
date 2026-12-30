@@ -15,7 +15,7 @@ import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { oauthClient } from "@/lib/oauth";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listAppConnections, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, appHistory, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listAppConnections, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -31,7 +31,7 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey, apps] = await Promise.all([
+  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey, apps, appEvents] = await Promise.all([
     listAgents(),
     getUsage(),
     agentsPaused(),
@@ -42,6 +42,7 @@ export default async function SettingsPage() {
     listPushDevices(),
     pushPublicKey(),
     listAppConnections(),
+    appHistory(),
   ]);
   const today = todayInOwnerTz();
   const warnings = signInWarnings();
@@ -111,7 +112,7 @@ export default async function SettingsPage() {
                 ))}
               <RotateKeyForm id={a.id} handle={a.handle} />
               {a.key_prefix && <AgentKeyExpiryForm key={a.key_prefix} id={a.id} lastDay={a.key_last_day} today={today} />}
-              <KeyHistory events={keyHistory.get(a.id) ?? []} today={today} />
+              <KeyHistory events={keyHistory.get(a.id) ?? []} apps={appEvents.get(a.id) ?? []} today={today} />
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">

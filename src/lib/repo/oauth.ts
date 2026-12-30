@@ -49,7 +49,8 @@ async function issueTokens(sql: postgres.TransactionSql, grantId: string, parent
   return pair;
 }
 
-const revoke = (sql: postgres.TransactionSql, grantId: string) => sql`update oauth_grants set revoked_at = now() where id = ${grantId} and revoked_at is null`;
+/** Ends a connection because a code or token that was already used came back. */
+const revokeCopied = (sql: postgres.TransactionSql, grantId: string) => sql`update oauth_grants set revoked_at = now(), ended_by = 'copied' where id = ${grantId} and revoked_at is null`;
 
 /** Trades the one-time code for tokens. Null if it is wrong, expired or used. A used one also ends the connection, since someone copied it. */
 export async function exchangeCode(input: { code: string; clientId: string; redirectUri: string | null; verifier: string }): Promise<TokenPair | null> {
@@ -61,7 +62,7 @@ export async function exchangeCode(input: { code: string; clientId: string; redi
       where g.code_hash = ${hash(input.code)} for update of g`;
     if (!g) return null;
     if (g.used) {
-      await revoke(sql, g.id);
+      await revokeCopied(sql, g.id);
       return null;
     }
     if (!g.live || g.client_id !== input.clientId || !pkceMatches(input.verifier, g.code_challenge)) return null;
@@ -73,7 +74,7 @@ export async function exchangeCode(input: { code: string; clientId: string; redi
     // Local apps share one id, so there a second one may well be another program.
     if (g.client_id === "claude") {
       await sql`
-        update oauth_grants set revoked_at = now()
+        update oauth_grants set revoked_at = now(), ended_by = 'newer'
         where actor_id = ${g.actor_id} and client_id = ${g.client_id} and id <> ${g.id} and code_used_at is not null and revoked_at is null`;
     }
     return issueTokens(sql, g.id);
@@ -96,7 +97,7 @@ export async function refreshTokens(input: { refreshToken: string; clientId: str
       from oauth_tokens r where token_hash = ${hash(input.refreshToken)}`;
     if (!t || t.expired) return null;
     if (t.used && !t.in_grace) {
-      await revoke(sql, g.id);
+      await revokeCopied(sql, g.id);
       return null;
     }
     // The app already used what came from this token, so it got its answer and this isn't a retry.
@@ -137,5 +138,20 @@ export async function listAppConnections(): Promise<AppConnection[]> {
 }
 
 export async function disconnectApp(id: string) {
-  await db()`update oauth_grants set revoked_at = now() where id = ${id} and revoked_at is null`;
+  await db()`update oauth_grants set revoked_at = now(), ended_by = 'owner' where id = ${id} and revoked_at is null`;
+}
+
+export type AppEvent = { id: string; actor_id: string; client_id: string; what: "connected" | "owner" | "newer" | "copied"; at: string; owner: string };
+const CONNECTIONS_SHOWN = 10;
+
+/** When each agent's apps were connected and why they were cut off, by agent id. Only for the owner. */
+export async function appHistory(): Promise<Map<string, AppEvent[]>> {
+  const rows = await db()<AppEvent[]>`
+    select g.id || e.what as id, g.actor_id, g.client_id, e.what, e.at, (select display_name from actors where kind = 'human') as owner
+    from (
+      select *, row_number() over (partition by actor_id order by code_used_at desc) as nth from oauth_grants where code_used_at is not null
+    ) g cross join lateral (values ('connected', g.code_used_at), (g.ended_by, g.revoked_at)) e (what, at)
+    where g.nth <= ${CONNECTIONS_SHOWN} and e.what is not null
+    order by e.at desc`;
+  return Map.groupBy(rows, (r) => r.actor_id);
 }
