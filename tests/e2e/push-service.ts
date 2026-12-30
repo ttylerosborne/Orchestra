@@ -41,12 +41,14 @@ export async function pushService(...statuses: number[]) {
   browser.generateKeys();
   const auth = randomBytes(16);
   const received: Pushed[] = [];
+  const service = { beforeAnswer: async () => {} };
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const status = statuses[Math.min(received.length, statuses.length - 1)];
       received.push({ headers: req.headers, message: decrypt(Buffer.concat(chunks), browser, auth) });
+      await service.beforeAnswer();
       res.writeHead(status).end();
     });
   });
@@ -54,7 +56,7 @@ export async function pushService(...statuses: number[]) {
   open.push(server);
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const subscription = { endpoint: `${origin}/${randomBytes(8).toString("hex")}`, keys: { p256dh: browser.getPublicKey("base64url"), auth: auth.toString("base64url") } };
-  return { origin, subscription, received };
+  return Object.assign(service, { origin, subscription, received });
 }
 
 /** Call this in afterEach. */
@@ -88,9 +90,9 @@ export async function fakePush(page: Page, subscription: { endpoint: string }, a
       };
       Object.defineProperty(window, "PushManager", { value: class {}, configurable: true });
       Object.defineProperty(ServiceWorkerRegistration.prototype, "pushManager", { get: () => manager, configurable: true });
-      let permission: NotificationPermission = localStorage.getItem(KEY) ? "granted" : "default";
-      const FakeNotification = { requestPermission: async () => (permission = answer) };
-      Object.defineProperty(FakeNotification, "permission", { get: () => permission });
+      const ALLOWED = "test-push-permission";
+      const FakeNotification = { requestPermission: async () => (localStorage.setItem(ALLOWED, answer), answer) };
+      Object.defineProperty(FakeNotification, "permission", { get: () => localStorage.getItem(ALLOWED) ?? "default" });
       Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
     },
     { subscription, answer, next },

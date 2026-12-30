@@ -9,6 +9,7 @@ import { MAX_PUSH_ATTEMPTS, pushRetryDelay, sendPush, type PushResult, type Push
 import { DEFAULT_NOTIFICATIONS, notificationSettingsSchema, type NotificationSettings, type NotifyEvent, type PushDeviceInput, type PushRenewal } from "../schemas";
 import { logError } from "./error-log";
 import { NotFoundError } from "./errors";
+import { agentsPaused } from "./guards";
 import { messagesById } from "./messages";
 import { requestsById } from "./requests";
 import { unreadSummary } from "./unread";
@@ -67,28 +68,31 @@ export async function listPushDevices(): Promise<PushDevice[]> {
     select id, label, address, created_at, last_sent_at, last_error from push_devices where removed_at is null order by created_at, id`;
 }
 
-export async function addPushDevice({ address, keys, label }: PushDeviceInput) {
-  await tx("web", (sql) => sql`
+export async function addPushDevice({ address, keys, label }: PushDeviceInput): Promise<string> {
+  const [{ id }] = await tx("web", (sql) => sql<{ id: string }[]>`
     insert into push_devices (address, keys, label) values (${address}, ${sql.json(keys)}, ${label})
-    on conflict (address) do update set keys = excluded.keys, label = excluded.label, last_error = null, removed_at = null, gone = false`);
+    on conflict (address) do update set keys = excluded.keys, label = excluded.label, last_error = null, removed_at = null, gone = false
+    returning id`);
+  return id;
 }
 
-/** on, or gone when the push service dropped it. One that Tyler turned off is left out, like one that was never on. */
-export async function pushDeviceStates(addresses: string[]): Promise<Record<string, "on" | "gone">> {
-  const rows = await db()<{ address: string; gone: boolean }[]>`
-    select address, gone from push_devices where address = any(${addresses}) and (removed_at is null or gone)`;
-  return Object.fromEntries(rows.map((r) => [r.address, r.gone ? "gone" : "on"]));
+/** gone: the push service dropped it. off: Tyler turned it off, and it has to stay that way. */
+export type PushState = { device: { id: string; address: string; state: "on" | "gone" | "off" } | null; publicKey: string };
+
+/** The device a browser is. The address it has now says more than the id it kept. */
+export async function pushState({ id, address }: { id: string | null; address: string | null }): Promise<PushState> {
+  const [device = null] = await db()<NonNullable<PushState["device"]>[]>`
+    select id, address, case when removed_at is null then 'on' when gone then 'gone' else 'off' end as state
+    from push_devices where address = ${address} or id = ${id} order by (address = ${address}) desc nulls last limit 1`;
+  return { device, publicKey: await pushPublicKey() };
 }
 
 /** The same device at a new address, so what is still waiting for it goes there. False if Tyler turned it off, which stays that way. */
-export async function renewPushDevice({ was, address, keys }: PushRenewal): Promise<boolean> {
-  return tx("web", async (sql) => {
-    await sql`
-      update push_devices set address = ${address}, keys = ${sql.json(keys)}, last_error = null, removed_at = null, gone = false
-      where address = ${was} and (removed_at is null or gone)`;
-    // Asked of the new address, because the service worker and the page can both report the same change.
-    return (await sql`select 1 from push_devices where address = ${address} and removed_at is null`).length > 0;
-  });
+export async function renewPushDevice({ address, keys, ...which }: PushRenewal): Promise<boolean> {
+  const rows = await tx("web", (sql) => sql`
+    update push_devices set address = ${address}, keys = ${sql.json(keys)}, last_error = null, removed_at = null, gone = false
+    where (removed_at is null or gone) and ${"id" in which ? sql`id = ${which.id}` : sql`address = ${which.was}`} returning id`);
+  return rows.length > 0;
 }
 
 /** By its id, or by its address when a browser turns itself off. One that is already off is fine. */
@@ -122,6 +126,7 @@ async function queue(sql: postgres.TransactionSql, event: NotifyEvent, subjectId
 
 /** Internal, not re-exported. For a message an agent wrote. */
 export async function notifyOfMessage(sql: postgres.TransactionSql, messageId: string, said: { reply: boolean; mention: boolean }) {
+  if (!said.reply && !said.mention) return;
   const event = eventFor(said, (await getNotificationSettings(sql)).events);
   if (event) await queue(sql, event, messageId);
 }
@@ -139,6 +144,10 @@ const STILL_WAITING = `case n.event
   when 'failed' then exists (select 1 from mentions m where m.id = n.subject_id and m.status = 'failed')
   else exists (select 1 from owner_replies o where o.message_id = n.subject_id and o.read_at is null) end`;
 
+/** Written by an agent that is paused by now. It waits in the app, because a paused agent wakes nobody. */
+const fromPaused = (allPaused: boolean) => `(n.event <> 'failed' and exists (select 1 from actors a where (a.paused or ${allPaused}) and a.id =
+  case n.event when 'request' then (select r.asked_by from requests r where r.id = n.subject_id) else (select m.author_id from messages m where m.id = n.subject_id) end))`;
+
 /** A second try of a message, when a newer one from the same thread already got there. It would take that one's place. */
 const OVERTAKEN = `(n.attempts > 0 and n.event in ('reply', 'mention') and exists (
   select 1 from push_notifications later join messages l on l.id = later.subject_id join messages m on m.id = n.subject_id
@@ -152,7 +161,8 @@ async function claimDue(): Promise<Due[]> {
     await sql`
       update push_notifications n set status = 'cancelled', finished_at = now() from push_devices d
       where d.id = n.device_id and n.status = 'pending' and n.next_attempt_at <= now()
-        and (d.removed_at is not null or not n.event = any(${settings.events}::text[]) or not ${sql.unsafe(STILL_WAITING)} or ${sql.unsafe(OVERTAKEN)})`;
+        and (d.removed_at is not null or not n.event = any(${settings.events}::text[]) or not ${sql.unsafe(STILL_WAITING)}
+          or ${sql.unsafe(fromPaused(await agentsPaused(sql)))} or ${sql.unsafe(OVERTAKEN)})`;
     // Every attempt was used without the last one being recorded, because of a crash or an error of ours.
     await sql`
       update push_notifications set status = 'failed', finished_at = now()

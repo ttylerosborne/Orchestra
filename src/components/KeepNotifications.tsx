@@ -19,7 +19,7 @@ export function KeepNotifications() {
       if (document.visibilityState !== "visible" || Date.now() - last < CHECK_EVERY_MS) return;
       last = Date.now();
       // Offline, or signed out: it looks again next time.
-      keepOn().then((on) => setStopped(!on), () => (last = 0));
+      keepOn().then((state) => setStopped(state === "ask"), () => (last = 0));
     };
     const settled = () => {
       setStopped(false);
@@ -41,9 +41,9 @@ export function KeepNotifications() {
       try {
         // First, because browsers only ask right after a tap.
         if (canPush()) await Notification.requestPermission();
-        const on = await keepOn();
-        setStopped(!on);
-        setFailed(!on);
+        // Also off when he turned it off elsewhere since, which only Settings can undo.
+        if ((await keepOn()) === "on") setStopped(false);
+        else setFailed(true);
       } catch {
         setFailed(true);
       }

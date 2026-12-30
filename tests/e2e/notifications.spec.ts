@@ -45,7 +45,7 @@ async function device(...statuses: number[]) {
   const service = await pushService(...statuses);
   const { endpoint, keys } = service.subscription;
   const [row] = await sql`insert into push_devices (address, keys, label) values (${endpoint}, ${sql.json(keys)}, 'Test phone') returning id`;
-  return { ...service, id: row.id as string };
+  return Object.assign(service, { id: row.id as string });
 }
 
 async function call(request: APIRequestContext, agent: Agent, path: string, data: object) {
@@ -212,7 +212,7 @@ test("a second try never takes the place of a newer message in the same thread",
   const mine = await ownerMessage(page, unique("Which file?"));
   const phone = await device(503, 201);
   const first = await post(request, agent, "the old one", mine);
-  await expect.poll(() => rows(first.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await expect.poll(() => rows(first.id)).toMatchObject([{ status: "pending", attempts: 1, last_error: expect.any(String) }]); // the answer is in, not only the try
   await post(request, agent, "no, the new one", mine);
   await expect.poll(() => phone.received.length).toBe(2);
   await makeDue();
@@ -247,7 +247,7 @@ test("turning quiet hours off sends what waited, also when its first try had fai
   const agent = await createAgent(page, "Patient Bot");
   const phone = await device(503, 201);
   const said = await post(request, agent, `@${await owner()} hello`);
-  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1, last_error: expect.any(String) }]); // the answer is in, not only the try
   await save(EVENTS, quietNow());
   await makeDue();
   await runCron(request);
@@ -409,13 +409,54 @@ test("a device whose address died is on again after opening the app, without a w
   expect(await onNow()).toHaveLength(1);
 });
 
+test("a browser that dropped its address gets a new one, also when the service worker had changed it before", async ({ page }) => {
+  const [old, renewed] = [await pushService(201), await pushService(201)];
+  await fakePush(page, old.subscription, "granted", renewed.subscription);
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  const moved = { was: old.subscription.endpoint, address: `${old.origin}/moved`, keys: old.subscription.keys };
+  expect(await (await page.request.post("/push/renew", { data: moved })).json()).toEqual({ on: true });
+  await page.evaluate(() => localStorage.removeItem("test-push"));
+  await page.goto("/");
+  await expect.poll(async () => (await onNow()).map((d) => d.address)).toEqual([renewed.subscription.endpoint]);
+  await expect(stopped(page)).toHaveCount(0);
+});
+
+test("an answer from an old address doesn't turn off the new one", async ({ page, request }) => {
+  const agent = await createAgent(page, "Slow Bot");
+  const phone = await device(410);
+  phone.beforeAnswer = async () => void (await sql`update push_devices set address = ${`${phone.origin}/new`} where id = ${phone.id}`);
+  const said = await post(request, agent, `@${await owner()} hello`);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "failed" }]);
+  expect(await onNow()).toHaveLength(1);
+});
+
+test("signing out never waits for a check that is stuck", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await fakePush(page, (await pushService(201)).subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  await page.evaluate(() => new Promise<void>((held) => void navigator.locks.request("push", () => (held(), new Promise(() => {}))).catch(() => {})));
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await onNow()).toEqual([]);
+  await context.close();
+});
+
+const dropAll = (page: Page) => page.evaluate(() => ["test-push", "test-push-permission"].forEach((key) => localStorage.removeItem(key)));
+
 test("a browser that dropped its address and the permission shows one line, and a tap turns it on again", async ({ page }) => {
   const [old, renewed] = [await pushService(201), await pushService(201)];
   await fakePush(page, old.subscription, "granted", renewed.subscription);
   await page.goto("/settings");
   await turnOn(page).click();
   await expect(page.getByTestId("push-device")).toHaveCount(1);
-  await page.evaluate(() => localStorage.removeItem("test-push"));
+  await dropAll(page);
   await page.goto("/");
   await expect(stopped(page)).toContainText("Notifications stopped on this device.");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -424,13 +465,24 @@ test("a browser that dropped its address and the permission shows one line, and 
   await expect(stopped(page)).toHaveCount(0);
   expect(await onNow()).toEqual([{ address: renewed.subscription.endpoint, label: expect.any(String) }]);
 
+  // Turned off on another device while the line is showing: the tap doesn't pretend that it worked.
+  await dropAll(page);
+  await page.goto("/");
+  await expect(stopped(page)).toBeVisible();
+  await sql`update push_devices set removed_at = now() where removed_at is null`;
+  await stopped(page).getByRole("button", { name: "Turn on again" }).click();
+  await expect(stopped(page)).toContainText("look in Settings");
+  expect(await onNow()).toEqual([]);
+  await sql`update push_devices set removed_at = null where address = ${renewed.subscription.endpoint}`;
+  await page.evaluate((id) => localStorage.setItem("push-device", id), (await sql`select id from push_devices where removed_at is null`)[0].id as string);
+
   // Or he leaves it off, and isn't asked again.
-  await page.evaluate(() => localStorage.removeItem("test-push"));
+  await dropAll(page);
   await page.goto("/");
   await stopped(page).getByRole("button", { name: "Leave off" }).click();
   await expect(stopped(page)).toHaveCount(0);
   await expect.poll(onNow).toEqual([]);
-  expect(await page.evaluate(() => localStorage.getItem("push-address"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("push-device"))).toBeNull();
 });
 
 test("a device that he turned off somewhere else stays off", async ({ page }) => {
@@ -441,7 +493,7 @@ test("a device that he turned off somewhere else stays off", async ({ page }) =>
   await expect(page.getByTestId("push-device")).toHaveCount(1);
   await sql`update push_devices set removed_at = now() where address = ${service.subscription.endpoint}`;
   await openAndCheck(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("push-address"))).toBeNull();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("push-device"))).toBeNull();
   await expect(stopped(page)).toHaveCount(0);
   expect(await onNow()).toEqual([]);
   // The service worker asks the same way, and gets the same answer.
@@ -493,14 +545,33 @@ test("what a paused agent asks and writes waits in the app without a notificatio
   const phone = await device(201);
   const task = await newTask(request, agent);
   await sql`update actors set paused = true where handle = ${agent.handle}`;
-  const quiet = await ask(request, agent, task.id, unique("Anyone?"));
+  const question = unique("Anyone?");
+  const quiet = await ask(request, agent, task.id, question);
   const said = await post(request, agent, `@${await owner()} hello?`);
-  expect([...(await rows(quiet.id)), ...(await rows(said.id))]).toEqual([]);
+  for (const { id } of [quiet, said]) await expect.poll(() => rows(id)).toMatchObject([{ status: "cancelled" }]);
   await page.goto("/needs-me");
-  await expect(page.getByTestId("request").filter({ hasText: "Anyone?" })).toBeVisible();
+  await expect(page.getByTestId("request").filter({ hasText: question })).toBeVisible();
   await sql`update actors set paused = false where handle = ${agent.handle}`;
   await ask(request, agent, task.id, unique("And now?"));
   await expect.poll(() => titles(phone)).toEqual(["Paused Bot asks"]);
+
+  // Also when all agents are paused, and when he pauses one after it asked during quiet hours.
+  await sql`insert into server_settings (name, value) values ('agents_paused', 'true') on conflict (name) do update set value = excluded.value`;
+  try {
+    const all = await ask(request, agent, task.id, unique("All quiet?"));
+    await expect.poll(() => rows(all.id)).toMatchObject([{ status: "cancelled" }]);
+  } finally {
+    await sql`update server_settings set value = 'false' where name = 'agents_paused'`;
+  }
+  await save(EVENTS, quietNow());
+  const late = await ask(request, agent, task.id, unique("Awake?"));
+  await expect.poll(() => rows(late.id)).toMatchObject([{ held: true }]);
+  await sql`update actors set paused = true where handle = ${agent.handle}`;
+  await save(EVENTS);
+  await makeDue();
+  expect(await runCron(request)).toEqual({ sent: 0, failed: 0 });
+  expect(await rows(late.id)).toMatchObject([{ status: "cancelled" }]);
+  expect(phone.received).toHaveLength(1);
 });
 
 test("the service worker is served to a signed-out browser too, and an agent's key opens nothing here", async ({ page, playwright, baseURL }) => {

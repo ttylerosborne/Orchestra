@@ -24,9 +24,6 @@ export async function lockAgents(sql: postgres.TransactionSql, ids: string[]): P
   return new Map(rows.map((a) => [a.id, a]));
 }
 
-/** Whether what this agent writes must reach nobody's phone or webhook, because Tyler paused it or all of them. */
-export const isPaused = async (sql: postgres.TransactionSql, agent: Limited | undefined): Promise<boolean> => !!agent?.paused || (await agentsPaused(sql));
-
 const refuse = (used: string, wait: number) => {
   const minutes = Math.ceil(wait / 60);
   return new RateLimitError(`${used} an hour and have used them all. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, Math.max(wait, 1));

@@ -4,7 +4,7 @@ import { db, tx, type Via } from "../db";
 import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
 import { ConflictError, NotFoundError } from "./errors";
-import { agentsPaused, checkAskLimit, isPaused, lockAgents } from "./guards";
+import { agentsPaused, checkAskLimit, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { notifyOf } from "./notifications";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
@@ -97,7 +97,7 @@ async function resolveAbout(type: RequestCreate["about_type"], ref: string): Pro
 export async function createRequest(actor: Actor, input: RequestCreate, via: Via): Promise<OwnerRequest> {
   const aboutId = await resolveAbout(input.about_type, input.about_id);
   const id = await tx(via, async (sql) => {
-    const agents = await lockAgents(sql, [actor.id]); // two calls at the same moment are checked one after the other
+    await lockAgents(sql, [actor.id]); // two calls at the same moment are checked one after the other
     const open = await sql<{ id: string; same: boolean }[]>`
       select id, about_type = ${input.about_type} and about_id = ${aboutId} and question = ${input.question} as same
       from requests where asked_by = ${actor.id} and status = 'open'`;
@@ -111,8 +111,7 @@ export async function createRequest(actor: Actor, input: RequestCreate, via: Via
       insert into requests (kind, question, choices, about_type, about_id, asked_by, updated_by)
       values (${input.kind}, ${input.question}, ${input.choices ?? DEFAULT_CHOICES[input.kind]}, ${input.about_type}, ${aboutId}, ${actor.id}, ${actor.id})
       returning id`;
-    // From a paused agent it waits on Needs me without a buzz.
-    if (!(await isPaused(sql, agents.get(actor.id)))) await notifyOf(sql, "request", row.id);
+    await notifyOf(sql, "request", row.id);
     return row.id;
   });
   return getRequest(id);

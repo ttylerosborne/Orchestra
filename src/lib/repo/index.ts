@@ -32,14 +32,15 @@ export {
   addPushDevice,
   getNotificationSettings,
   listPushDevices,
-  pushDeviceStates,
   pushPublicKey,
+  pushState,
   removePushDevice,
   renewPushDevice,
   saveNotificationSettings,
   sendDueNotifications,
   sendTestNotification,
   type PushDevice,
+  type PushState,
 } from "./notifications";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, removeUnfinishedUploads, startUpload, uploadFile } from "./files";
 export {
