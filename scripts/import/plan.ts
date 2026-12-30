@@ -15,7 +15,7 @@ export const OTHER = { handle: "clickup", name: "From ClickUp" };
 const person = z.union([
   z.literal("me"),
   z.literal("other"),
-  z.strictObject({ handle: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), name: z.string().trim().min(1).max(80) }),
+  z.strictObject({ handle: z.string().regex(/^(?!(?:me|other|clickup)$)[a-z0-9][a-z0-9_-]{0,31}$/), name: z.string().trim().min(1).max(80) }),
 ]);
 /** The choices file: what happens to each list, and who each ClickUp person is here. It names private things, so it stays out of this repo. */
 export const choicesSchema = z.strictObject({
@@ -48,7 +48,7 @@ const FIELDS = ["list_id", "parent_id", "title", "notes_md", "status", "priority
 const sameTask = (a: ImportTask, b: ImportTask) =>
   FIELDS.every((f) => a[f] === b[f]) && (a.completed_at?.getTime() ?? null) === (b.completed_at?.getTime() ?? null);
 
-export function planImport(backup: Backup, choices: Choices, now: Imported, reserve: number[]): Plan {
+export function planImport(backup: Backup, choices: Choices, now: Imported, reserve: number[], incomplete = false): Plan {
   const plan: Plan = { blockers: [], people: [], lists: { create: [], update: [] }, tasks: { create: [], update: [] }, comments: [], perList: [], notes: new Map() };
   const note = (what: string, which: string) => plan.notes.set(what, [...(plan.notes.get(what) ?? []), which]);
 
@@ -58,6 +58,8 @@ export function planImport(backup: Backup, choices: Choices, now: Imported, rese
     if (!got) plan.blockers.push(`List ${row.id} is in the manifest but has no folder`);
     else if (got.tasks.length !== row.tasks) plan.blockers.push(`List "${row.name}" should have ${row.tasks} tasks, and ${got.tasks.length} are in the folder`);
   }
+  const lost = backup.manifest.failures.filter((f) => f.task !== undefined).map((f) => String(f.task));
+  if (lost.length && !incomplete) plan.blockers.push(`${lost.length} tasks couldn't be copied from ClickUp (${lost.slice(0, 10).join(", ")}). Run the export again, or add --incomplete to go on without them`);
   for (const f of backup.manifest.failures) note("Failed to copy from ClickUp, so not in the backup", Object.entries(f).map(([k, v]) => `${k}: ${v}`).join(", "));
   for (const l of backup.lists) if (!Object.hasOwn(choices.lists, l.id)) plan.blockers.push(`List "${l.name}" (${l.id}) has no decision in the choices file`);
   for (const id of Object.keys(choices.lists)) if (!backup.lists.some((l) => l.id === id)) note("In the choices file but not in the backup", `list ${id}`);

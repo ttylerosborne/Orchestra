@@ -9,7 +9,7 @@ import { isLocalHost } from "../seed/plan";
 import { readBackup } from "./backup";
 import { choicesSchema, OTHER, planImport, SOURCE, type Choices, type Plan } from "./plan";
 
-const USAGE = "Use: npm run import:clickup -- <data folder of the backup> --choices <file> [--write] [--live] [--all]";
+const USAGE = "Use: npm run import:clickup -- <data folder of the backup> --choices <file> [--write] [--live] [--all] [--incomplete]";
 const AT_ONCE = 200;
 const SHOWN = 10;
 
@@ -71,7 +71,7 @@ async function write(plan: Plan): Promise<string[]> {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { choices: { type: "string" }, write: { type: "boolean" }, live: { type: "boolean" }, all: { type: "boolean" } },
+    options: { choices: { type: "string" }, write: { type: "boolean" }, live: { type: "boolean" }, all: { type: "boolean" }, incomplete: { type: "boolean" } },
   });
   if (positionals.length !== 1 || !values.choices) throw new Error(USAGE);
   const choices = await readChoices(values.choices);
@@ -80,18 +80,24 @@ async function main() {
   const local = db().options.host.every(isLocalHost);
   if (values.write && !local && !values.live) throw new Error("This database is not on this computer. To really import into it, add --live as well.");
 
-  const now = await repo.readImported(SOURCE);
-  let plan = planImport(backup, choices, now, []);
+  let now = await repo.readImported(SOURCE);
+  const look = (reserve: number[] = []) => planImport(backup, choices, now, reserve, values.incomplete);
+  let plan = look();
   report(plan, Boolean(values.all));
   if (plan.blockers.length) throw new Error(`Can't import yet:\n  ${plan.blockers.join("\n  ")}`);
   if (!values.write) return console.log("\nThis was a dry run. Nothing was written. Add --write to import.");
 
+  // On an empty database this makes Tyler's own row, and the plan has to know his handle.
+  await repo.getOwner();
+  now = await repo.readImported(SOURCE);
+  plan = look();
   // The first look counted the new tasks. The second one has their numbers, which notes need to link to them.
-  if (plan.tasks.create.length) plan = planImport(backup, choices, now, await repo.reserveTaskNumbers(plan.tasks.create.length));
+  if (plan.tasks.create.length) plan = look(await repo.reserveTaskNumbers(plan.tasks.create.length));
   const skipped = await write(plan);
   if (skipped.length) console.log(`\nChanged in Orchestra while this ran, so left alone (${skipped.length}): ${skipped.join(", ")}`);
 
-  const after = planImport(backup, choices, await repo.readImported(SOURCE), []);
+  now = await repo.readImported(SOURCE);
+  const after = look();
   const left = after.lists.create.length + after.lists.update.length + after.tasks.create.length + after.tasks.update.length + after.comments.length;
   if (left) throw new Error(`The import ran, but a second look still finds ${left} things to do. Run it again without --write to see them.`);
   const updated = plan.tasks.update.length - skipped.filter((s) => plan.tasks.update.some((u) => s === `#${u.task.number}`)).length;

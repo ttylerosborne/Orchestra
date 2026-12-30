@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { hasSecrets } from "./secrets";
+import { hasSecrets, secretsIn } from "./secrets";
 
 // Only what the import uses, and loose, because ClickUp adds fields as it likes.
 const id = z.union([z.string(), z.number()]).transform(String);
@@ -69,6 +69,8 @@ function parse<T>(schema: z.ZodType<T>, json: unknown, file: string): T {
   throw new Error(`${file} doesn't look like the backup's format: ${at.join(".") || "the whole file"} (${code})`);
 }
 
+const TEXT_FILES = new Set(".txt .md .html .htm .csv .json .eml .xml .yml .yaml .env .js .ts .py .sh .log .ics .svg".split(" "));
+
 /** Reads and checks the whole backup. Stops if any of it still holds something that looks like a password or key. */
 export async function readBackup(dir: string): Promise<Backup> {
   if (!existsSync(path.join(dir, "manifest.json"))) throw new Error(`There is no manifest.json in ${dir}. Give the data folder of the backup.`);
@@ -97,6 +99,19 @@ export async function readBackup(dir: string): Promise<Backup> {
     const tasks: ClickUpTask[] = [];
     for (const name of files.sort()) if (name !== "_list.json") tasks.push(parse(task, ...(await read("tasks", folder, name))));
     backup.lists.push({ ...parse(list, ...(await read("tasks", folder, "_list.json"))), tasks });
+  }
+  // Not imported, but a raw export that was never cleaned may show it only here.
+  const others = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => path.relative(dir, path.join(f.parentPath, f.name)));
+  for (const file of others) {
+    if (file === "manifest.json" || /^tasks\/[^/]+\/[^/]+\.json$/.test(file) || !TEXT_FILES.has(path.extname(file).toLowerCase())) continue;
+    const text = await readFile(path.join(dir, file), "utf8");
+    let json: unknown;
+    if (file.endsWith(".json") && !/(^|\/)files\//.test(file)) {
+      try {
+        json = JSON.parse(text);
+      } catch {} // then it is read as text
+    }
+    if (json === undefined ? secretsIn(text).size : hasSecrets(json)) unclean.push(file);
   }
   if (unclean.length) {
     const some = unclean.slice(0, 20).join("\n  ");

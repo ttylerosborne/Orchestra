@@ -120,10 +120,13 @@ export function toMarkdown(runs: Run[]): string {
   const out: string[] = [];
   let was = "";
   let inCode = false;
+  let deepest = 0; // how far the next list item may be indented, because markdown reads anything further as code
+  // Longer than any row of backticks in the text, so a code block can hold one.
+  const fence = "`".repeat(Math.max(3, ...lines.flatMap((l) => l.raw.match(/`{3,}/g) ?? []).map((m) => m.length + 1)));
   const counts: number[] = [];
   for (const { text, raw, attrs } of lines) {
     const isCode = Boolean(attr(attrs, "code-block"));
-    if (isCode !== inCode) out.push("```");
+    if (isCode !== inCode) out.push(fence);
     inCode = isCode;
     if (isCode) {
       out.push(raw);
@@ -131,7 +134,8 @@ export function toMarkdown(runs: Run[]): string {
       continue;
     }
     const list = attr(attrs, "list");
-    const depth = Number(attr(attrs, "indent") ?? 0) || 0;
+    const depth = list ? Math.min(Number(attr(attrs, "indent") ?? 0) || 0, was === "list" ? deepest : 0) : 0;
+    if (list) deepest = depth + 1;
     if (list !== "ordered") counts.length = Math.min(counts.length, depth);
     const pad = "    ".repeat(depth);
     let kind = "text";
@@ -155,7 +159,7 @@ export function toMarkdown(runs: Run[]): string {
     out.push(line);
     was = kind;
   }
-  if (inCode) out.push("```");
+  if (inCode) out.push(fence);
   return out.join("\n");
 }
 

@@ -1,6 +1,6 @@
 // Runs the real import script against a database of its own, with an invented backup.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -75,7 +75,8 @@ test("a dry run says what would happen and writes nothing", async () => {
 });
 
 test("imports lists, tasks and subtasks", async () => {
-  const { status, output } = importBackup(gardenBackup(), ["--write"]);
+  // Sam's own handle works as well as "me", even before the owner has a row.
+  const { status, output } = importBackup(gardenBackup(), ["--write"], { ...gardenChoices, people: { ...gardenChoices.people, "101": { handle: "sam", name: "Sam" } } });
   expect(output).toContain("Imported: 7 new tasks, 0 updated, 4 comments. A second look finds nothing left to do.");
   expect(status).toBe(0);
 
@@ -236,6 +237,20 @@ test.describe("refuses, and writes nothing,", () => {
     expect(status).toBe(1);
     expect(output).toContain("tasks/902-not-coming/x1.json");
     expect(output).not.toContain("beans4ever");
+  });
+
+  test("when only a doc or chat file shows that the backup was never cleaned", () => {
+    writeBackup(data, gardenBackup());
+    writeFileSync(choicesFile, JSON.stringify(gardenChoices));
+    mkdirSync(path.join(data, "docs/d1-house"), { recursive: true });
+    mkdirSync(path.join(data, "chat"), { recursive: true });
+    writeFileSync(path.join(data, "docs/d1-house/shed.md"), "Password: beans4ever99\n");
+    writeFileSync(path.join(data, "chat/crew.json"), JSON.stringify({ messages: [{ content: "the pin is 48213" }] }));
+    const { status, output } = run(["--import", "tsx", "scripts/import/index.ts", data, "--choices", choicesFile, "--write"]);
+    expect(status).toBe(1);
+    expect(output).toContain("docs/d1-house/shed.md");
+    expect(output).toContain("chat/crew.json");
+    expect(output).not.toContain("beans4ever99");
   });
 
   test("when it gets the raw export", () => {

@@ -57,6 +57,13 @@ describe("rich text", () => {
     ).toBe("## Plan\n\n1. one\n    - a\n2. two\n- [x] did it\n\n> said so\n```\nx = *1*\n```\nbye");
   });
 
+  it("keeps a code block whole when it has backticks in it, and a list a list when it starts indented", () => {
+    const code = nl({ "code-block": { "code-block": "plain" } });
+    expect(toMarkdown([{ text: "```" }, code, { text: "#12" }, code])).toBe("````\n```\n#12\n````");
+    const item = (indent: number) => nl({ list: { list: "bullet" }, indent });
+    expect(toMarkdown([{ text: "a" }, item(1), { text: "b" }, item(3), { text: "c" }, item(0)])).toBe("- a\n    - b\n- c");
+  });
+
   it("keeps line breaks between plain lines", () => {
     expect(toMarkdown([{ text: "a\nb\n\nc" }])).toBe("a  \nb\n\nc");
   });
@@ -294,5 +301,13 @@ describe("the plan", () => {
   it("refuses a choices file with a typo in it", () => {
     expect(choicesSchema.safeParse({ lists: { "900": { do: "imprt" } }, people: {} }).success).toBe(false);
     expect(choicesSchema.safeParse({ lists: {}, people: {}, status: {} }).success).toBe(false);
+    for (const handle of ["me", "clickup"]) expect(choicesSchema.safeParse({ lists: {}, people: { "1": { handle, name: "Mel" } } }).success).toBe(false);
+  });
+
+  it("stops when tasks couldn't be copied from ClickUp, unless told to go on, but not for a file", () => {
+    const partial = backup(fakeTask("900", "a", "A"));
+    partial.manifest.failures = [{ task: "b", error: "500" }, { name: "bed.png", error: "download failed: 404" }];
+    expect(planImport(partial, choices, empty, []).blockers).toEqual([expect.stringMatching(/^1 tasks couldn't be copied from ClickUp \(b\)/)]);
+    expect(planImport(partial, choices, empty, [], true).blockers).toEqual([]);
   });
 });

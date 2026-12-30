@@ -18,7 +18,8 @@ npm run import:clickup -- <data folder> --choices <choices.json> --write    # do
 - Without `--write` it is a dry run, and the database itself refuses writes.
 - `--write` only works on a database on this computer. A database anywhere else also needs `--live`, and Tyler's yes first (P10.5).
 - `--all` shows every task behind a remark instead of the first ten.
-- It stops before writing anything if a password or key is still in the backup, a task file is missing, a list has no decision, or someone who wrote something isn't in the choices file.
+- It stops before writing anything if a password or key is still in the backup, a task is missing, a list has no decision, or someone who wrote something isn't in the choices file.
+- If ClickUp keeps refusing to hand over some task, `--incomplete` goes on without it. A subtask of it becomes a normal task.
 - It writes in steps of 200. If it breaks off halfway, run it again and it carries on.
 
 ## Running it again
@@ -57,7 +58,7 @@ Every imported list, task and comment keeps its ClickUp id (`source` and `source
 ```
 
 - **lists**, by ClickUp id: `import`, `archive` (comes along, but hidden) or `skip`. `name` renames it.
-- **people**, by ClickUp id: `me` is Tyler. An agent gets its Orchestra handle, and is made without a key if it isn't there yet. `other` is for everyone else: their things go under "From ClickUp", with their name in the text.
+- **people**, by ClickUp id: `me` is Tyler. An agent gets its Orchestra handle, and is made without a key if it isn't there yet. The handles `me`, `other` and `clickup` are taken. `other` is for everyone else: their things go under "From ClickUp", with their name in the text.
 - **statuses** is only for names that aren't in the table below.
 
 ## Lists
@@ -95,7 +96,7 @@ Finished comes first: anything ClickUp counts as done or closed is `done`, whate
 | Due date | Due date, in Tyler's time zone. A time of day goes in the notes |
 | Created, updated and closed dates | Kept. History shows the import at the time it ran, as "system" |
 | Creator | Creator, through the choices file |
-| Order in the list | Kept |
+| Order in the list | Kept the first time. A later import doesn't reorder what is here, and puts new tasks at about the place they have in ClickUp |
 | Subtasks | Subtasks |
 | Subtasks of subtasks | Moved up to the top task. The notes keep the path ("Was under: A > B") |
 | A subtask in another list than its parent | Goes to the parent's list |
@@ -128,4 +129,5 @@ One at a time, each a yes or no. The import does what is listed until he says ot
 1. Bring finished tasks along too, as done? (now: yes)
 2. Bring lists that are records, such as agents and skills, as ordinary lists? (now: yes)
 3. Is it fine that cancelled tasks become done, with "cancelled" in the notes? (now: yes)
-4. Keep the "Open in ClickUp" link in the notes, even though it stops working if the account closes? (now: yes)
+4. Make open tasks that were archived in ClickUp done, with their old status in the notes? (now: yes)
+5. Keep the "Open in ClickUp" link in the notes, even though it stops working if the account closes? (now: yes)
