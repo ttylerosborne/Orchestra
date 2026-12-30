@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { b64url, createSessionToken, hmac, issuedAfter, sessionIssuedAt, verifySessionToken, SESSION_DAYS } from "@/lib/session";
+import { b64url, createSessionToken, hmac, issuedAfter, readSession, verifySessionToken, SESSION_DAYS } from "@/lib/session";
 
 beforeAll(() => {
   process.env.SESSION_SECRET = "unit-test-secret";
@@ -32,7 +32,7 @@ describe("session tokens", () => {
 describe("sign out everywhere", () => {
   it("refuses a token made before the cut-off, or at the same moment, and accepts a later one", async () => {
     const cutoff = Date.now() - 1000;
-    const issued = async (at: number) => (await sessionIssuedAt(await createSessionToken(at)))!;
+    const issued = async (at: number) => (await readSession(await createSessionToken(at)))!.issuedAt;
     expect(issuedAfter(await issued(cutoff - 1), cutoff)).toBe(false);
     expect(issuedAfter(await issued(cutoff), cutoff)).toBe(false);
     expect(issuedAfter(await issued(cutoff + 1), cutoff)).toBe(true);
@@ -41,12 +41,24 @@ describe("sign out everywhere", () => {
   it("works out the time of a token from before tokens carried one", async () => {
     const made = Date.now() - 5000;
     const payload = b64url(new TextEncoder().encode(JSON.stringify({ sub: "owner", exp: made + SESSION_DAYS * 86400_000 })));
-    expect(await sessionIssuedAt(`${payload}.${await hmac(payload)}`)).toBe(made);
+    expect(await readSession(`${payload}.${await hmac(payload)}`)).toEqual({ issuedAt: made, deviceId: null });
   });
   it("gives no time for a forged or expired token", async () => {
     const token = await createSessionToken();
-    expect(await sessionIssuedAt(`${token}x`)).toBeNull();
-    expect(await sessionIssuedAt(await createSessionToken(Date.now() - (SESSION_DAYS + 1) * 86400_000))).toBeNull();
+    expect(await readSession(`${token}x`)).toBeNull();
+    expect(await readSession(await createSessionToken(Date.now() - (SESSION_DAYS + 1) * 86400_000))).toBeNull();
+  });
+});
+
+describe("a session made by a signed-in device", () => {
+  it("says which device, and nobody can change that", async () => {
+    const at = Date.now();
+    const token = await createSessionToken(at, "device-1");
+    expect(await readSession(token)).toEqual({ issuedAt: at, deviceId: "device-1" });
+    const [payload, sig] = token.split(".");
+    const without = b64url(new TextEncoder().encode(atob(payload).replace(',"device":"device-1"', "")));
+    expect(without).not.toBe(payload);
+    expect(await readSession(`${without}.${sig}`)).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@
 import { db, tx, type Via } from "../db";
 import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
-import { ConflictError, NotFoundError } from "./errors";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { agentsPaused, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { notifyOf } from "./notifications";
@@ -95,6 +95,7 @@ async function resolveAbout(type: RequestCreate["about_type"], ref: string): Pro
 }
 
 export async function createRequest(actor: Actor, input: RequestCreate, via: Via): Promise<OwnerRequest> {
+  if (actor.kind === "human") throw new ValidationError("Only agents ask the owner. You are the owner");
   const aboutId = await resolveAbout(input.about_type, input.about_id);
   const id = await tx(via, async (sql) => {
     await lockAgents(sql, [actor.id]); // two calls at the same moment are checked one after the other

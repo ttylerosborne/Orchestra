@@ -3,6 +3,7 @@ export * from "./agent-triggers";
 export * from "./agents";
 export * from "./changes";
 export * from "./comments";
+export * from "./devices";
 export * from "./errors";
 export * from "./files";
 export * from "./docs";

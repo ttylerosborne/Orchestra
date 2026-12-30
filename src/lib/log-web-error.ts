@@ -1,5 +1,5 @@
-import { getOwner, logError, sessionsCutoff } from "./repo";
-import { issuedAfter, SESSION_COOKIE, sessionIssuedAt } from "./session";
+import { getOwner, isSessionLive, logError } from "./repo";
+import { SESSION_COOKIE } from "./session";
 
 type Request = { method: string; headers: NodeJS.Dict<string | string[]> };
 
@@ -16,8 +16,7 @@ async function isOwner(cookie: string | string[] | undefined): Promise<boolean> 
   const cookies = (Array.isArray(cookie) ? cookie.join("; ") : (cookie ?? "")).split(/;\s*/);
   const token = cookies.find((c) => c.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1);
   try {
-    const issuedAt = await sessionIssuedAt(token);
-    return issuedAt !== null && issuedAfter(issuedAt, await sessionsCutoff());
+    return await isSessionLive(token);
   } catch {
     return false;
   }

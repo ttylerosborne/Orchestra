@@ -13,6 +13,7 @@ export async function listActivityPage(entityIds: string[], page: PageQuery): Pr
   const sql = db();
   return fetchPage<Activity>(NEWEST_FIRST, page, ({ key, after, tail }) => sql`
     select g.id::int as id, g.action, g.entity_type, g.entity_id, g.changes, g.via, g.created_at,
+      (select name from owner_devices where id = g.device_id) as device,
       json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor, ${key}
     from activity_log g join actors a on a.id = g.actor_id
     where g.entity_id in ${sql(entityIds)} and g.action not in ('reordered', 'undone') ${after}

@@ -6,7 +6,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 
 ## What's in this pilot
 
-- Password sign-in for the owner (one person), 30-day session, rate-limited.
+- Password sign-in for the owner (one person), 30-day session, rate-limited. An app on his own phone can trade the password for a token of its own, listed in Settings and revocable there. See [docs/owner-devices.md](docs/owner-devices.md).
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
 - **Today** view: unread agent replies, overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.

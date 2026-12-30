@@ -5,7 +5,8 @@ export * from "./types";
 export * from "./errors";
 export { agentKeyHistory, createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, setAgentKeyExpiry, type AgentSettings, type KeyEvent } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
-export { sessionsCutoff, signOutEverywhere } from "./sessions";
+export { isSessionLive, sessionsCutoff, signOutEverywhere } from "./sessions";
+export { addOwnerDevice, DEVICE_IDLE_DAYS, listOwnerDevices, ownerForDeviceToken, revokeOwnerDevice, type OwnerDevice } from "./devices";
 export { countRequest, REQUESTS_PER_MINUTE } from "./request-limit";
 export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {

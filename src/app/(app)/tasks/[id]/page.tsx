@@ -225,7 +225,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                 {a.actor.display_name}
               </span>{" "}
               {describe(a)}
-              {a.via !== "web" && <span className="text-zinc-400"> via {a.via.toUpperCase()}</span>}
+              {a.via !== "web" && <span className="text-zinc-400"> {a.device ? `on ${a.device}` : `via ${a.via.toUpperCase()}`}</span>}
               <span className="text-zinc-400"> · {formatTimestamp(a.created_at)}</span>
             </li>
           ))}

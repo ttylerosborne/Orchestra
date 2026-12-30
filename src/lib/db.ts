@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import postgres from "postgres";
 
 declare global {
@@ -28,6 +29,11 @@ export function db(): postgres.Sql {
 
 export type Via = "web" | "api" | "mcp" | "system";
 
+const device = new AsyncLocalStorage<string | null>();
+
+/** Runs an API call of Tyler's. What it changes through the API is noted in history as made on this device. */
+export const onDevice = <T>(id: string | null, fn: () => Promise<T>): Promise<T> => device.run(id, fn);
+
 /** Every write holds this lock, shared with other writes. listChanges takes it alone to wait for them. */
 export const WRITERS_LOCK = 7215;
 
@@ -43,7 +49,8 @@ export async function lockOutWriters(sql: postgres.TransactionSql) {
 export async function tx<T>(via: Via, fn: (sql: postgres.TransactionSql) => Promise<T>): Promise<T> {
   return (await db().begin(async (sql) => {
     await sql`select pg_advisory_xact_lock_shared(${WRITERS_LOCK})`;
-    await sql`select set_config('orchestra.via', ${via}, true)`;
+    const deviceId = (via === "api" && device.getStore()) || "";
+    await sql`select set_config('orchestra.via', ${via}, true), set_config('orchestra.device', ${deviceId}, true)`;
     return fn(sql);
   })) as T;
 }

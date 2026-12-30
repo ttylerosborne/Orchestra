@@ -1,5 +1,7 @@
 // "Sign out everywhere". Sessions are signed cookies with nothing stored, so what is stored is the moment they stopped counting.
 import { db, tx } from "../db";
+import { issuedAfter, readSession } from "../session";
+import { isDeviceSignedIn } from "./devices";
 
 const CUTOFF = "sessions_cutoff";
 
@@ -9,12 +11,20 @@ export async function sessionsCutoff(): Promise<number | null> {
   return row ? Number(row.value) : null;
 }
 
-/** Ends every session there is, on every device, and turns notifications off there, because a lost one would keep showing what agents write. */
+/** Whether a session cookie still counts: signed by us, not expired, not signed out everywhere, and its device not revoked. */
+export async function isSessionLive(token: string | undefined): Promise<boolean> {
+  const session = await readSession(token);
+  if (!session || !issuedAfter(session.issuedAt, await sessionsCutoff())) return false;
+  return session.deviceId === null || isDeviceSignedIn(session.deviceId);
+}
+
+/** Ends every session there is, on every device, signs out the iPhone app, and turns notifications off there, because a lost one would keep showing what agents write. */
 export async function signOutEverywhere(now = Date.now()) {
   await tx("web", async (sql) => {
     await sql`
       insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
+    await sql`update owner_devices set revoked_at = now() where revoked_at is null`;
     await sql`update push_devices set removed_at = now() where removed_at is null`;
   });
 }

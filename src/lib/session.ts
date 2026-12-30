@@ -40,16 +40,17 @@ export function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export async function createSessionToken(now = Date.now()): Promise<string> {
-  const payload = b64url(enc.encode(JSON.stringify({ sub: "owner", iat: now, exp: now + SESSION_DAYS * 86400_000 })));
+/** deviceId is set when a signed-in device asked for the session, which then ends along with the device. */
+export async function createSessionToken(now = Date.now(), deviceId: string | null = null): Promise<string> {
+  const payload = b64url(enc.encode(JSON.stringify({ sub: "owner", iat: now, exp: now + SESSION_DAYS * 86400_000, ...(deviceId ? { device: deviceId } : {}) })));
   return `${payload}.${await hmac(payload)}`;
 }
 
 /**
- * When a valid token was made, or null if it is forged or expired. Tokens from before they carried a time
- * get it from their end date. Doesn't know about "Sign out everywhere": requireOwner checks that.
+ * What a valid token says, or null if it is forged or expired. Tokens from before they carried a time
+ * get it from their end date. Doesn't know what was ended since: isSessionLive in the data layer checks that.
  */
-export async function sessionIssuedAt(token: string | undefined, now = Date.now()): Promise<number | null> {
+export async function readSession(token: string | undefined, now = Date.now()): Promise<{ issuedAt: number; deviceId: string | null } | null> {
   if (!token) return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return null;
@@ -57,14 +58,17 @@ export async function sessionIssuedAt(token: string | undefined, now = Date.now(
   try {
     const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
     if (json.sub !== "owner" || typeof json.exp !== "number" || json.exp <= now) return null;
-    return typeof json.iat === "number" ? json.iat : json.exp - SESSION_DAYS * 86400_000;
+    return {
+      issuedAt: typeof json.iat === "number" ? json.iat : json.exp - SESSION_DAYS * 86400_000,
+      deviceId: typeof json.device === "string" ? json.device : null,
+    };
   } catch {
     return null;
   }
 }
 
 export async function verifySessionToken(token: string | undefined, now = Date.now()): Promise<boolean> {
-  return (await sessionIssuedAt(token, now)) !== null;
+  return (await readSession(token, now)) !== null;
 }
 
 /** Whether a session survives the last "Sign out everywhere". */
