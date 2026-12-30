@@ -98,6 +98,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
 | Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
+| Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 
@@ -123,6 +124,7 @@ npm ci
 cp .env.example .env.local
 set -a; . ./.env.local; set +a   # the migrate script doesn't read .env.local itself
 npm run migrate
+npm run seed                     # optional: a made-up workspace to look at instead of empty screens
 npm run dev                      # http://localhost:3000, password is in .env.local
 ```
 
@@ -136,6 +138,7 @@ npx next build        # e2e tests the last build, so rebuild after every change
 npx playwright test
 ```
 
+- `npm run seed` only works on a database on this computer, and refuses one that is already in use unless you add `-- --force`, which adds the demo data next to what is there (stop `npm run dev` first). To start over, drop the database and create it again.
 - `npm run build` also runs migrations on whatever database is configured. Use `npx next build` for tests.
 - First time on your own machine: `npx playwright install chromium webkit`.
 - In a Claude cloud container, don't install browsers. Run `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium E2E_SKIP_WEBKIT=1 npx playwright test`. WebKit isn't available there, so CI covers the iPhone tests. Check that CI is green before you call the task done.

@@ -125,6 +125,7 @@ cp .env.example .env.local      # point DATABASE_URL at a local Postgres
 npm install
 set -a; . ./.env.local; set +a  # the migrate script doesn't read .env.local itself
 npm run migrate
+npm run seed                    # optional: fills it with a made-up workspace
 npm run dev
 ```
 
