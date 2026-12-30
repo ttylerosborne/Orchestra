@@ -97,10 +97,11 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
 | Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
+| Nightly backup: making, proving, storing and restoring one | `scripts/backup`, `.github/workflows/backup.yml`, `docs/backups.md` |
 | Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
 | Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
-| Tests | `tests/unit`, `tests/e2e` |
+| Tests | `tests/unit`, `tests/e2e`, and the restore drill in `tests/backup` |
 
 ## Running it
 
@@ -136,6 +137,7 @@ npm run lint
 npm run test:unit
 npx next build        # e2e tests the last build, so rebuild after every change
 npx playwright test
+npm run test:backup   # the restore drill
 ```
 
 - `npm run seed` only works on a database on this computer, and refuses one that is already in use unless you add `-- --force`, which adds the demo data next to what is there (stop `npm run dev` first). To start over, drop the database and create it again.

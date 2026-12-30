@@ -1,0 +1,57 @@
+name: Nightly backup
+
+# Makes, proves and stores one encrypted backup of the live database. It has no schedule here on purpose: this
+# repository is public, and anyone can download what a public repository stores. A small workflow in a private repository
+# calls it every night, and that is where the backups and the two secrets live. docs/backups.md has that workflow.
+on:
+  workflow_call:
+    secrets:
+      database_url:
+        required: true
+      passphrase:
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # An empty database to restore each backup into, gone when the job ends.
+      scratch:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      # Not the repository that called this, but the one with the scripts.
+      - uses: actions/checkout@v4
+        with:
+          repository: ttylerosborne/orchestra
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      # pg_dump must be at least as new as the live database. If Supabase moves on from 17, raise it here and in ci.yml.
+      - run: sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && sudo apt-get install -y postgresql-client-17
+      - run: echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - run: node scripts/backup/backup.mjs "$RUNNER_TEMP/backup"
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.database_url }}
+          BACKUP_PASSPHRASE: ${{ secrets.passphrase }}
+          SCRATCH_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: node scripts/backup/store.mjs "$RUNNER_TEMP/backup"
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.database_url }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
