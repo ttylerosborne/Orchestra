@@ -1,6 +1,6 @@
 // Row shapes and filters shared across the data layer.
 import type { Via } from "../db";
-import type { AboutType, DueFilter, ListColor, MentionStatus, Priority, PriorityFilter, RequestKind, RequestStatus, SearchType, Status, TriggerMode } from "../schemas";
+import type { AboutType, DueFilter, ErrorSource, ListColor, MentionStatus, Priority, PriorityFilter, RequestKind, RequestStatus, SearchType, Status, TriggerMode } from "../schemas";
 
 export type Actor = {
   id: string;
@@ -103,6 +103,9 @@ export type DocSummary = {
 };
 
 export type Doc = DocSummary & { body_md: string };
+
+/** The doc with the rules for agents. summary is the part every agent is sent when it connects. */
+export type Guide = Pick<Doc, "id" | "number" | "title" | "updated_at"> & { summary: string };
 
 export type DocFilter = {
   listId?: string;
@@ -214,4 +217,16 @@ export type SearchResponse = {
   results: SearchResult[];
   counts: Record<SearchType, number>; // every match of each kind, whatever the type filter and the page
   has_more: boolean;
+};
+
+/** One thing that went wrong. route is a pattern or the name of an MCP tool, and actor is null when nobody was signed in. */
+export type LoggedError = {
+  id: number;
+  at: string;
+  source: ErrorSource;
+  route: string;
+  status: number;
+  code: string;
+  message: string;
+  actor: ActorRef | null;
 };

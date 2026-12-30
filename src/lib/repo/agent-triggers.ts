@@ -16,7 +16,7 @@ type Row = { has_key: boolean; handle: string; display_name: string; trigger_mod
 async function agentRow(sql: postgres.Sql | postgres.TransactionSql, id: string): Promise<Row> {
   const [row] = await sql<Row[]>`
     select handle, display_name, trigger_mode, webhook_url, webhook_secret,
-      active and exists (select 1 from api_keys k where k.actor_id = actors.id and k.revoked_at is null) as has_key
+      active and exists (select 1 from api_keys k where k.actor_id = actors.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now())) as has_key
     from actors where id = ${id} and kind = 'agent'`;
   if (!row) throw new NotFoundError("agent not found");
   return row;

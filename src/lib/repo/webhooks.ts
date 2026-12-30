@@ -6,11 +6,15 @@ import { parseRefs } from "../refs";
 import { safeEqual } from "../session";
 import { siteUrl } from "../site-url";
 import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webhook-send";
+import { logError } from "./error-log";
 import { agentsPaused } from "./guards";
 import { messagesById } from "./messages";
+import { notifyOf } from "./notifications";
 import type { Message, Task } from "./types";
 
 const BATCH = 10;
+/** How a fault of ours, not the receiver's, shows in the error log. */
+const FAULT = { source: "system", route: "Webhook delivery", actor: null } as const;
 const UNRECORDED = "Orchestra could not finish sending this";
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
 const RUN_FOR_MS = 40_000;
@@ -18,7 +22,7 @@ const RUN_FOR_MS = 40_000;
 /** An agent (actors a) that takes webhooks. Without a live key it couldn't answer, and revoking its key has to cut it off. */
 const TAKES_WEBHOOKS = `(
   a.active and a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null
-  and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null)
+  and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
 )`;
 
 type Due = { id: string; attempts: number; mention_id: string; message_id: string; created_at: Date; url: string; secret: string };
@@ -92,11 +96,12 @@ async function record(due: Due, result: SendResult) {
       where id = ${due.id}`;
     // A quick agent can answer before its receiver returns, so only a pending mention changes status.
     // History needs someone, and via = system says it wasn't them: whoever wrote the mention caused the delivery.
-    await sql`
+    const [mention] = await sql<{ status: string }[]>`
       update mentions set updated_by = created_by, attempts = ${due.attempts}, last_error = ${result.error},
         delivered_at = ${result.ok ? sql`now()` : null},
         status = case when status = 'pending' then ${status} else status end
-      where id = ${due.mention_id}`;
+      where id = ${due.mention_id} returning status`;
+    if (mention.status === "failed") await notifyOf(sql, "failed", due.mention_id);
   });
 }
 
@@ -108,11 +113,15 @@ async function giveUp() {
     returning id, mention_id, attempts`;
   for (const { id, mention_id, attempts } of stuck) {
     try {
-      await tx("system", (sql) => sql`
-        update mentions set updated_by = created_by, status = 'failed', attempts = ${attempts}, last_error = coalesce(last_error, ${UNRECORDED})
-        where id = ${mention_id} and status = 'pending'`);
+      await tx("system", async (sql) => {
+        const closed = await sql`
+          update mentions set updated_by = created_by, status = 'failed', attempts = ${attempts}, last_error = coalesce(last_error, ${UNRECORDED})
+          where id = ${mention_id} and status = 'pending' returning id`;
+        if (closed.length) await notifyOf(sql, "failed", mention_id);
+      });
     } catch (e) {
       console.error("webhook delivery", id, e);
+      await logError(e, FAULT);
     }
   }
 }
@@ -134,6 +143,7 @@ export async function deliverDueWebhooks(): Promise<{ delivered: number; failed:
         } catch (e) {
           // Our own error, not the receiver's. The others still finish, and this one is due again in a minute.
           console.error("webhook delivery", due.id, e);
+          await logError(e, FAULT);
           count.failed += 1;
         }
       }),

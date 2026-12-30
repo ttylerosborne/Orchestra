@@ -3,7 +3,9 @@
 import { changeComponents, changeOperations } from "./changes";
 import { docComponents, docOperations } from "./docs";
 import { buildDocument } from "./document";
+import { errorComponents, errorOperations } from "./errors";
 import { fileComponents, fileOperations } from "./files";
+import { healthComponents, healthOperations } from "./health";
 import { linkComponents } from "./links";
 import { listComponents, listOperations } from "./lists";
 import { messageComponents, messageOperations } from "./messages";
@@ -25,6 +27,8 @@ export const operations = {
   ...searchOperations,
   ...changeOperations,
   ...usageOperations,
+  ...healthOperations,
+  ...errorOperations,
 };
 export type OperationKey = keyof typeof operations;
 
@@ -40,6 +44,8 @@ const components = {
   ...searchComponents,
   ...changeComponents,
   ...usageComponents,
+  ...healthComponents,
+  ...errorComponents,
 };
 
 let built: ReturnType<typeof buildDocument> | undefined;
