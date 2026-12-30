@@ -30,6 +30,8 @@ async function seed(page: Page, request: APIRequestContext) {
   const { message } = await post("/messages", { body_md: `Hello from @${handle}` });
   await post("/messages", { body_md: "A reply", reply_to_id: message.id });
   await post("/requests", { kind: "decide", question: "Which one?", choices: ["This", "That"], about_type: "task", about_id: task.id });
+  // Leaves a line in the error log.
+  expect((await request.get(`/api/v1/tasks/${crypto.randomUUID()}`, { headers })).status()).toBe(404);
   return { listId, task, doc };
 }
 
@@ -64,6 +66,7 @@ test("every screen fits a phone, clears the clock and the home bar, and is big e
       const main = page.getByRole("main");
       const first = main.locator("h1, nav, form").first();
       await expect(first).toBeVisible();
+      if (path === "/settings/errors") await expect(page.getByTestId("error-row").first()).toBeVisible();
       expect((await first.boundingBox())!.y, "starts below the clock").toBeGreaterThanOrEqual(TOP);
 
       // Open everything that folds, so what is inside gets measured too.

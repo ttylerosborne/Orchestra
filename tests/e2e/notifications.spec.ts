@@ -373,7 +373,7 @@ test("signing out stops them on that device even when the server can't be told",
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
   expect(await page.evaluate(() => sessionStorage.getItem("refused"))).toBe("yes");
-  expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
   await context.close();
 });
 
@@ -398,6 +398,39 @@ test("offline, signing out or turning off says so, and nothing changes", async (
   await context.setOffline(false);
   await page.reload();
   await expect(page.getByTestId("push-device")).toContainText("(this device)");
+  await context.close();
+});
+
+test("when Orchestra can't be reached, signing out or turning off changes nothing, and works on the next try", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  const service = await pushService(201);
+  await fakePush(page, service.subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  // The device still thinks it is online. Not with page.route, for the reason above.
+  const reachable = (yes: boolean) =>
+    page.evaluate((ok) => {
+      const w = window as typeof window & { realFetch?: typeof fetch };
+      const real = (w.realFetch ??= window.fetch);
+      window.fetch = ok ? real : (...request) => (request[1]?.method === "POST" ? Promise.reject(new TypeError("unreachable")) : real(...request));
+    }, yes);
+  await reachable(false);
+  const off = panel(page).getByRole("button", { name: "Turn off for this device" });
+  await off.click();
+  await expect(panel(page).locator("> [role=status]")).toContainText("Orchestra couldn't be reached");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Orchestra couldn't be reached" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("test-push"))).not.toBeNull();
+
+  await reachable(true);
+  await off.click();
+  await expect(page.getByTestId("push-device")).toHaveCount(0);
+  expect(await sql`select 1 from push_devices where address = ${service.subscription.endpoint} and removed_at is null`).toHaveLength(0);
+  expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
   await context.close();
 });
 
