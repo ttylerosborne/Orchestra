@@ -15,6 +15,33 @@ describe("agentTriggerSchema", () => {
     },
   );
 
+  const routine = (routine_url: string, routine_token?: string) => agentTriggerSchema.safeParse({ trigger_mode: "routine", routine_url, routine_token }).success;
+  const FIRE = "https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire";
+
+  it("accepts a routine, with a token or keeping the saved one", () => {
+    expect(routine(` ${FIRE} `, " sk-ant-oat01-abc_DEF-123 ")).toBe(true);
+    expect(routine(FIRE)).toBe(true);
+  });
+
+  // The token is sent to this address, so it has to be Claude's.
+  it.each([
+    "https://example.com/v1/claude_code/routines/trig_01ABC/fire",
+    "https://api.anthropic.com.example.com/v1/claude_code/routines/trig_01ABC/fire",
+    "https://localhost/v1/claude_code/routines/trig_01ABC/fire",
+    "http://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire",
+    "https://api.anthropic.com/v1/messages",
+    "https://api.anthropic.com/v1/claude_code/routines/../../messages/fire",
+    "https://claude.ai/code/routines/trig_01ABC",
+    `${FIRE}?x=1`,
+    "",
+  ])("refuses the routine address %s", (url) => {
+    expect(routine(url, "sk-ant-oat01-abcdefghij")).toBe(false);
+  });
+
+  it.each(["orc_claude_abcdefghijklmnop", "sk-ant-short", "sk-ant-oat01-with a space", "sk-ant-oat01-line\nbreak12345"])("refuses the token %j", (token) => {
+    expect(routine(FIRE, token)).toBe(false);
+  });
+
   it("needs no address for poll and manual", () => {
     expect(agentTriggerSchema.parse({ trigger_mode: "poll", webhook_url: "nonsense" })).toEqual({ trigger_mode: "poll" });
     expect(agentTriggerSchema.safeParse({ trigger_mode: "manual" }).success).toBe(true);

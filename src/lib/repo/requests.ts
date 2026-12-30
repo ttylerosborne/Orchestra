@@ -1,5 +1,5 @@
 // Questions agents ask Tyler, shown on "Needs me". His answer goes back as a feed message that mentions
-// the agent, so it arrives like any other mention: in its inbox, and by webhook if it uses one.
+// the agent, so it arrives like any other mention: in its inbox, and by webhook or routine if it uses one.
 import { db, tx, type Via } from "../db";
 import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
@@ -64,7 +64,7 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
     rows.map((r) => {
       if (r.status && !["pending", "failed"].includes(r.status)) return [r.id, null];
       if (!r.has_key) return [r.id, "has no working key, so it can't read this"];
-      if (r.status === "failed") return [r.id, "could not be reached by webhook. The answer is still in its inbox"];
+      if (r.status === "failed") return [r.id, "could not be reached. The answer is still in its inbox"];
       if (r.paused || allPaused) return [r.id, "is paused, and gets this when you resume it"];
       return [r.id, null];
     }),

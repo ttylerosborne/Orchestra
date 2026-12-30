@@ -1,10 +1,13 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
+import { CopyButton } from "@/components/CopyButton";
 import { createAgentAction, rotateAgentKeyAction } from "@/app/actions";
 
 function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
-  const [copied, setCopied] = useState(false);
+  // Only ever rendered after a button press, so there is always a browser to ask.
+  const mcp = `${window.location.origin}/api/mcp`;
+  const command = `claude mcp add --transport http --scope user orchestra ${mcp} --header "Authorization: Bearer ${apiKey}"`;
   return (
     <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950" role="status">
       <p className="font-medium">Key for @{handle}. Copy it now; it won&apos;t be shown again.</p>
@@ -12,17 +15,26 @@ function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
         <code data-testid="new-api-key" className="flex-1 break-all rounded bg-white px-2 py-1 font-mono text-xs dark:bg-zinc-900">
           {apiKey}
         </code>
-        <button
-          type="button"
-          className="btn-ghost"
-          onClick={async () => {
-            await navigator.clipboard.writeText(apiKey);
-            setCopied(true);
-          }}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <CopyButton text={apiKey} label="Copy" />
       </div>
+      <details className="mt-2">
+        <summary className="cursor-pointer py-2">Connect Claude with this key</summary>
+        <p>Claude Code: run this in Terminal, once.</p>
+        <div className="mt-1 flex gap-2">
+          <code data-testid="claude-code-command" className="flex-1 break-all rounded bg-white px-2 py-1 font-mono text-xs dark:bg-zinc-900">
+            {command}
+          </code>
+          <CopyButton text={command} label="Copy command" />
+        </div>
+        <p className="mt-2">
+          Claude Desktop, the iPhone app and routines: at{" "}
+          <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer" className="underline">
+            claude.ai/customize/connectors
+          </a>{" "}
+          add a custom connector named Orchestra with the address <code className="break-all font-mono text-xs">{mcp}</code>. Choose API key as the sign-in, paste the key, and send it as
+          Authorization: Bearer.
+        </p>
+      </details>
     </div>
   );
 }

@@ -11,12 +11,25 @@ export function retryDelay(attempts: number): number | null {
   return RETRY_DELAYS[attempts - 1] ?? null;
 }
 
-export type SendResult = { ok: boolean; status: number | null; error: string | null };
+export type SendResult = {
+  ok: boolean;
+  status: number | null;
+  error: string | null;
+  /** Trying again can't help until Tyler changes something. */
+  final?: boolean;
+  /** Where to watch the run this started, for a Claude routine. */
+  run_url?: string | null;
+};
 
-function reason(e: unknown): string {
-  if (e instanceof Error && e.name === "TimeoutError") return `No answer within ${SEND_TIMEOUT_MS / 1000} seconds`;
+function reason(e: unknown, timeoutMs: number): string {
+  if (e instanceof Error && e.name === "TimeoutError") return `No answer within ${timeoutMs / 1000} seconds`;
   const code = (e as { cause?: { code?: unknown } })?.cause?.code;
   return typeof code === "string" ? `Could not connect (${code})` : "Could not connect";
+}
+
+/** The result when no answer came at all. */
+export function sendFailure(e: unknown, timeoutMs: number): SendResult {
+  return { ok: false, status: null, error: reason(e, timeoutMs) };
 }
 
 /** Sends one signed request. Never throws: a dead receiver is an ordinary result. */
@@ -34,6 +47,6 @@ export async function sendWebhook(target: { url: string; secret: string; id: str
     await res.body?.cancel();
     return { ok: res.ok, status: res.status, error: res.ok ? null : `The receiver answered ${res.status}` };
   } catch (e) {
-    return { ok: false, status: null, error: reason(e) };
+    return sendFailure(e, SEND_TIMEOUT_MS);
   }
 }

@@ -94,6 +94,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Sign out everywhere (the stored cut-off) | `src/lib/repo/sessions.ts`, checked by `requireOwner` in every page |
 | Agent keys: history and end dates, and the request limit | `src/lib/repo/actors.ts`, `src/lib/repo/request-limit.ts` |
 | Nightly cleanup of unfinished uploads (noted in `pending_uploads`) | `removeUnfinishedUploads` in `src/lib/repo/files.ts`, `src/app/api/cron/uploads` |
+| Claude routines: starting one for a mention, and the instructions Tyler pastes into it | `src/lib/routine-send.ts`, `src/lib/routine-prompt.ts`, steps in `docs/agents/claude.md` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
 | Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |

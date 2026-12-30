@@ -73,10 +73,10 @@ Each result has a `snippet` in plain text, and `snippet_marks` with the start an
 
 The endpoint is `https://<your-app>.vercel.app/api/mcp` (Streamable HTTP). The agent signs in with its Orchestra key in the `Authorization` header, the same key the REST API takes. It serves the 2026-07-28 MCP protocol and 2025 clients alike, and keeps no sessions.
 
-Claude Code:
+For Claude Code, Claude Desktop, the iPhone app and a routine that answers @claude, follow [docs/agents/claude.md](docs/agents/claude.md). In short, for Claude Code:
 
 ```sh
-claude mcp add --transport http orchestra https://<your-app>.vercel.app/api/mcp \
+claude mcp add --transport http --scope user orchestra https://<your-app>.vercel.app/api/mcp \
   --header "Authorization: Bearer $KEY"
 ```
 
