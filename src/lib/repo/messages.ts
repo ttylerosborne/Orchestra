@@ -4,7 +4,7 @@ import { db, tx, type Via } from "../db";
 import { parseMentions } from "../mentions";
 import { MENTION_STATUSES, type InboxQuery, type MentionAck, type MessageCreate, type MessageQuery, type ThreadQuery } from "../schemas";
 import { NotFoundError } from "./errors";
-import { agentsPaused, checkPostLimit, hopsFor, lockAgents, reasonToHold } from "./guards";
+import { agentsPaused, checkPostLimit, hopsFor, isPaused, lockAgents, reasonToHold } from "./guards";
 import { notifyOfMessage } from "./notifications";
 import { fetchPage, type Page, type Sort } from "./page";
 import type { Actor, InboxItem, Message, Thread } from "./types";
@@ -128,7 +128,8 @@ export async function insertMessage(
       values (${row.id}, ${actorId}, ${actor.id}, ${actor.id}, ${held ? "held" : "pending"}, ${held}, ${held ? sql`now()` : null})`;
   }
   if (named.length) await queueWebhooks(sql, row.id);
-  if (actor.kind === "agent") await notifyOfMessage(sql, row.id, { reply: !!parent?.by_owner, mention: named.some((n) => n.kind === "human") });
+  const said = { reply: !!parent?.by_owner, mention: named.some((n) => n.kind === "human") };
+  if (actor.kind === "agent" && (said.reply || said.mention) && !(await isPaused(sql, author))) await notifyOfMessage(sql, row.id, said);
   if (parent) {
     await sql`
       update mentions set status = 'replied', replied_at = now(), updated_by = ${actor.id}

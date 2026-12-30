@@ -14,7 +14,7 @@ import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
+import { REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -57,6 +57,7 @@ export default async function SettingsPage() {
         <p className="mb-1 text-sm text-zinc-500">
           Two agents can wake each other 3 times an hour, and a chain of agent replies stops after 3. Mentioning one of them starts the count again. Each agent also has hourly limits: how many
           messages it can post, and how many mentions from other agents can wake it. Your own mentions always get through unless agents are paused.
+          An agent can ask you {REQUESTS_PER_HOUR} questions an hour. While it is paused, what it asks or writes still shows up here, but doesn&apos;t send you a notification.
         </p>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {agents.map((a) => (

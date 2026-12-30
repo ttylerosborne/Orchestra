@@ -69,15 +69,19 @@ export function closePushServices() {
 /**
  * Makes this browser subscribe to a stand-in, because a test browser has no push service of its own.
  * Only the subscription and the question for permission are faked. Lasts across page loads, like a real one.
+ * Subscribing after the first one was given up gets the address in next.
  */
-export async function fakePush(page: Page, subscription: { endpoint: string }, answer: NotificationPermission = "granted") {
+export async function fakePush(page: Page, subscription: { endpoint: string }, answer: NotificationPermission = "granted", next = subscription) {
   await page.addInitScript(
-    ({ subscription, answer }) => {
+    ({ subscription, answer, next }) => {
       const KEY = "test-push";
-      const fake = () => ({ endpoint: subscription.endpoint, toJSON: () => subscription, unsubscribe: async () => (localStorage.removeItem(KEY), true) });
+      const USED = "test-push-used";
+      const now = () => (localStorage.getItem(USED) === "2" ? next : subscription);
+      const fake = () => ({ endpoint: now().endpoint, toJSON: now, unsubscribe: async () => (localStorage.removeItem(KEY), true) });
       const manager = {
         getSubscription: async () => (localStorage.getItem(KEY) ? fake() : null),
         subscribe: async (options: PushSubscriptionOptionsInit) => {
+          localStorage.setItem(USED, localStorage.getItem(USED) ? "2" : "1");
           localStorage.setItem(KEY, String(options.applicationServerKey));
           return fake();
         },
@@ -89,6 +93,6 @@ export async function fakePush(page: Page, subscription: { endpoint: string }, a
       Object.defineProperty(FakeNotification, "permission", { get: () => permission });
       Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
     },
-    { subscription, answer },
+    { subscription, answer, next },
   );
 }

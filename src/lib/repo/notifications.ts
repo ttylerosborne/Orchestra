@@ -6,7 +6,7 @@ import { generateVAPIDKeys } from "web-push";
 import { db, tx } from "../db";
 import { digest, eventFor, plainLine, quietUntil, type PushMessage } from "../notifications";
 import { MAX_PUSH_ATTEMPTS, pushRetryDelay, sendPush, type PushResult, type PushTarget, type VapidKeys } from "../push-send";
-import { DEFAULT_NOTIFICATIONS, notificationSettingsSchema, type NotificationSettings, type NotifyEvent, type PushDeviceInput } from "../schemas";
+import { DEFAULT_NOTIFICATIONS, notificationSettingsSchema, type NotificationSettings, type NotifyEvent, type PushDeviceInput, type PushRenewal } from "../schemas";
 import { logError } from "./error-log";
 import { NotFoundError } from "./errors";
 import { messagesById } from "./messages";
@@ -70,14 +70,32 @@ export async function listPushDevices(): Promise<PushDevice[]> {
 export async function addPushDevice({ address, keys, label }: PushDeviceInput) {
   await tx("web", (sql) => sql`
     insert into push_devices (address, keys, label) values (${address}, ${sql.json(keys)}, ${label})
-    on conflict (address) do update set keys = excluded.keys, label = excluded.label, last_error = null, removed_at = null`);
+    on conflict (address) do update set keys = excluded.keys, label = excluded.label, last_error = null, removed_at = null, gone = false`);
+}
+
+/** on, or gone when the push service dropped it. One that Tyler turned off is left out, like one that was never on. */
+export async function pushDeviceStates(addresses: string[]): Promise<Record<string, "on" | "gone">> {
+  const rows = await db()<{ address: string; gone: boolean }[]>`
+    select address, gone from push_devices where address = any(${addresses}) and (removed_at is null or gone)`;
+  return Object.fromEntries(rows.map((r) => [r.address, r.gone ? "gone" : "on"]));
+}
+
+/** The same device at a new address, so what is still waiting for it goes there. False if Tyler turned it off, which stays that way. */
+export async function renewPushDevice({ was, address, keys }: PushRenewal): Promise<boolean> {
+  return tx("web", async (sql) => {
+    await sql`
+      update push_devices set address = ${address}, keys = ${sql.json(keys)}, last_error = null, removed_at = null, gone = false
+      where address = ${was} and (removed_at is null or gone)`;
+    // Asked of the new address, because the service worker and the page can both report the same change.
+    return (await sql`select 1 from push_devices where address = ${address} and removed_at is null`).length > 0;
+  });
 }
 
 /** By its id, or by its address when a browser turns itself off. One that is already off is fine. */
 export async function removePushDevice(which: { id: string } | { address: string }) {
   await tx("web", (sql) => sql`
-    update push_devices set removed_at = now()
-    where removed_at is null and ${"id" in which ? sql`id = ${which.id}` : sql`address = ${which.address}`}`);
+    update push_devices set removed_at = coalesce(removed_at, now()), gone = false
+    where (removed_at is null or gone) and ${"id" in which ? sql`id = ${which.id}` : sql`address = ${which.address}`}`);
 }
 
 /** Sends straight away, also during quiet hours, and says how it went. */
@@ -87,7 +105,7 @@ export async function sendTestNotification(deviceId: string): Promise<PushResult
   if (!device) throw new NotFoundError("That device is no longer on");
   const message = { title: "Orchestra", body: "Notifications work on this device.", path: "/settings", tag: "test" };
   const result = await sendPush(device, message, await vapidKeys());
-  await tx("system", (sql) => noteResult(sql, deviceId, result));
+  await tx("system", (sql) => noteResult(sql, device, result));
   return result;
 }
 
@@ -104,7 +122,6 @@ async function queue(sql: postgres.TransactionSql, event: NotifyEvent, subjectId
 
 /** Internal, not re-exported. For a message an agent wrote. */
 export async function notifyOfMessage(sql: postgres.TransactionSql, messageId: string, said: { reply: boolean; mention: boolean }) {
-  if (!said.reply && !said.mention) return;
   const event = eventFor(said, (await getNotificationSettings(sql)).events);
   if (event) await queue(sql, event, messageId);
 }
@@ -191,16 +208,18 @@ async function compose(due: Due[]): Promise<Map<string, PushMessage>> {
   return said;
 }
 
-async function noteResult(sql: postgres.TransactionSql, deviceId: string, result: PushResult) {
+/** Only while the device still has the address this was sent to. A dead old address says nothing about its new one. */
+async function noteResult(sql: postgres.TransactionSql, device: { id: string; address: string }, result: PushResult) {
   await sql`
     update push_devices set last_error = ${result.error}, last_sent_at = ${result.ok ? sql`now()` : sql`last_sent_at`},
-      removed_at = ${result.gone ? sql`coalesce(removed_at, now())` : sql`removed_at`}
-    where id = ${deviceId}`;
+      removed_at = ${result.gone ? sql`coalesce(removed_at, now())` : sql`removed_at`},
+      gone = ${result.gone ? sql`gone or removed_at is null` : sql`gone`}
+    where id = ${device.id} and address = ${device.address}`;
 }
 
 async function record(sent: Due[], result: PushResult) {
   await tx("system", async (sql) => {
-    await noteResult(sql, sent[0].device_id, result);
+    await noteResult(sql, { id: sent[0].device_id, address: sent[0].address }, result);
     for (const { id, attempts } of sent) {
       const wait = result.ok || result.gone ? null : pushRetryDelay(attempts);
       const status = result.ok ? "sent" : wait === null ? "failed" : "pending";

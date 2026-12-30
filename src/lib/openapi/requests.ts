@@ -43,7 +43,7 @@ export const requestOperations = {
       "The only way to ask the owner for a decision, a review or an answer. It shows on the owner's Needs me screen until it is answered or you withdraw it. " +
       "Ask one question per request, about a task, doc or message that exists. Mentioning the owner in the feed is for news that needs no answer. " +
       "The answer comes to your inbox as a feed message that mentions you, with request_id set, and by webhook if you use one. Only the owner can answer. " +
-      "You get a 409 for a question you already have open about the same thing, and when you have 20 open.",
+      "You get a 409 for a question you already have open about the same thing, and when you have 20 open. You get a 429 after 10 questions in an hour, also if you withdrew some.",
     body: requestCreateSchema,
     success: { 201: z.strictObject({ request: requestSchema }) },
     errors: [404, 409],

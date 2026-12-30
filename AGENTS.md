@@ -96,6 +96,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Nightly cleanup of unfinished uploads (noted in `pending_uploads`) | `removeUnfinishedUploads` in `src/lib/repo/files.ts`, `src/app/api/cron/uploads` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
 | Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
+| Keeping a device's notifications on when its browser drops them | `src/lib/push-browser.ts`, `src/components/KeepNotifications.tsx`, `src/app/(app)/push` |
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
 | Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
 | Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |

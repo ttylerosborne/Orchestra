@@ -29,4 +29,9 @@ export const pushDeviceSchema = z.object({
   keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }),
   label: z.string().trim().min(1).max(60),
 });
+/** The addresses a browser has or had. */
+export const pushStateSchema = z.object({ addresses: z.array(pushAddress).max(2) });
+/** A browser's old address, and the one that takes its place. */
+export const pushRenewSchema = pushDeviceSchema.omit({ label: true }).extend({ was: pushAddress });
+export type PushRenewal = z.infer<typeof pushRenewSchema>;
 export type PushDeviceInput = z.infer<typeof pushDeviceSchema>;

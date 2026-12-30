@@ -24,6 +24,26 @@ export async function lockAgents(sql: postgres.TransactionSql, ids: string[]): P
   return new Map(rows.map((a) => [a.id, a]));
 }
 
+/** Whether what this agent writes must reach nobody's phone or webhook, because Tyler paused it or all of them. */
+export const isPaused = async (sql: postgres.TransactionSql, agent: Limited | undefined): Promise<boolean> => !!agent?.paused || (await agentsPaused(sql));
+
+const refuse = (used: string, wait: number) => {
+  const minutes = Math.ceil(wait / 60);
+  return new RateLimitError(`${used} an hour and have used them all. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, Math.max(wait, 1));
+};
+
+/** Each question can buzz Tyler's phone, so this is far below what an agent may post. */
+export const REQUESTS_PER_HOUR = 10;
+
+/** Refuses a question from an agent that has used up its hour. Ones it took back count too, or asking and taking back would never end. */
+export async function checkAskLimit(sql: postgres.TransactionSql, agentId: string) {
+  const [blocking] = await sql<{ wait: number }[]>`
+    select least(ceil(extract(epoch from created_at + interval '1 hour' - now())), 3600)::int as wait from requests
+    where asked_by = ${agentId} and created_at > now() - interval '1 hour'
+    order by created_at desc offset ${REQUESTS_PER_HOUR - 1} limit 1`;
+  if (blocking) throw refuse(`You can ask ${REQUESTS_PER_HOUR} questions`, blocking.wait);
+}
+
 /** Refuses a post from an agent that has used up its hour. */
 export async function checkPostLimit(sql: postgres.TransactionSql, agent: Limited) {
   // The post that has to become an hour old before there is room again.
@@ -31,12 +51,7 @@ export async function checkPostLimit(sql: postgres.TransactionSql, agent: Limite
     select least(ceil(extract(epoch from created_at + interval '1 hour' - now())), 3600)::int as wait from messages
     where author_id = ${agent.id} and created_at > now() - interval '1 hour'
     order by created_at desc offset ${agent.posts_per_hour - 1} limit 1`;
-  if (!blocking) return;
-  const minutes = Math.ceil(blocking.wait / 60);
-  throw new RateLimitError(
-    `You can post ${agent.posts_per_hour} messages an hour and have used them all. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
-    Math.max(blocking.wait, 1),
-  );
+  if (blocking) throw refuse(`You can post ${agent.posts_per_hour} messages`, blocking.wait);
 }
 
 /** When Tyler last mentioned one of these agents. What came before that no longer counts against them. */

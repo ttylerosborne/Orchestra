@@ -15,7 +15,7 @@ const RESPONSE_TEXT: Record<number, string> = {
   409: "It conflicts with how things are now. The message says how",
   413: "The file is too big",
   415: "Not a file type Orchestra takes",
-  429: "Over your limit of requests a minute, or of posts an hour. Retry-After says how many seconds to wait",
+  429: "Over your limit of requests a minute, or of posts or questions an hour. Retry-After says how many seconds to wait",
   500: "Something went wrong",
   503: "File storage isn't set up",
 };

@@ -1,3 +1,4 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB, TEST_PASSWORD } from "../../playwright.config";
@@ -375,6 +376,131 @@ test("signing out stops them on that device even when the server can't be told",
   expect(await page.evaluate(() => sessionStorage.getItem("refused"))).toBe("yes");
   expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
   await context.close();
+});
+
+const onNow = async () => (await sql`select address, label from push_devices where removed_at is null`).map((d) => ({ ...d }));
+/** Opens a page and waits until it has looked at whether notifications still work. */
+async function openAndCheck(page: Page, path = "/") {
+  const looked = page.waitForResponse((r) => r.url().endsWith("/push/state"));
+  await page.goto(path);
+  await looked;
+}
+const stopped = (page: Page) => page.getByTestId("notifications-stopped");
+
+test("a device whose address died is on again after opening the app, without a word", async ({ page, request }) => {
+  const agent = await createAgent(page, "Steady Bot");
+  const [old, renewed] = [await pushService(410), await pushService(201)];
+  await fakePush(page, old.subscription, "granted", renewed.subscription);
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  const [{ label }] = await onNow();
+  await post(request, agent, `@${await owner()} one`);
+  await expect.poll(onNow).toEqual([]);
+
+  await page.goto("/");
+  await expect.poll(onNow).toEqual([{ address: renewed.subscription.endpoint, label }]);
+  await expect(stopped(page)).toHaveCount(0);
+  await post(request, agent, `@${await owner()} two`);
+  await expect.poll(() => renewed.received.map((r) => r.message.body)).toEqual([expect.stringContaining("two")]);
+  expect(old.received).toHaveLength(1);
+  await openAndCheck(page, "/settings");
+  await expect(page.getByTestId("push-device")).toContainText("(this device)");
+  expect(await onNow()).toHaveLength(1);
+});
+
+test("a browser that dropped its address and the permission shows one line, and a tap turns it on again", async ({ page }) => {
+  const [old, renewed] = [await pushService(201), await pushService(201)];
+  await fakePush(page, old.subscription, "granted", renewed.subscription);
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  await page.evaluate(() => localStorage.removeItem("test-push"));
+  await page.goto("/");
+  await expect(stopped(page)).toContainText("Notifications stopped on this device.");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await stopped(page).getByRole("button", { name: "Turn on again" }).click();
+  await expect(stopped(page)).toHaveCount(0);
+  expect(await onNow()).toEqual([{ address: renewed.subscription.endpoint, label: expect.any(String) }]);
+
+  // Or he leaves it off, and isn't asked again.
+  await page.evaluate(() => localStorage.removeItem("test-push"));
+  await page.goto("/");
+  await stopped(page).getByRole("button", { name: "Leave off" }).click();
+  await expect(stopped(page)).toHaveCount(0);
+  await expect.poll(onNow).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("push-address"))).toBeNull();
+});
+
+test("a device that he turned off somewhere else stays off", async ({ page }) => {
+  const service = await pushService(201);
+  await fakePush(page, service.subscription);
+  await page.goto("/settings");
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  await sql`update push_devices set removed_at = now() where address = ${service.subscription.endpoint}`;
+  await openAndCheck(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("push-address"))).toBeNull();
+  await expect(stopped(page)).toHaveCount(0);
+  expect(await onNow()).toEqual([]);
+  // The service worker asks the same way, and gets the same answer.
+  const { keys } = service.subscription;
+  const renewal = { was: service.subscription.endpoint, address: `${service.origin}/new`, keys };
+  expect(await (await page.request.post("/push/renew", { data: renewal })).json()).toEqual({ on: false });
+  expect(await onNow()).toEqual([]);
+});
+
+test("an agent can ask 10 questions an hour, and the next one buzzes nobody", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "Needy Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  const tryAsk = (question: string) =>
+    request.post("/api/v1/requests", { headers: agent.headers, data: { kind: "decide", question, about_type: "task", about_id: task.id } });
+  const queued = async () => (await sql`select 1 from push_notifications where device_id = ${phone.id}`).length;
+
+  const burst = await Promise.all(Array.from({ length: 14 }, (_, i) => tryAsk(`Loop ${i}?`)));
+  const asked = burst.filter((r) => r.status() === 201);
+  expect(asked).toHaveLength(10);
+  expect(burst.filter((r) => r.status() === 429)).toHaveLength(4);
+  // Taking them back doesn't make room.
+  for (const res of asked) {
+    expect((await request.post(`/api/v1/requests/${(await res.json()).request.id}/withdraw`, { headers: agent.headers })).status()).toBe(200);
+  }
+  const refused = await tryAsk("Once more?");
+  expect(refused.status()).toBe(429);
+  expect((await refused.json()).error).toEqual({
+    code: "rate_limited",
+    message: expect.stringMatching(/^You can ask 10 questions an hour and have used them all\. Try again in (59|60) minutes\.$/),
+  });
+  expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(3500);
+  expect(await queued()).toBe(10);
+
+  const client = new Client({ name: "orchestra-e2e", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), { requestInit: { headers: agent.headers } }));
+  const overMcp = await client.callTool({ name: "ask_owner", arguments: { kind: "decide", question: "Over MCP?", about_type: "task", about_id: task.id } });
+  await client.close();
+  expect(overMcp).toMatchObject({ isError: true, structuredContent: { error: { code: "rate_limited" } } });
+
+  // There is room again once a question is an hour old.
+  await sql`update requests set created_at = created_at - interval '61 minutes' where id = ${(await asked[0].json()).request.id}`;
+  expect((await tryAsk("Room for one?")).status()).toBe(201);
+  expect((await tryAsk("And no more?")).status()).toBe(429);
+});
+
+test("what a paused agent asks and writes waits in the app without a notification", async ({ page, request }) => {
+  const agent = await createAgent(page, "Paused Bot");
+  const phone = await device(201);
+  const task = await newTask(request, agent);
+  await sql`update actors set paused = true where handle = ${agent.handle}`;
+  const quiet = await ask(request, agent, task.id, unique("Anyone?"));
+  const said = await post(request, agent, `@${await owner()} hello?`);
+  expect([...(await rows(quiet.id)), ...(await rows(said.id))]).toEqual([]);
+  await page.goto("/needs-me");
+  await expect(page.getByTestId("request").filter({ hasText: "Anyone?" })).toBeVisible();
+  await sql`update actors set paused = false where handle = ${agent.handle}`;
+  await ask(request, agent, task.id, unique("And now?"));
+  await expect.poll(() => titles(phone)).toEqual(["Paused Bot asks"]);
 });
 
 test("the service worker is served to a signed-out browser too, and an agent's key opens nothing here", async ({ page, playwright, baseURL }) => {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { addPushDeviceAction, logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
+import { logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
+import { canPush, PUSH_CHANGED, registerWorker, turnOffHere, turnOnHere } from "@/lib/push-browser";
 import { NOTIFY_EVENTS, type NotificationSettings, type NotifyEvent } from "@/lib/schemas";
 
 const EVENTS: Record<NotifyEvent, string> = {
@@ -29,27 +30,12 @@ function deviceName(): string {
   return `${browser} on ${system}`;
 }
 
-const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-
 async function lookHere(): Promise<Here> {
   // Safari only offers push to an app opened from the Home Screen.
   if (!canPush()) return { state: isIPhone() && !window.matchMedia("(display-mode: standalone)").matches ? "needs-home-screen" : "unsupported" };
   if (Notification.permission === "denied") return { state: "blocked" };
-  const worker = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+  const worker = await registerWorker();
   return { state: "ready", address: (await worker.pushManager.getSubscription())?.endpoint ?? null };
-}
-
-/** Stops this browser from getting anything. Safe when it never did. */
-async function turnOffHere() {
-  if (!canPush()) return;
-  const worker = await navigator.serviceWorker.getRegistration("/");
-  const subscription = await worker?.pushManager.getSubscription();
-  if (!subscription) return;
-  try {
-    await removePushDeviceAction({ address: subscription.endpoint });
-  } finally {
-    await subscription.unsubscribe(); // also without the server, which then finds the address dead
-  }
 }
 
 export function Notifications({ saved, devices, publicKey }: { saved: NotificationSettings; devices: Device[]; publicKey: string }) {
@@ -59,7 +45,10 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
   const mine = here.state === "ready" ? devices.find((d) => d.address === here.address) : undefined;
 
   useEffect(() => {
-    lookHere().then(setHere, () => setHere({ state: "unsupported" }));
+    const look = () => void lookHere().then(setHere, () => setHere({ state: "unsupported" }));
+    look();
+    window.addEventListener(PUSH_CHANGED, look);
+    return () => window.removeEventListener(PUSH_CHANGED, look);
   }, []);
 
   /** Runs one button's work and shows what it says. */
@@ -83,21 +72,14 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
         return null;
       }
       if (permission !== "granted") throw new Problem("Notifications stay off until you allow them.");
-      const worker = await navigator.serviceWorker.ready;
-      // Start clean: an address left from before may be dead, or tied to another key.
-      await (await worker.pushManager.getSubscription())?.unsubscribe();
-      const subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-      const { endpoint, keys } = subscription.toJSON();
-      const { error } = await addPushDeviceAction({ address: endpoint, keys, label: deviceName() });
+      const { error } = await turnOnHere(publicKey, deviceName());
       if (error) throw new Problem(error);
-      setHere({ state: "ready", address: subscription.endpoint });
       return "On. Send a test to see one.";
     });
 
   const turnOff = () =>
     run(async () => {
       await turnOffHere();
-      setHere({ state: "ready", address: null });
       return "Off on this device.";
     });
 
