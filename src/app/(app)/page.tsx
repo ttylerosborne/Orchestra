@@ -4,6 +4,7 @@ import { NeedsMeBanner } from "@/components/NeedsMeBanner";
 import { QuickAdd } from "@/components/QuickAdd";
 import { TaskRow } from "@/components/TaskRow";
 import { KeepFresh } from "@/components/UnreadReplies";
+import { requireOwner } from "@/lib/auth";
 import { formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { listLists, todayView, type Message, type Task } from "@/lib/repo";
 
@@ -55,6 +56,7 @@ function AgentReplies({ messages }: { messages: Message[] }) {
 }
 
 export default async function TodayPage() {
+  await requireOwner();
   const today = todayInOwnerTz();
   const [view, lists] = await Promise.all([todayView(today), listLists()]);
   const empty = !view.agent_replies.length && !view.overdue.length && !view.due_today.length && !view.doing.length && !view.waiting.length;

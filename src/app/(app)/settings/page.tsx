@@ -1,14 +1,17 @@
-import { logout, revokeAgentKeysAction } from "@/app/actions";
+import { logout, revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
 import { cookies } from "next/headers";
 import { ColorPicker } from "@/components/ColorPicker";
+import { requireOwner } from "@/lib/auth";
 import { COLORS_COOKIE, colorSet } from "@/lib/colors";
 import { CreateAgentForm, RotateKeyForm } from "@/components/AgentForms";
+import { AgentKeyExpiryForm } from "@/components/AgentKeys";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
+import { KeyHistory } from "@/components/KeyHistory";
 import { UsageBar } from "@/components/UsageBar";
-import { formatTimestamp } from "@/lib/dates";
+import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentsPaused, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -23,7 +26,9 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 }
 
 export default async function SettingsPage() {
-  const [agents, usage, paused] = await Promise.all([listAgents(), getUsage(), agentsPaused()]);
+  await requireOwner();
+  const [agents, usage, paused, keyHistory] = await Promise.all([listAgents(), getUsage(), agentsPaused(), agentKeyHistory()]);
+  const today = todayInOwnerTz();
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
   return (
@@ -50,6 +55,11 @@ export default async function SettingsPage() {
                     {a.key_prefix ? (
                       <>
                         Key {a.key_prefix}… · {a.last_used_at ? `last used ${formatTimestamp(a.last_used_at)}` : "never used"}
+                        {a.key_expired ? (
+                          <strong className="text-amber-700 dark:text-amber-400"> · Expired: it stopped working after {formatDue(a.key_last_day!, today)}. Make a new key, or pick a later day.</strong>
+                        ) : (
+                          a.key_last_day && ` · works through ${formatDue(a.key_last_day, today)}`
+                        )}
                       </>
                     ) : (
                       "No active key"
@@ -72,6 +82,8 @@ export default async function SettingsPage() {
                 </div>
               </div>
               <RotateKeyForm id={a.id} handle={a.handle} />
+              {a.key_prefix && <AgentKeyExpiryForm key={a.key_prefix} id={a.id} lastDay={a.key_last_day} today={today} />}
+              <KeyHistory events={keyHistory.get(a.id) ?? []} today={today} />
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
@@ -119,9 +131,20 @@ export default async function SettingsPage() {
         </section>
       )}
 
-      <form action={logout} className="mt-10">
-        <button className="btn-ghost">Sign out</button>
-      </form>
+      <section className="mt-10">
+        <h2 className="section-title">Sign out</h2>
+        <div className="flex flex-wrap gap-2">
+          <form action={logout}>
+            <button className="btn-ghost">Sign out</button>
+          </form>
+          <form action={signOutEverywhereAction}>
+            <button className="btn-danger">Sign out everywhere</button>
+          </form>
+        </div>
+        <p className="mt-2 text-sm text-zinc-500">
+          Signing out everywhere ends every session on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.
+        </p>
+      </section>
     </div>
   );
 }

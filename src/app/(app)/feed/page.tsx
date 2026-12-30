@@ -1,4 +1,5 @@
 import { Feed } from "@/components/Feed";
+import { requireOwner } from "@/lib/auth";
 import { listAgents } from "@/lib/repo";
 import { feedPage, feedPageWith } from "./view";
 
@@ -6,6 +7,7 @@ export const metadata = { title: "Feed" };
 
 /** /feed?message=<id> opens on that message, which is how a search result links here. */
 export default async function FeedPage({ searchParams }: { searchParams: Promise<{ message?: string | string[] }> }) {
+  await requireOwner();
   const { message } = await searchParams;
   const wanted = typeof message === "string" && /^[0-9a-f-]{36}$/i.test(message) ? message : undefined;
   const [{ page, found }, agents] = await Promise.all([

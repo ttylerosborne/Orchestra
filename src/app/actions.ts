@@ -8,6 +8,7 @@ import { safeNextPath } from "@/lib/next-path";
 import * as repo from "@/lib/repo";
 import {
   agentCreateSchema,
+  agentKeyExpirySchema,
   agentLimitsSchema,
   agentTriggerSchema,
   commentCreateSchema,
@@ -23,7 +24,7 @@ import {
   uploadFinishSchema,
   uploadStartSchema,
 } from "@/lib/schemas";
-import { SESSION_COOKIE, SESSION_DAYS, createSessionToken } from "@/lib/session";
+import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_DAYS, createSessionToken } from "@/lib/session";
 
 const str = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -45,10 +46,7 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   if (result === "limited") return { error: "Too many tries. Wait 15 minutes and try again." };
   if (result === "wrong") return { error: "That password didn't work." };
   (await cookies()).set(SESSION_COOKIE, await createSessionToken(), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production" && !process.env.E2E,
-    sameSite: "lax",
-    path: "/",
+    ...SESSION_COOKIE_OPTIONS,
     maxAge: SESSION_DAYS * 86400,
   });
   await repo.getOwner();
@@ -56,8 +54,15 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
 }
 
 export async function logout() {
-  (await cookies()).delete(SESSION_COOKIE);
+  (await cookies()).set(SESSION_COOKIE, "", { ...SESSION_COOKIE_OPTIONS, maxAge: 0 });
   redirect("/login");
+}
+
+/** Ends the session of every browser, this one included. Agents keep their keys. */
+export async function signOutEverywhereAction() {
+  await requireOwner();
+  await repo.signOutEverywhere();
+  await logout();
 }
 
 // ---------- lists ----------
@@ -329,11 +334,11 @@ export async function createAgentAction(
   _prev: { key?: string; handle?: string; error?: string } | undefined,
   fd: FormData,
 ): Promise<{ key?: string; handle?: string; error?: string }> {
-  await requireOwner();
+  const me = await requireOwner();
   const parsed = agentCreateSchema.safeParse({ handle: str(fd, "handle"), display_name: str(fd, "display_name") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the fields" };
   try {
-    const { agent, key } = await repo.createAgent(parsed.data.handle, parsed.data.display_name);
+    const { agent, key } = await repo.createAgent(me, parsed.data.handle, parsed.data.display_name);
     revalidatePath("/settings");
     return { key, handle: agent.handle };
   } catch (e) {
@@ -346,8 +351,8 @@ export async function rotateAgentKeyAction(
   _prev: { key?: string; handle?: string; error?: string } | undefined,
   fd: FormData,
 ): Promise<{ key?: string; handle?: string; error?: string }> {
-  await requireOwner();
-  const key = await repo.rotateAgentKey(str(fd, "id")!);
+  const me = await requireOwner();
+  const key = await repo.rotateAgentKey(me, str(fd, "id")!);
   revalidatePath("/settings");
   return { key, handle: str(fd, "handle") };
 }
@@ -406,7 +411,22 @@ export async function setAgentsPausedAction(fd: FormData) {
 }
 
 export async function revokeAgentKeysAction(fd: FormData) {
-  await requireOwner();
-  await repo.revokeAgentKeys(str(fd, "id")!);
+  const me = await requireOwner();
+  await repo.revokeAgentKeys(me, str(fd, "id")!);
   revalidatePath("/settings");
+}
+
+/** The last day an agent's key works. "Take date off" makes it never end. */
+export async function saveAgentKeyExpiryAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
+  const me = await requireOwner();
+  const parsed = agentKeyExpirySchema.safeParse({ last_day: str(fd, "no_end") ? null : (str(fd, "last_day") ?? "") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  try {
+    await repo.setAgentKeyExpiry(me, str(fd, "id")!, parsed.data.last_day);
+  } catch (e) {
+    if (e instanceof repo.ValidationError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/settings");
+  return {};
 }
