@@ -58,7 +58,7 @@ test("every screen fits a phone, clears the clock and the home bar, and is big e
   await page.goto(`/docs/${doc.id}`);
   const history = (await page.getByRole("link", { name: "See the version before" }).first().getAttribute("href"))!;
 
-  for (const path of ["/", "/needs-me", "/feed", "/lists", `/lists/${listId}`, `/tasks/${task.id}`, "/docs", `/docs/${doc.id}`, history, "/search?q=task", "/settings", "/trash"]) {
+  for (const path of ["/", "/needs-me", "/feed", "/lists", `/lists/${listId}`, `/tasks/${task.id}`, "/docs", `/docs/${doc.id}`, history, "/search?q=task", "/settings", "/settings/errors", "/trash"]) {
     await test.step(path.replace(/[0-9a-f-]{36}/, "..."), async () => {
       await open(page, path);
       const main = page.getByRole("main");

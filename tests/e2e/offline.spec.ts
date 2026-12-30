@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addTask, createAgent, createList, openTask, unique } from "./helpers";
+import { addTask, createAgent, createList, nyDate, openTask, unique } from "./helpers";
 
 const alert = "You're offline, so that wasn't saved.";
 
@@ -127,4 +127,30 @@ test("a new agent typed in offline stays in the form", async ({ page, context })
   await expect(page.getByText("You're offline, so that wasn't saved.")).toBeVisible();
   await expect(page.getByLabel("Agent name")).toHaveValue("Later");
   await expect(page.getByLabel("Agent handle")).toHaveValue("later");
+});
+
+test("in Settings, a key date and notification choices that can't be saved stay as picked", async ({ page, context }) => {
+  const { handle } = await createAgent(page, "Dated");
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${handle}` });
+  const form = page.getByTestId("notifications").locator("form");
+  const mentions = form.getByLabel("An agent mentions me");
+  const before = await mentions.isChecked();
+  await context.setOffline(true);
+
+  const day = nyDate(5);
+  await row.getByLabel("Key works through").fill(day);
+  await row.getByRole("button", { name: "Save date" }).click();
+  await expect(row.getByRole("status")).toContainText(alert);
+  await expect(row.getByLabel("Key works through")).toHaveValue(day);
+
+  await mentions.setChecked(!before);
+  await form.getByRole("button", { name: "Save notification settings" }).click();
+  await expect(form.getByRole("status")).toContainText(alert);
+  await expect(mentions).toBeChecked({ checked: !before });
+
+  await context.setOffline(false);
+  await row.getByRole("button", { name: "Save date" }).click();
+  await expect(row.getByRole("status")).toHaveText("Saved");
+  await expect(row.getByRole("button", { name: "Take date off" })).toBeVisible();
 });

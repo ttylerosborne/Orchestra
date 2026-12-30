@@ -22,7 +22,7 @@ export function KeyHistory({ events, today }: { events: KeyEvent[]; today: strin
   if (!events.length) return null;
   return (
     <details className="mt-1" data-testid="key-history">
-      <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">Key history</summary>
+      <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm touch:py-3 text-zinc-600 dark:text-zinc-300">Key history</summary>
       <ul className="space-y-1 px-3 text-xs text-zinc-500">
         {events.map((e) => (
           <li key={e.id}>

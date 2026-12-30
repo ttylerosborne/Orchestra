@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { addPushDeviceAction, logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
+import { OFFLINE_NOT_SAVED } from "@/lib/connection";
 import { NOTIFY_EVENTS, type NotificationSettings, type NotifyEvent } from "@/lib/schemas";
 
 const EVENTS: Record<NotifyEvent, string> = {
@@ -67,6 +69,8 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
     start(async () => {
       setNote(null);
       try {
+        // Before anything changes, so this device and the server keep agreeing.
+        if (!navigator.onLine) throw new Problem(OFFLINE_NOT_SAVED);
         const text = await work();
         setNote(text ? { text, bad: false } : null);
       } catch (e) {
@@ -177,7 +181,7 @@ function Choices({ saved }: { saved: NotificationSettings }) {
   const [busy, start] = useTransition();
   const save = () =>
     start(async () => {
-      setResult(await saveNotificationSettingsAction({ events, quiet }).catch(() => ({ error: FAILED })));
+      setResult(await saveNotificationSettingsAction({ events, quiet }).catch(() => ({ error: navigator.onLine ? FAILED : OFFLINE_NOT_SAVED })));
     });
   const time = (end: "from" | "to", label: string) => (
     <label className="flex flex-col gap-1 text-xs text-zinc-500">
@@ -235,13 +239,14 @@ function Choices({ saved }: { saved: NotificationSettings }) {
 /** Also turns notifications off here, because they show what agents write to whoever holds the device. */
 export function SignOut() {
   return (
-    <form
+    <ActionForm
       action={async () => {
-        await turnOffHere().catch(() => {});
+        // Offline the sign-out itself can't work, so notifications stay on too.
+        if (navigator.onLine) await turnOffHere().catch(() => {});
         await logout();
       }}
     >
       <button className="btn-ghost">Sign out</button>
-    </form>
+    </ActionForm>
   );
 }

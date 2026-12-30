@@ -211,7 +211,7 @@ test("a second try never takes the place of a newer message in the same thread",
   const mine = await ownerMessage(page, unique("Which file?"));
   const phone = await device(503, 201);
   const first = await post(request, agent, "the old one", mine);
-  await expect.poll(() => rows(first.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await expect.poll(() => rows(first.id)).toMatchObject([{ status: "pending", attempts: 1, last_error: "The push service answered 503" }]);
   await post(request, agent, "no, the new one", mine);
   await expect.poll(() => phone.received.length).toBe(2);
   await makeDue();
@@ -246,7 +246,7 @@ test("turning quiet hours off sends what waited, also when its first try had fai
   const agent = await createAgent(page, "Patient Bot");
   const phone = await device(503, 201);
   const said = await post(request, agent, `@${await owner()} hello`);
-  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1 }]);
+  await expect.poll(() => rows(said.id)).toMatchObject([{ status: "pending", attempts: 1, last_error: "The push service answered 503" }]);
   await save(EVENTS, quietNow());
   await makeDue();
   await runCron(request);
@@ -374,6 +374,30 @@ test("signing out stops them on that device even when the server can't be told",
   await expect(page).toHaveURL(/\/login/);
   expect(await page.evaluate(() => sessionStorage.getItem("refused"))).toBe("yes");
   expect(await page.evaluate(() => localStorage.getItem("test-push"))).toBeNull();
+  await context.close();
+});
+
+test("offline, signing out or turning off says so, and nothing changes", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await fakePush(page, (await pushService(201)).subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  await context.setOffline(true);
+  await panel(page).getByRole("button", { name: "Turn off for this device" }).click();
+  await expect(panel(page).locator("> [role=status]")).toContainText("You're offline, so that wasn't saved.");
+  for (const name of ["Sign out", "Sign out everywhere"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    const notice = page.getByRole("alert").filter({ hasText: "You're offline, so that wasn't saved." });
+    await expect(notice).toBeVisible();
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+  }
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.getByTestId("push-device")).toContainText("(this device)");
   await context.close();
 });
 
