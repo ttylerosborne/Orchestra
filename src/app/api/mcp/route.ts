@@ -1,9 +1,10 @@
 // The MCP endpoint: Orchestra as tools for any agent that speaks MCP, signed in with its API key.
 // Stateless Streamable HTTP, for the 2026-07-28 protocol and for 2025 clients (mcp-handler serves both).
+import { after } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
-import { actorForApiKey, ConflictError, countRequest, getGuide, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
+import { actorForApiKey, ConflictError, countRequest, getGuide, logError, NotFoundError, RateLimitError, ValidationError, type Actor } from "@/lib/repo";
 import { BAD_TEXT, isBadText } from "@/lib/db";
 import { mcpInstructions, MCP_TOOLS, type McpTool } from "@/lib/mcp/tools";
 
@@ -43,6 +44,7 @@ const createHandler = (instructions: string) => createMcpHandler(
           try {
             return result(await tool.run(actor, input));
           } catch (e) {
+            after(() => logError(e, { source: "mcp", route: tool.name, actor }));
             return failure(e);
           }
         },

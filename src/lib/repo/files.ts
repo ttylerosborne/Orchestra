@@ -6,6 +6,7 @@ import { canShowInline, checkClaim, checkFile, cleanFilename } from "../file-typ
 import { readToken, signToken } from "../signed";
 import { fileStore, type UploadTarget } from "../storage";
 import { getDoc } from "./docs";
+import { logError } from "./error-log";
 import { NotFoundError, UploadMissingError, ValidationError } from "./errors";
 import { checkMayEdit } from "./guide";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
@@ -155,7 +156,10 @@ export async function removeUnfinishedUploads(): Promise<{ removed: number }> {
     const results = await Promise.allSettled(batch.map((p) => store.remove(p.storage_path)));
     const gone = batch.filter((_, n) => results[n].status === "fulfilled").map((p) => p.storage_path);
     const failed = results.find((r) => r.status === "rejected");
-    if (failed) console.error(`upload cleanup: ${batch.length - gone.length} files stay for the next night`, failed.reason);
+    if (failed) {
+      console.error(`upload cleanup: ${batch.length - gone.length} files stay for the next night`, failed.reason);
+      await logError(failed.reason, { source: "system", route: "Upload cleanup", actor: null });
+    }
     if (gone.length) await db()`delete from pending_uploads where storage_path in ${db()(gone)}`;
     removed += gone.length;
   }

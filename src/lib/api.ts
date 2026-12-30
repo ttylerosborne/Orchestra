@@ -1,8 +1,7 @@
 import "server-only";
-import { NextResponse } from "next/server";
-import { ZodError } from "zod";
-import { BAD_TEXT, isBadText } from "./db";
-import { actorForApiKey, ConflictError, countRequest, FileRefusedError, NotFoundError, RateLimitError, StorageNotReadyError, ValidationError, type Actor } from "./repo";
+import { after, NextResponse } from "next/server";
+import { knownFailure, routePattern } from "./failure";
+import { actorForApiKey, countRequest, logError, RateLimitError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -14,7 +13,7 @@ export function apiError(status: number, code: string, message: string, details?
 
 type Handler<C> = (req: Request, actor: Actor, ctx: C) => Promise<Response>;
 
-/** Wraps a route handler: checks the bearer key and turns known errors into JSON. */
+/** Wraps a route handler: checks the bearer key, turns known errors into JSON and keeps every failure in the error log. */
 export function withAgent<C>(handler: Handler<C>) {
   return async (req: Request, ctx: C): Promise<Response> => {
     const auth = req.headers.get("authorization") ?? "";
@@ -25,21 +24,16 @@ export function withAgent<C>(handler: Handler<C>) {
       await countRequest(actor.id);
       return await handler(req, actor, ctx);
     } catch (e) {
-      if (e instanceof ZodError) return apiError(400, "invalid_request", "Request body failed validation", e.issues);
-      if (e instanceof FileRefusedError) return apiError(e.status, e.code, e.message);
-      if (e instanceof StorageNotReadyError) return apiError(503, "storage_not_ready", e.message);
-      if (e instanceof ValidationError) return apiError(400, "invalid_request", e.message);
-      if (e instanceof NotFoundError) return apiError(404, "not_found", e.message);
-      if (e instanceof ConflictError) return apiError(409, "conflict", e.message);
-      if (e instanceof RateLimitError) {
-        const res = apiError(429, "rate_limited", e.message);
-        res.headers.set("retry-after", String(e.retryAfterSeconds));
-        return res;
+      const route = routePattern(req.method, req.url, await (ctx as { params?: Promise<Record<string, string>> })?.params);
+      after(() => logError(e, { source: "api", route, actor }));
+      const known = knownFailure(e);
+      if (!known) {
+        console.error(e);
+        return apiError(500, "internal", "Something went wrong");
       }
-      if (isBadText(e)) return apiError(400, "invalid_request", BAD_TEXT);
-      if (e instanceof SyntaxError) return apiError(400, "invalid_json", "Body must be valid JSON");
-      console.error(e);
-      return apiError(500, "internal", "Something went wrong");
+      const res = apiError(known.status, known.code, known.message, known.details);
+      if (e instanceof RateLimitError) res.headers.set("retry-after", String(e.retryAfterSeconds));
+      return res;
     }
   };
 }

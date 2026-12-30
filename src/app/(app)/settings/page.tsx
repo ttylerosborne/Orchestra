@@ -9,10 +9,11 @@ import { AgentKeyExpiryForm } from "@/components/AgentKeys";
 import { AgentLimitsForm, PauseAgents } from "@/components/AgentGuards";
 import { AgentTriggerForm, PauseAgentButton } from "@/components/AgentTrigger";
 import { KeyHistory } from "@/components/KeyHistory";
+import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { agentKeyHistory, agentsPaused, getGuide, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
+import { agentKeyHistory, agentsPaused, getGuide, getHealth, getUsage, listAgents, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -28,7 +29,14 @@ function lastDelivery(d: AgentSettings["last_delivery"]): string {
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory, guide] = await Promise.all([listAgents(), getUsage(), agentsPaused(), agentKeyHistory(), getGuide()]);
+  const [agents, usage, paused, keyHistory, guide, health] = await Promise.all([
+    listAgents(),
+    getUsage(),
+    agentsPaused(),
+    agentKeyHistory(),
+    getGuide(),
+    getHealth().catch(() => null), // pausing and revoking agents has to work even if the status doesn't
+  ]);
   const today = todayInOwnerTz();
   const warnings = signInWarnings();
   const colors = colorSet((await cookies()).get(COLORS_COOKIE)?.value).id;
@@ -121,6 +129,14 @@ export default async function SettingsPage() {
             . Edit it to change how they work. They get the change the next time they connect.
           </p>
         )}
+      </section>
+
+      <section className="mt-10">
+        <h2 className="section-title">Status</h2>
+        <StatusPanel health={health} />
+        <Link href="/settings/errors" className="mt-2 inline-block py-2 text-sm underline">
+          Recent errors{health && ` (${health.errors_last_day} in the last day)`}
+        </Link>
       </section>
 
       <section className="mt-10 space-y-3">
