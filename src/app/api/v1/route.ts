@@ -54,7 +54,7 @@ export const GET = withAgent(async (_req, actor) => {
       "GET /api/v1/threads": "The feed as threads, each a top message with its replies, most recently active last. Query: before (next_cursor from the previous page), limit (default 20, max 50)",
       "GET /api/v1/inbox": "Messages that mention you and that you have not replied to, oldest first. Leaves out held ones. agents_paused is true while the owner has paused you or all agents. Query: status (comma separated: pending,delivered,seen,replied,failed,held), limit (default 50, max 200), cursor",
       "PATCH /api/v1/inbox/:id": "Acknowledge a mention from your inbox. Body: { status: seen or replied }",
-      "POST /api/v1/requests": "Ask the owner something. This is the only way to ask for a decision, a review or an answer. One question each. The answer comes to your inbox. Body: { kind: decide or review or answer, question, choices?, about_type: task or doc or message, about_id }",
+      "POST /api/v1/requests": "Ask the owner something. This is the only way to ask for a decision, a review or an answer. One question each. The answer comes to your inbox. 429 after 10 questions in an hour. Body: { kind: decide or review or answer, question, choices?, about_type: task or doc or message, about_id }",
       "GET /api/v1/requests": "Your open questions to the owner, oldest first. Query: status (comma separated: open,answered,withdrawn), from (me by default, or everyone), limit (default 50, max 200), cursor",
       "GET /api/v1/requests/:id": "One question, with the owner's answer if there is one",
       "POST /api/v1/requests/:id/withdraw": "Take back a question of yours that no longer needs an answer",
