@@ -180,6 +180,14 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
         select coalesce(max(position) + 1, 0) as position from tasks where list_id = ${listId} and deleted_at is null`;
       values.position = end.position; // a moved task goes to the end of where it landed
     }
+    if (patch.status === "todo" && actor.kind === "agent") {
+      // Locked, so a claim made at this moment is seen too.
+      const [now] = await sql<{ status: Status; claimed_by: string | null; handle: string | null }[]>`
+        select t.status, t.claimed_by, c.handle from tasks t left join actors c on c.id = t.claimed_by where t.id = ${task.id} for update of t`;
+      if (now.claimed_by && now.claimed_by !== actor.id && now.status !== "done") {
+        throw new ConflictError(`#${task.number} is claimed by @${now.handle}. Only that agent or the owner can set it back to todo`);
+      }
+    }
     await sql`update tasks set ${sql(values)} where id = ${task.id}`;
     if (refs) await saveLinks(sql, { type: "task", id: task.id }, refs);
     if (values.list_id) {
@@ -210,7 +218,7 @@ export async function claimTask(actor: Actor, ref: string, via: Via): Promise<Ta
 }
 
 /**
- * Lets go of a task, and puts it back to todo if it was being worked on. An agent can only release its own, Tyler any.
+ * Lets go of a task, and puts it back to todo unless it is done, so another agent can take it. An agent can only release its own, Tyler any.
  * With from, nothing happens unless that actor still has it, so an old page can't take it from someone else.
  */
 export async function releaseTask(actor: Actor, ref: string, via: Via, from?: string): Promise<Task> {
@@ -222,7 +230,7 @@ export async function releaseTask(actor: Actor, ref: string, via: Via, from?: st
   }
   await tx(via, (sql) => sql`
     update tasks set claimed_by = null, claimed_at = null, updated_by = ${actor.id},
-      status = case status when 'doing' then 'todo' else status end
+      status = case status when 'done' then 'done' else 'todo' end
     where id = ${task.id} and claimed_by = ${holder.id} and deleted_at is null`);
   return getTask(task.id);
 }

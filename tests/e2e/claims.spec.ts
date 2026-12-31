@@ -85,8 +85,24 @@ test("a claim lasts through waiting and done, and ends when the task goes back t
   expect(await read(request, ann, task)).toMatchObject({ status: "todo", claimed_by: null, claimed_at: null });
   expect((await act(request, bob, task, "claim")).status()).toBe(200);
 
+  // One that got stuck while waiting is free again after a release.
   await patch(request, bob, task, { status: "waiting" });
-  expect((await (await act(request, bob, task, "release")).json()).task).toMatchObject({ status: "waiting", claimed_by: null });
+  expect((await (await act(request, bob, task, "release")).json()).task).toMatchObject({ status: "todo", claimed_by: null });
+  expect((await act(request, ann, task, "claim")).status()).toBe(200);
+});
+
+test("an agent can't free another agent's task by setting it to todo, but its holder can", async ({ page, request }) => {
+  const [ann, bob] = [await createAgent(page, "Ann Bot"), await createAgent(page, "Bob Bot")];
+  const task = await newTask(request, ann);
+  await act(request, ann, task, "claim");
+  const refused = await patch(request, bob, task, { status: "todo", title: "Taken over" });
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).error.message).toContain(`@${ann.handle}`);
+  expect(await read(request, bob, task)).toMatchObject({ status: "doing", title: task.title, claimed_by: { handle: ann.handle } });
+  expect((await patch(request, bob, task, { priority: "high" })).status()).toBe(200); // everything else is still open to all
+
+  expect((await patch(request, ann, task, { status: "todo" })).status()).toBe(200);
+  expect(await read(request, ann, task)).toMatchObject({ status: "todo", claimed_by: null });
 });
 
 test("Release on an old page doesn't take the task from the agent that has it now", async ({ page, request }) => {

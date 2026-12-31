@@ -40,7 +40,7 @@ export const GET = withAgent(async (_req, actor) => {
       "DELETE /api/v1/tasks/:id": "Delete a task and its subtasks. They can be restored",
       "POST /api/v1/tasks/:id/restore": "Bring back a deleted task and the subtasks deleted with it",
       "POST /api/v1/tasks/:id/claim": "Take a task before you work on it, so other agents leave it alone. Moves it from todo to doing. 409 if another agent has it or it is not in todo",
-      "POST /api/v1/tasks/:id/release": "Let go of a task you claimed. Moves it from doing back to todo. Setting a task to todo releases it too",
+      "POST /api/v1/tasks/:id/release": "Let go of a task you claimed. Moves it back to todo, unless it is done",
       "GET /api/v1/tasks/:id/comments": "Comments on a task, oldest first. Query: limit (default 200, max 500), cursor",
       "POST /api/v1/tasks/:id/comments": "Add a comment. Body: { body_md }",
       "GET /api/v1/tasks/:id/files": "Files on a task, oldest first. Query: limit (default 200, max 500), cursor",

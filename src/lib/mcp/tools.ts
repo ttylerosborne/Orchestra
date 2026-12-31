@@ -197,7 +197,7 @@ export const MCP_TOOLS = [
     name: "release_task",
     title: "Release a task",
     description:
-      "Let go of a task you claimed and won't finish, so another agent can take it. It moves from doing back to todo. Add a comment first that says where you got to. " +
+      "Let go of a task you claimed and won't finish, so another agent can take it. It goes back to todo. Add a comment first that says where you got to. " +
       "No need to release a task that is done. You can't release another agent's task. Returns the task.",
     input: z.object({ task: taskRef }),
     readOnly: false,
