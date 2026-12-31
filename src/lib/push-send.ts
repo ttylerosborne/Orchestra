@@ -2,6 +2,7 @@
 // pipeline doesn't know which: the iPhone app adds an APNs sender to SENDERS and its kind to the table.
 import { generateRequestDetails, getVapidHeaders, supportedContentEncodings } from "web-push";
 import type { PushMessage } from "./notifications";
+import { postOut } from "./outgoing";
 import { siteUrl } from "./site-url";
 
 export type DeviceKind = "web_push";
@@ -50,17 +51,9 @@ const webPush: Sender = async (target, message, vapid) => {
       headers: { Authorization: authorization(target.address, vapid) },
     });
     const sent = Object.fromEntries(Object.entries(headers).filter(([name]) => name !== "Content-Length").map(([name, value]) => [name, String(value)]));
-    const res = await fetch(target.address, {
-      method: "POST",
-      headers: sent,
-      body: new Uint8Array(body as Buffer),
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    await res.body?.cancel();
-    if (res.ok) return { ok: true, gone: false, error: null };
-    return { ok: false, gone: res.status === 404 || res.status === 410, error: `The push service answered ${res.status}` };
+    const status = await postOut(target.address, { headers: sent, body: new Uint8Array(body as Buffer), timeoutMs: TIMEOUT_MS });
+    if (status >= 200 && status < 300) return { ok: true, gone: false, error: null };
+    return { ok: false, gone: status === 404 || status === 410, error: `The push service answered ${status}` };
   } catch (e) {
     const slow = e instanceof Error && e.name === "TimeoutError";
     return { ok: false, gone: false, error: slow ? "The push service took too long to answer" : "Could not reach the push service" };
