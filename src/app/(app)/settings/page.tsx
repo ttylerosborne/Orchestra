@@ -1,4 +1,4 @@
-import { revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
+import { revokeAgentKeysAction, revokeOwnerDeviceAction, signOutEverywhereAction } from "@/app/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -15,7 +15,7 @@ import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
+import { DEVICE_IDLE_DAYS, REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listOwnerDevices, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -33,7 +33,7 @@ function lastDelivery({ last_delivery: d, trigger_mode }: AgentSettings): string
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey] = await Promise.all([
+  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey, signedIn] = await Promise.all([
     listAgents(),
     getUsage(),
     agentsPaused(),
@@ -43,6 +43,7 @@ export default async function SettingsPage() {
     getNotificationSettings(),
     listPushDevices(),
     pushPublicKey(),
+    listOwnerDevices(),
   ]);
   const today = todayInOwnerTz();
   const warnings = signInWarnings();
@@ -187,6 +188,33 @@ export default async function SettingsPage() {
         </section>
       )}
 
+      <section className="mt-10" data-testid="owner-devices">
+        <h2 className="section-title">Signed-in devices</h2>
+        <p className="text-sm text-zinc-500">
+          {signedIn.length
+            ? `Apps of yours that stay signed in. One that isn't used for ${DEVICE_IDLE_DAYS} days has to sign in again.`
+            : "The Orchestra iPhone app shows up here once you sign in with it. Browsers don't."}
+        </p>
+        <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+          {signedIn.map((d) => (
+            <li key={d.id} data-testid="owner-device" className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0">
+                <span className="font-medium break-words">{d.name}</span>
+                <div className="text-xs text-zinc-500">
+                  Last used {formatTimestamp(d.last_used_at)} · signed in {formatTimestamp(d.created_at)}
+                </div>
+              </div>
+              <ActionForm action={revokeOwnerDeviceAction}>
+                <input type="hidden" name="id" value={d.id} />
+                <button className="btn-danger min-h-11" aria-label={`Revoke ${d.name}`}>
+                  Revoke
+                </button>
+              </ActionForm>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section className="mt-10">
         <h2 className="section-title">Sign out</h2>
         <div className="flex flex-wrap gap-2">
@@ -196,7 +224,7 @@ export default async function SettingsPage() {
           </ActionForm>
         </div>
         <p className="mt-2 text-sm text-zinc-500">
-          Signing out everywhere ends every session and turns off notifications on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.
+          Signing out everywhere ends every session, signs out the iPhone app, and turns off notifications on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.
         </p>
       </section>
     </div>

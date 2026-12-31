@@ -123,6 +123,8 @@ export type Activity = {
   entity_id: string;
   changes: Record<string, { from: unknown; to: unknown }>;
   via: Via;
+  /** Which of the owner's devices it was made on, when it came from one through the API. */
+  device: string | null;
   created_at: string;
   actor: Pick<Actor, "handle" | "display_name" | "kind">;
 };

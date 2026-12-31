@@ -162,7 +162,8 @@ export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<Inbox
     update actors set last_inbox_at = now()
     where id = ${actor.id} and (last_inbox_at is null or last_inbox_at < now() - interval '1 minute')`;
   const [{ paused }] = await sql<{ paused: boolean }[]>`select paused from actors where id = ${actor.id}`;
-  const agents_paused = paused || (await agentsPaused());
+  // The pause is for agents. Tyler reads his own inbox on his phone all the same.
+  const agents_paused = actor.kind === "agent" && (paused || (await agentsPaused()));
   const wanted = q.status ?? MENTION_STATUSES.filter((s) => s !== "replied" && s !== "held");
   const statuses = agents_paused ? wanted.filter((s) => s === "replied" || s === "held") : wanted;
   if (!statuses.length) return { rows: [], next_cursor: null, agents_paused };

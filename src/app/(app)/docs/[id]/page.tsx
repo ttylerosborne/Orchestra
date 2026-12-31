@@ -102,7 +102,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           {history.map((h) => (
             <li key={h.id} data-testid="history-item">
               <ActorName actor={h.actor} /> {describe(h)}
-              {h.via !== "web" && <span className="text-zinc-400"> via {h.via.toUpperCase()}</span>}
+              {h.via !== "web" && <span className="text-zinc-400"> {h.device ? `on ${h.device}` : `via ${h.via.toUpperCase()}`}</span>}
               <span className="text-zinc-400"> · {formatTimestamp(h.created_at)}</span>
               {h.edited_body && (
                 <>

@@ -1,7 +1,8 @@
 import "server-only";
 import { after, NextResponse } from "next/server";
+import { onDevice } from "./db";
 import { knownFailure, routePattern } from "./failure";
-import { actorForApiKey, countRequest, logError, RateLimitError, type Actor } from "./repo";
+import { actorForApiKey, countRequest, logError, ownerForDeviceToken, RateLimitError, type Actor } from "./repo";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -11,18 +12,31 @@ export function apiError(status: number, code: string, message: string, details?
   return json({ error: { code, message, ...(details ? { details } : {}) } }, status);
 }
 
+/** The key or token a caller sent, if any. */
+export function bearer(req: Request): string | null {
+  const auth = req.headers.get("authorization") ?? "";
+  return auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
+}
+
+/** Whoever is calling: an agent by its key, or Tyler by the token of one of his devices. */
+async function whoIs(token: string | null): Promise<{ actor: Actor; deviceId: string | null } | null> {
+  const mine = await ownerForDeviceToken(token);
+  if (mine) return { actor: mine.owner, deviceId: mine.deviceId };
+  const actor = await actorForApiKey(token);
+  return actor && { actor, deviceId: null };
+}
+
 type Handler<C> = (req: Request, actor: Actor, ctx: C) => Promise<Response>;
 
-/** Wraps a route handler: checks the bearer key, turns known errors into JSON and keeps every failure in the error log. */
+/** Wraps a route handler: checks the bearer key or device token, turns known errors into JSON and keeps every failure in the error log. */
 export function withAgent<C>(handler: Handler<C>) {
   return async (req: Request, ctx: C): Promise<Response> => {
-    const auth = req.headers.get("authorization") ?? "";
-    const key = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : null;
-    const actor = await actorForApiKey(key);
-    if (!actor) return apiError(401, "unauthorized", "Missing, invalid, expired or revoked API key. Send Authorization: Bearer <key>.");
+    const caller = await whoIs(bearer(req));
+    if (!caller) return apiError(401, "unauthorized", "Missing, invalid, expired or revoked API key. Send Authorization: Bearer <key>.");
+    const { actor, deviceId } = caller;
     try {
       await countRequest(actor.id);
-      return await handler(req, actor, ctx);
+      return await onDevice(deviceId, () => handler(req, actor, ctx));
     } catch (e) {
       const route = routePattern(req.method, req.url, await (ctx as { params?: Promise<Record<string, string>> })?.params);
       after(() => logError(e, { source: "api", route, actor }));
@@ -35,6 +49,14 @@ export function withAgent<C>(handler: Handler<C>) {
       if (e instanceof RateLimitError) res.headers.set("retry-after", String(e.retryAfterSeconds));
       return res;
     }
+  };
+}
+
+/** For what only a signed-in device of Tyler's may do. An agent key gets the same answer as no key at all. */
+export function withOwnerDevice(handler: (deviceId: string) => Promise<Response>) {
+  return async (req: Request): Promise<Response> => {
+    const mine = await ownerForDeviceToken(bearer(req));
+    return mine ? handler(mine.deviceId) : apiError(401, "unauthorized", "This device isn't signed in, or was signed out.");
   };
 }
 
