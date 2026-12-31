@@ -50,7 +50,7 @@ export async function listOwnerDevices(): Promise<OwnerDevice[]> {
 /** Ends its token, the browser session that was made from it, and app approvals not picked up yet. Doing it twice is fine. */
 export async function revokeOwnerDevice(id: string) {
   await tx("web", async (sql) => {
+    await cancelWaitingApprovals(sql); // first, as in signOutEverywhere, so the two can't lock each other out
     await sql`update owner_devices set revoked_at = now() where id = ${id} and revoked_at is null`;
-    await cancelWaitingApprovals(sql);
   });
 }

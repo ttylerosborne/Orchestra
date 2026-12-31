@@ -30,7 +30,7 @@ const TAKES_WEBHOOKS = `(
   )
   and (
     exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
-    or (a.trigger_mode = 'routine' and exists (select 1 from oauth_grants g where g.actor_id = a.id and ${LIVE_CONNECTION}))
+    or (a.trigger_mode = 'routine' and exists (select 1 from oauth_grants g where g.actor_id = a.id and g.client_id = 'claude' and ${LIVE_CONNECTION}))
   )
 )`;
 

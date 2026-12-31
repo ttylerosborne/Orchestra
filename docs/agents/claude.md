@@ -65,7 +65,7 @@ Connect it:
 
 - **The mention says failed.** Tap it for the reason. If the token, the address or the routine itself is the problem, Orchestra does not try again: fix it, then mention Claude again. Limits and outages are retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 8 hours.
 - **The mention stays on sent or seen.** The run started but didn't finish the job. In Settings, press "Open that run" under Claude. If it is waiting for permission to use an Orchestra tool, allow it there. After you fix the cause, mention Claude again.
-- **The run says the Orchestra tools are missing.** The connector isn't on the routine, or it was disconnected. Do part 2 again, then edit the routine and add the connector.
+- **The run says the Orchestra tools are missing.** The connector isn't on the routine, or it was disconnected, or it sends a key that was replaced. Do part 2 again, then edit the routine and add the connector.
 - **You pressed Pause just after mentioning Claude.** A run that was already starting sees the pause and stops, and resuming doesn't start it again. Mention Claude again.
 - **Stop it.** Press Pause next to Claude in Settings, or switch the routine off at claude.ai.
 

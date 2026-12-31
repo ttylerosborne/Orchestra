@@ -104,7 +104,7 @@ test("a Claude that signed in is started without a key, until it is disconnected
   await expect(row.getByTestId("connected-app")).toHaveCount(0);
   await row.getByText("How it gets triggered").click();
   await row.getByRole("button", { name: "Start a test run" }).click();
-  await expect(row.getByText(/no active key or connected app/)).toBeVisible();
+  await expect(row.getByText(/no active key and Claude isn't connected/)).toBeVisible();
   expect(claude.received).toHaveLength(1);
 });
 
