@@ -20,6 +20,10 @@ export const PRIORITY_FILTERS = [...PRIORITIES, "none"] as const;
 export type DueFilter = (typeof DUE_FILTERS)[number];
 export type PriorityFilter = (typeof PRIORITY_FILTERS)[number];
 
+/** Whether an agent has claimed a task. "me" is whoever is asking. */
+export const CLAIM_FILTERS = ["me", "none", "any"] as const;
+export type ClaimFilter = (typeof CLAIM_FILTERS)[number];
+
 const dateStr = z.iso.date("use a real date, as YYYY-MM-DD");
 
 /** A comma separated query value, such as "todo,doing". */
@@ -36,6 +40,7 @@ export const taskQuerySchema = z.object({
   status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
   priority: csv(PRIORITY_FILTERS).optional().describe(`One or more of ${PRIORITY_FILTERS.join(", ")}, comma separated. none means no priority`),
   due: z.enum(DUE_FILTERS).optional().describe("week is today through Sunday. overdue leaves out done tasks. none means no due date"),
+  claimed: z.enum(CLAIM_FILTERS).optional().describe("me is the tasks you have claimed, none is the ones nobody has, any is the ones some agent has"),
   sort: z.enum(["priority", "manual"]).optional().describe("priority if left out. manual is the order tasks were dragged into"),
   deleted: z.enum(["true", "false"]).optional().describe("true finds only deleted tasks, last deleted first, and ignores sort"),
   due_before: dateStr.optional().describe("Due on or before this date"),

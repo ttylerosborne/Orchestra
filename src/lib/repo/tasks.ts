@@ -2,7 +2,7 @@ import { endOfWeek, todayInOwnerTz } from "../dates";
 import { db, tx, type Via } from "../db";
 import { parseRefs } from "../refs";
 import type { Status, TaskCreate, TaskUpdate } from "../schemas";
-import { NotFoundError, ValidationError } from "./errors";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { saveLinks } from "./links";
 import { defaultListId, requireOpenList } from "./lists";
 import { fetchPage, type Page, type Sort } from "./page";
@@ -13,6 +13,8 @@ import { unreadReplies, unreadSummary } from "./unread";
 const TASK_SELECT = `
   t.id, t.number::int as number, t.list_id, l.name as list_name, t.parent_id, t.title, t.notes_md, t.status, t.priority,
   to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.position, t.completed_at, t.created_at, t.updated_at, t.created_by, t.updated_by,
+  (select json_build_object('id', c.id, 'handle', c.handle, 'display_name', c.display_name, 'kind', c.kind) from actors c where c.id = t.claimed_by) as claimed_by,
+  t.claimed_at,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null) as subtask_count,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null and s.status = 'done') as subtask_done`;
 
@@ -32,6 +34,9 @@ function filterSql(f: TaskFilter) {
       ${f.due === "today" ? sql`and t.due_date = ${today}` : sql``}
       ${f.due === "week" ? sql`and t.due_date between ${today} and ${endOfWeek(today)}` : sql``}
       ${f.due === "none" ? sql`and t.due_date is null` : sql``}
+      ${f.claimed === "any" ? sql`and t.claimed_by is not null` : sql``}
+      ${f.claimed === "none" ? sql`and t.claimed_by is null` : sql``}
+      ${typeof f.claimed === "object" ? sql`and t.claimed_by = ${f.claimed.by}` : sql``}
       ${f.dueOnOrBefore ? sql`and t.due_date <= ${f.dueOnOrBefore}` : sql``}
       ${f.q ? sql`and t.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}`;
 }
@@ -159,6 +164,8 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of allowed) if (k in patch) values[k] = patch[k as keyof TaskUpdate] ?? null;
   if (listId !== task.list_id) values.list_id = listId;
+  // Back in todo means free to take, however it got there, so a claim never outlives the work.
+  if (patch.status === "todo") Object.assign(values, { claimed_by: null, claimed_at: null });
   const refs = patch.notes_md === undefined ? null : parseRefs(patch.notes_md);
   await tx(via, async (sql) => {
     if (patch.after_id !== undefined) {
@@ -173,12 +180,58 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
         select coalesce(max(position) + 1, 0) as position from tasks where list_id = ${listId} and deleted_at is null`;
       values.position = end.position; // a moved task goes to the end of where it landed
     }
+    if (patch.status === "todo" && actor.kind === "agent") {
+      // Locked, so a claim made at this moment is seen too.
+      const [now] = await sql<{ status: Status; claimed_by: string | null; handle: string | null }[]>`
+        select t.status, t.claimed_by, c.handle from tasks t left join actors c on c.id = t.claimed_by where t.id = ${task.id} for update of t`;
+      if (now.claimed_by && now.claimed_by !== actor.id && now.status !== "done") {
+        throw new ConflictError(`#${task.number} is claimed by @${now.handle}. Only that agent or the owner can set it back to todo`);
+      }
+    }
     await sql`update tasks set ${sql(values)} where id = ${task.id}`;
     if (refs) await saveLinks(sql, { type: "task", id: task.id }, refs);
     if (values.list_id) {
       await sql`update tasks set list_id = ${listId}, updated_by = ${actor.id} where parent_id = ${task.id}`;
     }
   });
+  return getTask(task.id);
+}
+
+/**
+ * Takes a task for this actor and starts it. Only a task in todo can be taken: one that is doing or waiting is
+ * someone's already, even if they never claimed it. The check and the write are one statement, so when two agents
+ * try at the same moment only one gets it. Claiming a task you already have changes nothing.
+ */
+export async function claimTask(actor: Actor, ref: string, via: Via): Promise<Task> {
+  const { id } = await getTask(ref);
+  const claimed = await tx(via, (sql) => sql`
+    update tasks set claimed_by = ${actor.id}, claimed_at = now(), status = 'doing', updated_by = ${actor.id}
+    where id = ${id} and claimed_by is null and status = 'todo' and deleted_at is null
+    returning id`);
+  const task = await getTask(id);
+  if (claimed.length) return task;
+  if (task.status === "done") throw new ConflictError(`#${task.number} is already done. If it needs more work, set it back to todo first`);
+  if (task.claimed_by?.id === actor.id) return task;
+  if (task.claimed_by) throw new ConflictError(`#${task.number} is already claimed by @${task.claimed_by.handle}. Pick another task`);
+  if (task.status === "todo") throw new ConflictError(`#${task.number} was just released. Try again`);
+  throw new ConflictError(`#${task.number} is already ${task.status}, so someone may be on it. Pick another task. If it is your own, set it to todo and claim it`);
+}
+
+/**
+ * Lets go of a task, and puts it back to todo unless it is done, so another agent can take it. An agent can only release its own, Tyler any.
+ * With from, nothing happens unless that actor still has it, so an old page can't take it from someone else.
+ */
+export async function releaseTask(actor: Actor, ref: string, via: Via, from?: string): Promise<Task> {
+  const task = await getTask(ref);
+  const holder = task.claimed_by;
+  if (!holder || (from && holder.id !== from)) return task;
+  if (holder.id !== actor.id && actor.kind !== "human") {
+    throw new ConflictError(`#${task.number} is claimed by @${holder.handle}. Only that agent or the owner can release it`);
+  }
+  await tx(via, (sql) => sql`
+    update tasks set claimed_by = null, claimed_at = null, updated_by = ${actor.id},
+      status = case status when 'done' then 'done' else 'todo' end
+    where id = ${task.id} and claimed_by = ${holder.id} and deleted_at is null`);
   return getTask(task.id);
 }
 

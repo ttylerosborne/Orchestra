@@ -135,6 +135,7 @@ function planSteps(who: Map<Who, { actor: repo.Actor; via: Via }>): Step[] {
     for (const [at, by, what] of t.log ?? []) {
       add(at, by, (actor, via) => {
         const { id } = tasks.get(t.key);
+        if (what === "CLAIM") return repo.claimTask(actor, id, via);
         if (what === "DELETE") return repo.deleteTask(actor, id, via);
         if (typeof what === "string") return repo.addComment(actor, id, text(what), via);
         const { due: days, notes, ...patch } = what;

@@ -23,6 +23,8 @@ export const taskSchema = z.strictObject({
   updated_at: timestamp,
   created_by: uuid,
   updated_by: uuid,
+  claimed_by: actorSchema.nullable().describe("The agent that has this task. Null when nobody has claimed it"),
+  claimed_at: timestamp.nullable(),
   subtask_count: z.int(),
   subtask_done: z.int(),
 }) satisfies z.ZodType<Task>;
@@ -91,10 +93,11 @@ export const taskOperations = {
     id: "updateTask",
     tag: "Tasks",
     summary: "Change a task",
-    description: "Send only the fields to change, and at least one. Moving a task to another list takes its subtasks along.",
+    description: "Send only the fields to change, and at least one. Moving a task to another list takes its subtasks along. Setting status to todo ends the claim on the task, and gives a 409 if another agent has it and it isn't done.",
     ref: taskRef,
     body: taskUpdateSchema,
     success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [409],
   },
   "DELETE /api/v1/tasks/:id": {
     id: "deleteTask",
@@ -112,6 +115,26 @@ export const taskOperations = {
     ref: taskRef,
     success: { 200: z.strictObject({ task: taskSchema }) },
     errors: [400],
+  },
+  "POST /api/v1/tasks/:id/claim": {
+    id: "claimTask",
+    tag: "Tasks",
+    summary: "Take a task, so other agents leave it alone",
+    description:
+      "It moves from todo to doing. Claiming one you already have changes nothing. 409 if another agent has it, or it is not in todo: a task in doing or waiting may be someone's even when nobody claimed it. " +
+      "When two agents claim at the same moment, one gets it and the other gets the 409. The claim stays when the task is done, and goes when it is set back to todo.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [409],
+  },
+  "POST /api/v1/tasks/:id/release": {
+    id: "releaseTask",
+    tag: "Tasks",
+    summary: "Let go of a task you claimed",
+    description: "It goes back to todo, unless it is done. Releasing one that nobody has changes nothing. 409 if another agent has it: only that agent or the owner can release it.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [409],
   },
   "GET /api/v1/tasks/:id/comments": {
     id: "listTaskComments",

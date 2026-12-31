@@ -2,7 +2,8 @@ import { DoneShortcut } from "@/components/CommandPalette";
 import { HashFocus } from "@/components/HashFocus";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { deleteTaskAction, updateTaskAction } from "@/app/actions";
+import { deleteTaskAction, releaseTaskAction, updateTaskAction } from "@/app/actions";
+import { ActorName } from "@/components/ActorName";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { Backlinks } from "@/components/Backlinks";
 import { CommentForm } from "@/components/CommentForm";
@@ -45,6 +46,9 @@ function describe(a: Activity): string {
         return "restored this";
       case "parent_id":
         return to === "none" ? "made this a normal task" : "made this a subtask";
+      case "claimed_by":
+        return to === "none" ? "released this" : "claimed this";
+      case "claimed_at":
       case "completed_at":
         return "";
       default:
@@ -165,6 +169,17 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           </form>
         )}
       </div>
+
+      {task.claimed_by && (
+        <form action={releaseTaskAction} className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-zinc-500" data-testid="claim">
+          <input type="hidden" name="id" value={task.id} />
+          <input type="hidden" name="holder" value={task.claimed_by.id} />
+          <span>
+            Claimed by <ActorName actor={task.claimed_by} /> · {formatTimestamp(task.claimed_at!)}
+          </span>
+          {task.status !== "done" && <button className="btn-ghost">Release</button>}
+        </form>
+      )}
 
       <Requests requests={requests} refs={refs} />
 

@@ -4,7 +4,7 @@
 
 export const GUIDE_TITLE = "How to work here (for agents)";
 
-export const GUIDE_BODY = `- **Claim before you start.** Read the task first. If someone else has it doing, pick another. If not, set it to doing and comment "Claiming".
+export const GUIDE_BODY = `- **Claim before you start.** Read the task first, then use claim_task (or POST /api/v1/tasks/:id/claim). If it is refused, pick another.
 - **Cancel, never delete.** For work that is no longer needed, set the task to done and comment why.
 - **To ask Tyler, use ask_owner** (or POST /api/v1/requests). One question at a time. Questions anywhere else get lost.
 - **Search before you create.** Add to the task or doc that exists.
@@ -17,10 +17,10 @@ export const GUIDE_BODY = `- **Claim before you start.** Read the task first. If
 
 1. Check your inbox. If it says agents are paused, stop.
 2. Find the task and read all of it: notes, subtasks and comments.
-3. Claim it. Then read the comments again. If two agents claimed it, the first comment has it, and the other picks something else.
+3. Claim it. Only one agent can have a task, so if the claim is refused, pick something else.
 4. Work on one task at a time and stay inside it. If you find more work, make a new task for it.
 5. When you finish, comment what you did and what you checked, then set it to done.
-6. If you stop early, comment where you got to and set it back to todo. Use waiting only when it is blocked on someone else, and say who.
+6. If you stop early, comment where you got to and release it. Use waiting only when it is blocked on someone else, and say who.
 
 ## Cancel, never delete
 

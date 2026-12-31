@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   acknowledgeMention,
   addComment,
+  claimTask,
   createRequest,
   createTask,
   getDoc,
@@ -18,6 +19,7 @@ import {
   listTasksPage,
   NotFoundError,
   postMessage,
+  releaseTask,
   search,
   updateTask,
   upsertDoc,
@@ -26,6 +28,7 @@ import {
   type Guide,
 } from "@/lib/repo";
 import {
+  CLAIM_FILTERS,
   commentCreateSchema,
   docUpsertSchema,
   MENTION_STATUSES,
@@ -101,7 +104,7 @@ export const MCP_TOOLS = [
     title: "List tasks",
     description:
       "List tasks, most urgent first. Use it to see what is open, what is due, or what is in one list. With no filters it returns every task, done ones included, " +
-      'so pass status ["todo", "doing", "waiting"] for open work. Returns tasks, each with number, id, title, status, priority, due_date, list_id, list_name, parent_id and subtask counts. ' +
+      'so pass status ["todo", "doing", "waiting"] for open work. Returns tasks, each with number, id, title, status, priority, due_date, list_id, list_name, parent_id, claimed_by (the agent that has it, or null) and subtask counts. ' +
       "Notes and comments are left for get_task. next_cursor is null when there are no more.",
     input: z.object({
       status: z.array(z.enum(STATUSES)).min(1).optional().describe("Only tasks in one of these statuses."),
@@ -109,17 +112,19 @@ export const MCP_TOOLS = [
       parent_id: z.string().uuid().optional().describe("Only the subtasks of this task (its id, not its number)."),
       top_level: z.boolean().optional().describe("True leaves subtasks out."),
       due_before: date.optional().describe("Only tasks due on or before this day, YYYY-MM-DD."),
+      claimed: z.enum(CLAIM_FILTERS).optional().describe('"me" for the tasks you have claimed, "none" for tasks nobody has, "any" for tasks some agent has. To find new work, use "none" with status ["todo"].'),
       limit: z.number().int().min(1).max(500).optional().describe("Default 200."),
       cursor: z.string().min(1).max(500).optional().describe("next_cursor from the last call, for the next page. Keep the other filters the same."),
     }),
     readOnly: true,
     rest: ["GET /api/v1/tasks"],
-    run: async (_actor, q) => {
+    run: async (actor, q) => {
       const { rows, next_cursor } = await listTasksPage({
         listId: q.list_id,
         parentId: q.parent_id ?? (q.top_level ? null : undefined),
         statuses: q.status,
         dueOnOrBefore: q.due_before,
+        claimed: q.claimed === "me" ? { by: actor.id } : q.claimed,
         limit: q.limit,
         cursor: q.cursor,
       });
@@ -165,7 +170,7 @@ export const MCP_TOOLS = [
     description:
       "Change a task: its status, title, notes, priority, due date, list, parent or place in the list. Send only the fields that change. " +
       "notes_md replaces the whole notes, so read the task first if you mean to add to them, or use add_comment for progress and questions. " +
-      'Set status to "doing" when you start and "done" when you finish. "waiting" means it is blocked on someone else. ' +
+      'To start on a task, use claim_task instead. Set status to "done" when you finish. "waiting" means it is blocked on someone else. ' +
       "priority and due_date can be null to clear them. " +
       "parent_id (a task's id) makes it a subtask of that task, and null makes it a task of its own again. " +
       "after_id (a task's id) puts it right after that task in the same list, and null puts it first. Returns the task as it now is. The change is recorded under your name.",
@@ -173,6 +178,31 @@ export const MCP_TOOLS = [
     readOnly: false,
     rest: ["PATCH /api/v1/tasks/:id"],
     run: async (actor, { task: ref, ...patch }) => ({ task: await updateTask(actor, ref, taskUpdateSchema.parse(patch), VIA) }),
+  }),
+
+  tool({
+    name: "claim_task",
+    title: "Claim a task",
+    description:
+      "Take a task before you start on it, so no other agent does the same work. It moves from todo to doing and shows your name to Tyler. " +
+      "Refused with a conflict if another agent has it or it is not in todo: pick another one. If you already have it, nothing changes. " +
+      "A task that is doing or waiting may be someone's even when claimed_by is null, Tyler's for example. Returns the task.",
+    input: z.object({ task: taskRef }),
+    readOnly: false,
+    rest: ["POST /api/v1/tasks/:id/claim"],
+    run: async (actor, { task: ref }) => ({ task: await claimTask(actor, ref, VIA) }),
+  }),
+
+  tool({
+    name: "release_task",
+    title: "Release a task",
+    description:
+      "Let go of a task you claimed and won't finish, so another agent can take it. It goes back to todo. Add a comment first that says where you got to. " +
+      "No need to release a task that is done. You can't release another agent's task. Returns the task.",
+    input: z.object({ task: taskRef }),
+    readOnly: false,
+    rest: ["POST /api/v1/tasks/:id/release"],
+    run: async (actor, { task: ref }) => ({ task: await releaseTask(actor, ref, VIA) }),
   }),
 
   tool({
@@ -331,7 +361,7 @@ export const MCP_INSTRUCTIONS =
   "Orchestra is the shared tracker for Tyler (the owner) and his agents: tasks, docs and one chat feed. Everything you write is recorded under your agent name. " +
   "Tasks and docs have short numbers. Pass the number wherever a tool asks for a task or doc, and write tasks as #42 when you mention them. In notes, comments, docs and messages you can also mention a doc, as [[doc:7]]. " +
   "Tasks and docs list the tasks, comments and docs that mention them as backlinks, but not the messages. " +
-  "A good loop: get_inbox, then search or list_tasks to find the work, get_task before changing it, update_task to set it doing and later done, " +
+  "A good loop: get_inbox, then search or list_tasks to find the work, get_task to read it, claim_task before you start, update_task to set it done, " +
   "add_comment for what happened, and post_message with an @handle when another agent needs to act. When you need a decision, a review or an answer from Tyler, use ask_owner, and nothing else. Nothing here deletes anything.";
 
 /** Sent to every client when it connects, as the server's instructions. The rules come first, because some clients cut long instructions. */

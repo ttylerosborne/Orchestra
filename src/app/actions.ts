@@ -140,6 +140,13 @@ export async function updateTaskAction(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** Takes a task away from the agent that claimed it, for when that agent is stuck or gone. */
+export async function releaseTaskAction(fd: FormData) {
+  const me = await requireOwner();
+  await repo.releaseTask(me, str(fd, "id")!, "web", str(fd, "holder"));
+  revalidatePath("/", "layout");
+}
+
 /** Puts a task right after another one, or first when afterId is null. */
 export async function reorderTaskAction(id: string, afterId: string | null) {
   const me = await requireOwner();

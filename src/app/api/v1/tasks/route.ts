@@ -2,7 +2,7 @@ import { json, readJson, withAgent } from "@/lib/api";
 import { createTask, listDeletedTasks, listTasksPage } from "@/lib/repo";
 import { taskCreateSchema, taskQuerySchema } from "@/lib/schemas";
 
-export const GET = withAgent(async (req) => {
+export const GET = withAgent(async (req, actor) => {
   const params = Object.fromEntries(new URL(req.url).searchParams);
   const q = taskQuerySchema.parse(params);
   const { rows, next_cursor } = await (q.deleted === "true" ? listDeletedTasks : listTasksPage)({
@@ -12,6 +12,7 @@ export const GET = withAgent(async (req) => {
     priorities: q.priority,
     due: q.due,
     dueOnOrBefore: q.due_before,
+    claimed: q.claimed === "me" ? { by: actor.id } : q.claimed,
     sort: q.sort,
     q: q.q,
     limit: q.limit,
