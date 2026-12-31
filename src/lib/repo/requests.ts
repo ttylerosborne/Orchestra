@@ -4,7 +4,7 @@ import { db, tx, type Via } from "../db";
 import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
 import { ConflictError, NotFoundError } from "./errors";
-import { agentsPaused, lockAgents } from "./guards";
+import { agentsPaused, checkAskLimit, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { notifyOf } from "./notifications";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
@@ -106,6 +106,7 @@ export async function createRequest(actor: Actor, input: RequestCreate, via: Via
     if (open.length >= MAX_OPEN_REQUESTS) {
       throw new ConflictError(`You have ${MAX_OPEN_REQUESTS} open requests, which is the most you can have. Withdraw one, or wait for an answer`);
     }
+    await checkAskLimit(sql, actor.id);
     const [row] = await sql<{ id: string }[]>`
       insert into requests (kind, question, choices, about_type, about_id, asked_by, updated_by)
       values (${input.kind}, ${input.question}, ${input.choices ?? DEFAULT_CHOICES[input.kind]}, ${input.about_type}, ${aboutId}, ${actor.id}, ${actor.id})

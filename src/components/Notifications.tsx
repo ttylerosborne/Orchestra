@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { addPushDeviceAction, logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
+import { logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
 import { ActionForm } from "@/components/ActionForm";
-import { OFFLINE_NOT_SAVED, whySaveFailed } from "@/lib/connection";
+import { askServer, FAILED, OFFLINE_NOT_SAVED, Problem, whyFailed } from "@/lib/connection";
+import { canPush, forgetHere, PUSH_CHANGED, registerWorker, turnOffHere, turnOnHere } from "@/lib/push-browser";
 import { NOTIFY_EVENTS, type NotificationSettings, type NotifyEvent } from "@/lib/schemas";
 
 const EVENTS: Record<NotifyEvent, string> = {
@@ -12,8 +13,6 @@ const EVENTS: Record<NotifyEvent, string> = {
   mention: "An agent mentions me",
   failed: "A message could not reach an agent",
 };
-
-const FAILED = "That didn't work. Try again.";
 
 type Device = { id: string; label: string; address: string; status: string };
 /** address is this browser's own, when it has one. The device is on if the server knows that address too. */
@@ -31,35 +30,13 @@ function deviceName(): string {
   return `${browser} on ${system}`;
 }
 
-const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-
 async function lookHere(): Promise<Here> {
   // Safari only offers push to an app opened from the Home Screen.
   if (!canPush()) return { state: isIPhone() && !window.matchMedia("(display-mode: standalone)").matches ? "needs-home-screen" : "unsupported" };
   if (Notification.permission === "denied") return { state: "blocked" };
-  const worker = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+  const worker = await registerWorker();
   return { state: "ready", address: (await worker.pushManager.getSubscription())?.endpoint ?? null };
 }
-
-async function subscriptionHere() {
-  if (!canPush()) return null;
-  return (await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription()) ?? null;
-}
-
-/** Says why a save failed. What went wrong on the server itself only gets "try again". */
-function why(e: unknown): string {
-  try {
-    return whySaveFailed(e);
-  } catch {
-    return FAILED;
-  }
-}
-
-/** For what the server is asked to do. Errors from the browser itself mean something else. */
-const ask = <T,>(answer: Promise<T>) =>
-  answer.catch((e): never => {
-    throw new Problem(why(e));
-  });
 
 const isRedirect = (e: unknown) => e instanceof Error && "digest" in e && String(e.digest).startsWith("NEXT_REDIRECT");
 
@@ -70,7 +47,10 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
   const mine = here.state === "ready" ? devices.find((d) => d.address === here.address) : undefined;
 
   useEffect(() => {
-    lookHere().then(setHere, () => setHere({ state: "unsupported" }));
+    const look = () => void lookHere().then(setHere, () => setHere({ state: "unsupported" }));
+    look();
+    window.addEventListener(PUSH_CHANGED, look);
+    return () => window.removeEventListener(PUSH_CHANGED, look);
   }, []);
 
   /** Runs one button's work and shows what it says. */
@@ -96,32 +76,20 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
         return null;
       }
       if (permission !== "granted") throw new Problem("Notifications stay off until you allow them.");
-      const worker = await navigator.serviceWorker.ready;
-      // Start clean: an address left from before may be dead, or tied to another key.
-      await (await worker.pushManager.getSubscription())?.unsubscribe();
-      const subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-      const { endpoint, keys } = subscription.toJSON();
-      const { error } = await ask(addPushDeviceAction({ address: endpoint, keys, label: deviceName() }));
+      const { error } = await turnOnHere(publicKey, deviceName());
       if (error) throw new Problem(error);
-      setHere({ state: "ready", address: subscription.endpoint });
       return "On. Send a test to see one.";
     });
 
   const turnOff = () =>
     run(async () => {
-      const subscription = await subscriptionHere();
-      if (subscription) {
-        // The server first. If it can't be told, this device stays on, so the screen is right and he can try again.
-        await ask(removePushDeviceAction({ address: subscription.endpoint }));
-        await subscription.unsubscribe();
-      }
-      setHere({ state: "ready", address: null });
+      await turnOffHere();
       return "Off on this device.";
     });
 
   const sendTest = (id: string) =>
     run(async () => {
-      const { error } = await ask(sendTestNotificationAction(id));
+      const { error } = await askServer(sendTestNotificationAction(id));
       if (error) throw new Problem(`It didn't go out: ${error}`);
       return "Sent. It should show up in a few seconds.";
     });
@@ -171,7 +139,7 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
                   className="btn-danger min-h-11"
                   aria-label={`Turn off ${d.label}`}
                   disabled={busy}
-                  onClick={() => run(async () => (await ask(removePushDeviceAction({ id: d.id })), `Off on ${d.label}.`))}
+                  onClick={() => run(async () => (await askServer(removePushDeviceAction({ id: d.id })), `Off on ${d.label}.`))}
                 >
                   Turn off
                 </button>
@@ -185,9 +153,6 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
   );
 }
 
-/** A reason Tyler can read, unlike an error thrown by the browser. */
-class Problem extends Error {}
-
 function Choices({ saved }: { saved: NotificationSettings }) {
   const [events, setEvents] = useState(saved.events);
   const [quiet, setQuiet] = useState(saved.quiet);
@@ -195,7 +160,7 @@ function Choices({ saved }: { saved: NotificationSettings }) {
   const [busy, start] = useTransition();
   const save = () =>
     start(async () => {
-      setResult(await saveNotificationSettingsAction({ events, quiet }).catch((e) => ({ error: why(e) })));
+      setResult(await saveNotificationSettingsAction({ events, quiet }).catch((e) => ({ error: whyFailed(e) })));
     });
   const time = (end: "from" | "to", label: string) => (
     <label className="flex flex-col gap-1 text-xs text-zinc-500">
@@ -255,15 +220,13 @@ export function SignOut() {
   return (
     <ActionForm
       action={async () => {
-        const subscription = await subscriptionHere().catch(() => null);
-        const told = subscription && (await removePushDeviceAction({ address: subscription.endpoint }).then(() => true, () => false));
-        if (told) await subscription.unsubscribe().catch(() => {});
+        const told = await turnOffHere().then(() => true, () => false);
         try {
           await logout();
         } catch (e) {
           // Signed out, which arrives as a redirect: stop them here too, and the server finds the address dead.
           // If signing out failed as well, nothing has changed and they stay on.
-          if (!told && isRedirect(e)) await subscription?.unsubscribe().catch(() => {});
+          if (!told && isRedirect(e)) await forgetHere().catch(() => {});
           throw e;
         }
       }}

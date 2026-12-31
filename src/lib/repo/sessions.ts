@@ -15,6 +15,6 @@ export async function signOutEverywhere(now = Date.now()) {
     await sql`
       insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
-    await sql`update push_devices set removed_at = now() where removed_at is null`;
+    await sql`update push_devices set removed_at = coalesce(removed_at, now()), gone = false where removed_at is null or gone`;
   });
 }

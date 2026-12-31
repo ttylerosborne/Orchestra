@@ -333,13 +333,13 @@ export async function answerRequestAction(input: { id: string; answer: string })
 // ---------- notifications ----------
 
 /** Turns notifications on for the browser that sends this. */
-export async function addPushDeviceAction(input: unknown): Promise<{ error?: string }> {
+export async function addPushDeviceAction(input: unknown): Promise<{ id?: string; error?: string }> {
   await requireOwner();
   const parsed = pushDeviceSchema.safeParse(input);
   if (!parsed.success) return { error: "This browser gave an address that Orchestra can't send to." };
-  await repo.addPushDevice(parsed.data);
+  const id = await repo.addPushDevice(parsed.data);
   revalidatePath("/settings");
-  return {};
+  return { id };
 }
 
 export async function removePushDeviceAction(which: { id: string } | { address: string }) {

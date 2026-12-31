@@ -15,6 +15,25 @@ export function whySaveFailed(e: unknown): string {
   return e instanceof TypeError ? NOT_SAVED : RELOAD_NEEDED;
 }
 
+export const FAILED = "That didn't work. Try again.";
+/** Something that went wrong and that Tyler can read as it is. */
+export class Problem extends Error {}
+
+/** Says why a save failed. What went wrong on the server itself only gets "try again". */
+export function whyFailed(e: unknown): string {
+  try {
+    return whySaveFailed(e);
+  } catch {
+    return FAILED;
+  }
+}
+
+/** For what the server is asked to do. Errors from the browser itself mean something else. */
+export const askServer = <T>(answer: Promise<T>): Promise<T> =>
+  answer.catch((e): never => {
+    throw new Problem(whyFailed(e));
+  });
+
 /** For useActionState: a save that can't reach Orchestra shows up as the form's error instead of taking the page down. */
 export function withConnectionError<S extends { error?: string } | undefined, R extends { error?: string }>(action: (prev: S, fd: FormData) => Promise<R>) {
   return async (prev: S, fd: FormData): Promise<R> => {

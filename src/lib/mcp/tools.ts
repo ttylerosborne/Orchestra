@@ -280,7 +280,7 @@ export const MCP_TOOLS = [
       "Ask Tyler for a decision, a review or an answer. This is the only way to ask him something: it stays on his Needs me screen until he answers. A question in a comment or message gets lost. " +
       "One question per call, about a task, doc or message that exists, in words that make sense without reading anything else. Prefer choices he can tap. " +
       "Returns the request. Carry on with other work: the answer comes to get_inbox as a message with request_id set to this request's id. " +
-      "It is refused if you already have the same question open, or 20 open questions.",
+      "It is refused if you already have the same question open, or 20 open questions, or after 10 questions in an hour.",
     input: requestCreateSchema,
     readOnly: false,
     rest: ["POST /api/v1/requests"],
