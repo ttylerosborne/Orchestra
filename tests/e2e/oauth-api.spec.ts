@@ -191,6 +191,18 @@ test("connecting Claude again as the same agent replaces the old connection, and
   await page.goto("/settings");
   await expect(page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` }).getByTestId("connected-app")).toHaveCount(1);
   await expect(historyOf(page, agent.handle)).toContainText("Claude was connected again, which ended the older connection");
+
+  // Many reconnects don't hide what happened to the key, and the newest event shows even for the oldest connection.
+  await sql`
+    insert into oauth_grants (actor_id, client_id, redirect_uri, code_hash, code_challenge, code_expires_at, code_used_at)
+    select id, 'local-app', 'http://localhost', gen_random_uuid()::text, '', now(), now() - interval '1 hour' * n
+    from actors, generate_series(1, 12) n where handle = ${agent.handle}`;
+  await sql`
+    update oauth_grants set revoked_at = now(), ended_by = 'owner' where client_id = 'local-app' and code_used_at < now() - interval '11 hours 30 minutes'
+      and actor_id = (select id from actors where handle = ${agent.handle})`;
+  await page.reload();
+  await expect(historyOf(page, agent.handle)).toContainText("Tyler made key");
+  await expect(historyOf(page, agent.handle)).toContainText("Tyler disconnected An app on this computer");
 });
 
 test("tokens only open the MCP server, are stored hashed, and stop when the agent is switched off", async ({ page, request, baseURL }) => {

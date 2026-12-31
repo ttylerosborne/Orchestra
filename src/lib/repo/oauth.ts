@@ -69,12 +69,13 @@ export async function exchangeCode(input: { code: string; clientId: string; redi
     if (input.redirectUri !== null && input.redirectUri !== g.redirect_uri) return null;
     // One connect at a time, so two at the same moment see each other below.
     await sql`select pg_advisory_xact_lock(hashtextextended('oauth-connect', 0))`;
-    await sql`update oauth_grants set code_used_at = now() where id = ${g.id}`;
+    // The clock now, not when this began: it may have waited for another connect, and the history goes by these times.
+    await sql`update oauth_grants set code_used_at = clock_timestamp() where id = ${g.id}`;
     // Connecting Claude again as the same agent replaces the old connection. Orchestra isn't told when it is removed in Claude.
     // Local apps share one id, so there a second one may well be another program.
     if (g.client_id === "claude") {
       await sql`
-        update oauth_grants set revoked_at = now(), ended_by = 'newer'
+        update oauth_grants set revoked_at = clock_timestamp(), ended_by = 'newer'
         where actor_id = ${g.actor_id} and client_id = ${g.client_id} and id <> ${g.id} and code_used_at is not null and revoked_at is null`;
     }
     return issueTokens(sql, g.id);
@@ -142,16 +143,18 @@ export async function disconnectApp(id: string) {
 }
 
 export type AppEvent = { id: string; actor_id: string; client_id: string; what: "connected" | "owner" | "newer" | "copied"; at: string; owner: string };
-const CONNECTIONS_SHOWN = 10;
+const APP_EVENTS_SHOWN = 10;
 
 /** When each agent's apps were connected and why they were cut off, by agent id. Only for the owner. */
 export async function appHistory(): Promise<Map<string, AppEvent[]>> {
   const rows = await db()<AppEvent[]>`
-    select g.id || e.what as id, g.actor_id, g.client_id, e.what, e.at, (select display_name from actors where kind = 'human') as owner
+    select id, actor_id, client_id, what, at, (select display_name from actors where kind = 'human') as owner
     from (
-      select *, row_number() over (partition by actor_id order by code_used_at desc) as nth from oauth_grants where code_used_at is not null
-    ) g cross join lateral (values ('connected', g.code_used_at), (g.ended_by, g.revoked_at)) e (what, at)
-    where g.nth <= ${CONNECTIONS_SHOWN} and e.what is not null
-    order by e.at desc`;
+      select g.id || e.what as id, g.actor_id, g.client_id, e.what, e.at, row_number() over (partition by g.actor_id order by e.at desc) as nth
+      from oauth_grants g cross join lateral (values ('connected', g.code_used_at), (g.ended_by, g.revoked_at)) e (what, at)
+      where g.code_used_at is not null and e.what is not null
+    ) newest
+    where nth <= ${APP_EVENTS_SHOWN}
+    order by at desc`;
   return Map.groupBy(rows, (r) => r.actor_id);
 }

@@ -31,18 +31,16 @@ function describeApp(e: AppEvent): string {
   }
 }
 
-const SHOWN = 10;
-
 const lastDayOf = (endsAt: string) => todayInOwnerTz(new Date(Date.parse(endsAt) - 60_000));
 
 export function KeyHistory({ events, apps, today }: { events: KeyEvent[]; apps: AppEvent[]; today: string }) {
+  // Each kind comes with its own newest ten, so an app that connects often can't push the keys out.
   const lines = [
     ...events.map((e) => ({ id: String(e.id), at: e.created_at, text: `${e.actor.display_name} ${describe(e, today)}` })),
     ...apps.map((e) => ({ id: e.id, at: e.at, text: describeApp(e) })),
   ]
     // The driver gives Date objects, and Date.parse would drop their milliseconds.
-    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-    .slice(0, SHOWN);
+    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
   if (!lines.length) return null;
   return (
     <details className="mt-1" data-testid="key-history">
