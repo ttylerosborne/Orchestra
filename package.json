@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "migrate": "node scripts/migrate.mjs",
     "seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed/index.ts",
+    "import:clickup": "node --env-file-if-exists=.env.local --import tsx scripts/import/index.ts",
     "test:unit": "vitest run",
     "test:e2e": "playwright test"
   },
@@ -37,6 +38,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@modelcontextprotocol/client": "^2.6.0",
     "@playwright/test": "^1.66.1",
     "@seriousme/openapi-schema-validator": "^2.12.0",

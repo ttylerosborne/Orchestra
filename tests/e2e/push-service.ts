@@ -41,12 +41,14 @@ export async function pushService(...statuses: number[]) {
   browser.generateKeys();
   const auth = randomBytes(16);
   const received: Pushed[] = [];
+  const service = { beforeAnswer: async () => {} };
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const status = statuses[Math.min(received.length, statuses.length - 1)];
       received.push({ headers: req.headers, message: decrypt(Buffer.concat(chunks), browser, auth) });
+      await service.beforeAnswer();
       res.writeHead(status).end();
     });
   });
@@ -54,7 +56,7 @@ export async function pushService(...statuses: number[]) {
   open.push(server);
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const subscription = { endpoint: `${origin}/${randomBytes(8).toString("hex")}`, keys: { p256dh: browser.getPublicKey("base64url"), auth: auth.toString("base64url") } };
-  return { origin, subscription, received };
+  return Object.assign(service, { origin, subscription, received });
 }
 
 /** Call this in afterEach. */
@@ -69,26 +71,31 @@ export function closePushServices() {
 /**
  * Makes this browser subscribe to a stand-in, because a test browser has no push service of its own.
  * Only the subscription and the question for permission are faked. Lasts across page loads, like a real one.
+ * Subscribing after the first one was given up gets the address in next.
  */
-export async function fakePush(page: Page, subscription: { endpoint: string }, answer: NotificationPermission = "granted") {
+export async function fakePush(page: Page, subscription: { endpoint: string }, answer: NotificationPermission = "granted", next = subscription) {
   await page.addInitScript(
-    ({ subscription, answer }) => {
+    ({ subscription, answer, next }) => {
       const KEY = "test-push";
-      const fake = () => ({ endpoint: subscription.endpoint, toJSON: () => subscription, unsubscribe: async () => (localStorage.removeItem(KEY), true) });
+      const USED = "test-push-used";
+      const now = () => (localStorage.getItem(USED) === "2" ? next : subscription);
+      const fake = () => ({ endpoint: now().endpoint, toJSON: now, unsubscribe: async () => (localStorage.removeItem(KEY), true) });
       const manager = {
         getSubscription: async () => (localStorage.getItem(KEY) ? fake() : null),
         subscribe: async (options: PushSubscriptionOptionsInit) => {
+          await new Promise((done) => setTimeout(done, Number(localStorage.getItem("test-push-delay"))));
+          localStorage.setItem(USED, localStorage.getItem(USED) ? "2" : "1");
           localStorage.setItem(KEY, String(options.applicationServerKey));
           return fake();
         },
       };
       Object.defineProperty(window, "PushManager", { value: class {}, configurable: true });
       Object.defineProperty(ServiceWorkerRegistration.prototype, "pushManager", { get: () => manager, configurable: true });
-      let permission: NotificationPermission = localStorage.getItem(KEY) ? "granted" : "default";
-      const FakeNotification = { requestPermission: async () => (permission = answer) };
-      Object.defineProperty(FakeNotification, "permission", { get: () => permission });
+      const ALLOWED = "test-push-permission";
+      const FakeNotification = { requestPermission: async () => (localStorage.setItem(ALLOWED, answer), answer) };
+      Object.defineProperty(FakeNotification, "permission", { get: () => localStorage.getItem(ALLOWED) ?? "default" });
       Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
     },
-    { subscription, answer },
+    { subscription, answer, next },
   );
 }

@@ -3,6 +3,7 @@ import { HashFocus } from "@/components/HashFocus";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { deleteTaskAction, updateTaskAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { AutoSubmitSelect, AutoSubmitText } from "@/components/AutoSubmit";
 import { Backlinks } from "@/components/Backlinks";
 import { CommentForm } from "@/components/CommentForm";
@@ -83,7 +84,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
 
   return (
     <article>
-      <nav className="text-sm text-zinc-500">
+      <nav className="crumbs text-sm text-zinc-500">
         <Link href={`/lists/${task.list_id}`} className="hover:underline">
           {task.list_name}
         </Link>
@@ -98,7 +99,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         <span className="text-zinc-400"> · #{task.number}</span>
       </nav>
 
-      <form action={updateTaskAction} className="mt-1">
+      <ActionForm action={updateTaskAction} className="mt-1">
         <input type="hidden" name="id" value={task.id} />
         <AutoSubmitText
           key={task.title}
@@ -108,18 +109,18 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           maxLength={500}
           className="w-full rounded-md bg-transparent text-2xl font-semibold tracking-tight outline-none focus:bg-zinc-50 dark:focus:bg-zinc-900"
         />
-      </form>
+      </ActionForm>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <form action={updateTaskAction}>
+        <ActionForm action={updateTaskAction}>
           <input type="hidden" name="id" value={task.id} />
           <AutoSubmitSelect name="status" aria-label="Status" defaultValue={task.status} key={task.status} className={`chip-field ${STATUS_STYLE[task.status]}`}>
             {STATUSES.map((s) => (
               <option key={s} value={s}>{STATUS_LABEL[s]}</option>
             ))}
           </AutoSubmitSelect>
-        </form>
-        <form action={updateTaskAction}>
+        </ActionForm>
+        <ActionForm action={updateTaskAction}>
           <input type="hidden" name="id" value={task.id} />
           <AutoSubmitSelect
             name="priority"
@@ -133,28 +134,28 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
               <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>
             ))}
           </AutoSubmitSelect>
-        </form>
-        <form action={updateTaskAction}>
+        </ActionForm>
+        <ActionForm action={updateTaskAction}>
           <input type="hidden" name="id" value={task.id} />
           <DueChip key={task.due_date ?? ""} due={task.due_date} today={today} done={task.status === "done"} />
-        </form>
+        </ActionForm>
         {task.due_date && (
           // Its own form: clearing the date input from a script doesn't save in iPhone Safari.
-          <form action={updateTaskAction} className="-ml-2">
+          <ActionForm action={updateTaskAction} className="-ml-2">
             <input type="hidden" name="id" value={task.id} />
             <input type="hidden" name="due_date" value="" />
             <button
               aria-label="Remove date"
-              className="flex size-10 items-center justify-center rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+              className="flex size-11 items-center justify-center rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
             >
               <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path d="M4 4l8 8M12 4l-8 8" />
               </svg>
             </button>
-          </form>
+          </ActionForm>
         )}
         {!task.parent_id && (
-          <form action={updateTaskAction}>
+          <ActionForm action={updateTaskAction}>
             <input type="hidden" name="id" value={task.id} />
             <AutoSubmitSelect name="list_id" aria-label="List" defaultValue={task.list_id} key={task.list_id} className={`chip-field max-w-48 ${CHIP_EMPTY}`}>
               {!lists.some((l) => l.id === task.list_id) && <option value={task.list_id}>{task.list_name} (archived)</option>}
@@ -162,7 +163,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                 <option key={l.id} value={l.id}>{l.name}</option>
               ))}
             </AutoSubmitSelect>
-          </form>
+          </ActionForm>
         )}
       </div>
 
@@ -239,10 +240,10 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         </div>
       </details>
 
-      <form action={deleteTaskAction} className="mt-4">
+      <ActionForm action={deleteTaskAction} className="mt-4">
         <input type="hidden" name="id" value={task.id} />
         <button className="btn-danger">Delete task</button>
-      </form>
+      </ActionForm>
     </article>
   );
 }

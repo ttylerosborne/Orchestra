@@ -35,6 +35,7 @@ Orchestra is Tyler's personal, agent-first tracker. Tyler and his agents share t
 - **Data layer only.** All database access goes through `src/lib/repo`. Pages, server actions and API routes never run SQL. Import from `@/lib/repo`, not from the files inside it.
 - **One file per area.** A new area (docs, files, messages) gets its own file in `src/lib/repo` and in `src/lib/schemas`, plus a line in each `index.ts`. Don't add it to an existing area's file.
 - **Every page calls `requireOwner()` first**, before it loads anything. The layout's check doesn't run when you move between pages, and the proxy can't see "Sign out everywhere". A unit test fails if a page forgets.
+- **Send the browser little.** Everything a page gives to a `"use client"` component is sent with the page, so pass only what it shows. Those components take fixed values such as `STATUS_LABEL` from `src/lib/choices.ts`, because importing a value from `@/lib/schemas` adds Zod to the page.
 - **Actor and `via` on every write.** A function that writes user data takes the `Actor` and a `Via` (`web`, `api`, `mcp` or `system`), sets `updated_by` (or `author_id`), and runs inside `tx(via, ...)`.
 - **History comes from database triggers.** Every new table that holds user data needs a `log_activity('<entity>')` trigger in its migration. See the end of `db/migrations/001_init.sql`. Test updates as well as inserts.
 - **New kinds of data join the change feed.** `GET /api/v1/changes` is how agents and the iPhone app keep up. Add the new history entity to `CHANGE_TYPES` in `src/lib/schemas/changes.ts` and follow the type errors. A unit test fails if you forget. Write through `tx()`, which the feed relies on to not miss anything.
@@ -55,6 +56,8 @@ Tyler is a QA engineer and reads the tests. Never skip, disable or loosen one to
 
 - Unit tests (Vitest) for logic, in `tests/unit`.
 - Playwright e2e for anything on screen, in `tests/e2e`, on desktop Chromium and iPhone WebKit. The iPhone project only runs the files matched by `testMatch` in `playwright.config.ts`, so add yours there.
+- Accessibility: `tests/e2e/accessibility.spec.ts` runs axe on every page, and fails until a new page is in its `SCREENS` list. Fix what it finds, don't add an exception.
+- Speed: `tests/e2e/speed.spec.ts` holds Today, a list and a task page to a budget, on a slow phone with 100 times the demo history. If you go over, send less to the browser before you think of raising a number.
 - API contract tests for every endpoint: valid key, revoked key, no key, 404, bad input, the described response, and the right actor in history. Add one entry to `tests/e2e/contract/cases.ts` and `tests/e2e/api-contract.spec.ts` does the rest. Behavior only that endpoint has goes in its area's own spec.
 - API errors are always `{ error: { code, message } }`: 400 for bad input, 401 for a bad key, 404 for something missing. Never a 500 for something the caller sent.
 
@@ -82,6 +85,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | API description (OpenAPI), one file per area | `src/lib/openapi` |
 | MCP endpoint for agents, and its tools | `src/app/api/mcp`, `src/lib/mcp/tools.ts` |
 | Data layer, one file per area | `src/lib/repo` |
+| Fixed sets of values and their names, safe to use in the browser | `src/lib/choices.ts` |
 | Input validation (Zod), one file per area | `src/lib/schemas` |
 | File bytes: Supabase Storage, or a folder locally | `src/lib/storage`, type checks in `src/lib/file-types.ts` |
 | Database connection, `tx` and `Via` | `src/lib/db.ts` |
@@ -95,11 +99,15 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | Tyler's own devices that sign in with a token (the iPhone app) | `src/lib/repo/devices.ts`, `src/app/api/device`, [docs/owner-devices.md](docs/owner-devices.md) |
 | Agent keys: history and end dates, and the request limit | `src/lib/repo/actors.ts`, `src/lib/repo/request-limit.ts` |
 | Nightly cleanup of unfinished uploads (noted in `pending_uploads`) | `removeUnfinishedUploads` in `src/lib/repo/files.ts`, `src/app/api/cron/uploads` |
+| Claude routines: starting one for a mention, and the instructions Tyler pastes into it | `src/lib/routine-send.ts`, `src/lib/routine-prompt.ts`, steps in `docs/agents/claude.md` |
 | Webhooks: signing, sending, queue and retries | `src/lib/webhook-signature.ts`, `src/lib/webhook-send.ts`, `src/lib/repo/webhooks.ts`, `scripts/schedule.mjs` |
+| Requests from the server to an address someone entered: public internet only, no redirects. Use it instead of `fetch` for those | `src/lib/outgoing.ts`, `src/lib/public-url.ts` |
 | Notifications on Tyler's devices: wording and quiet hours, one sender per kind of device, queue and settings | `src/lib/notifications.ts`, `src/lib/push-send.ts`, `src/lib/repo/notifications.ts`, `public/sw.js` |
+| Keeping a device's notifications on when its browser drops them | `src/lib/push-browser.ts`, `src/components/KeepNotifications.tsx`, `src/app/(app)/push` |
 | Health check: what is measured, and who calls it | `src/lib/health.ts`, `src/lib/repo/health.ts`, `.github/workflows/health.yml` |
 | Error log, and what is taken out before it is kept | `src/lib/failure.ts`, `src/lib/repo/error-log.ts`, `src/instrumentation.ts` |
 | Demo data (`npm run seed`): invented content only, and add yours when you build a new kind of data | `scripts/seed/data.ts` |
+| ClickUp import (`npm run import:clickup`): reading the backup, converting, deciding, and writing | `scripts/import`, `src/lib/repo/import.ts`, rules in `docs/import/mapping.md` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
 

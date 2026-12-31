@@ -334,13 +334,13 @@ export async function answerRequestAction(input: { id: string; answer: string })
 // ---------- notifications ----------
 
 /** Turns notifications on for the browser that sends this. */
-export async function addPushDeviceAction(input: unknown): Promise<{ error?: string }> {
+export async function addPushDeviceAction(input: unknown): Promise<{ id?: string; error?: string }> {
   await requireOwner();
   const parsed = pushDeviceSchema.safeParse(input);
   if (!parsed.success) return { error: "This browser gave an address that Orchestra can't send to." };
-  await repo.addPushDevice(parsed.data);
+  const id = await repo.addPushDevice(parsed.data);
   revalidatePath("/settings");
-  return {};
+  return { id };
 }
 
 export async function removePushDeviceAction(which: { id: string } | { address: string }) {
@@ -410,9 +410,14 @@ export async function saveAgentLimitsAction(_prev: { error?: string } | undefine
 
 export async function saveAgentTriggerAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
   await requireOwner();
-  const parsed = agentTriggerSchema.safeParse({ trigger_mode: str(fd, "trigger_mode"), webhook_url: str(fd, "webhook_url") });
+  const parsed = agentTriggerSchema.safeParse({ trigger_mode: str(fd, "trigger_mode"), webhook_url: str(fd, "webhook_url"), routine_url: str(fd, "routine_url"), routine_token: str(fd, "routine_token") || undefined });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  await repo.setAgentTrigger(str(fd, "id")!, parsed.data);
+  try {
+    await repo.setAgentTrigger(str(fd, "id")!, parsed.data);
+  } catch (e) {
+    if (e instanceof repo.ValidationError) return { error: e.message };
+    throw e;
+  }
   revalidatePath("/settings");
   return {};
 }
@@ -428,12 +433,12 @@ export async function webhookSecretAction(id: string, replace: boolean): Promise
   }
 }
 
-export type TestResult = Awaited<ReturnType<typeof repo.sendTestWebhook>> | { error: string };
+export type TestResult = Awaited<ReturnType<typeof repo.sendTestTrigger>> | { error: string };
 
-export async function sendTestWebhookAction(id: string): Promise<TestResult> {
+export async function sendTestTriggerAction(id: string): Promise<TestResult> {
   const me = await requireOwner();
   try {
-    return await repo.sendTestWebhook(me, id);
+    return await repo.sendTestTrigger(me, id);
   } catch (e) {
     if (e instanceof repo.ValidationError) return { error: e.message };
     throw e;

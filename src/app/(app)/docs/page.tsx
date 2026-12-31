@@ -1,4 +1,5 @@
 import { createDocAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { DocRow } from "@/components/DocRow";
 import { GuideRow } from "@/components/GuideRow";
 import { requireOwner } from "@/lib/auth";
@@ -13,10 +14,10 @@ export default async function DocsPage() {
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Docs</h1>
-      <form action={createDocAction} className="mt-4 flex gap-2">
+      <ActionForm action={createDocAction} className="mt-4 flex gap-2">
         <input name="title" required maxLength={500} placeholder="New doc title" aria-label="New doc title" autoComplete="off" className="input min-w-0 flex-1" />
         <button className="btn-primary">Create doc</button>
-      </form>
+      </ActionForm>
       {guide && <GuideRow guide={guide} />}
       <ul className="mt-4">
         {docs.map((d) => (

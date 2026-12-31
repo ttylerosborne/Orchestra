@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { LIST_COLORS } from "../choices";
 import { paging } from "./paging";
 
-export const LIST_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
-export type ListColor = (typeof LIST_COLORS)[number];
+export { LIST_COLORS, type ListColor } from "../choices";
 
 const name = z.string().trim().min(1).max(120);
 const color = z.enum(LIST_COLORS).nullable();

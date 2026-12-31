@@ -47,7 +47,7 @@ function AgentReplies({ messages }: { messages: Message[] }) {
         ))}
       </ul>
       {messages.length > REPLIES_SHOWN && (
-        <Link href="/feed" className="px-2 text-sm text-zinc-500 underline">
+        <Link href="/feed" className="tap px-2 text-sm text-zinc-500 underline">
           See all in the feed
         </Link>
       )}

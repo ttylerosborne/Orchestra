@@ -150,9 +150,11 @@ export async function listDocHistory(docId: string, limit = 50): Promise<DocHist
       g.changes->'body_md' is not null as edited_body,
       json_build_object('handle', a.handle, 'display_name', a.display_name, 'kind', a.kind) as actor
     from activity_log g join actors a on a.id = g.actor_id
-    where ((g.entity_type = 'doc' and g.entity_id = ${docId})
-      or (g.entity_type = 'attachment' and g.entity_id in (select id from attachments where owner_type = 'doc' and owner_id = ${docId}))
-      or (g.entity_type = 'request' and g.entity_id in (select id from requests where about_type = 'doc' and about_id = ${docId})))
+    -- An array, so that the ids are looked up first and the index on entity_id is used. An "or" read the whole log.
+    where g.entity_id = any(array(
+        select ${docId}::uuid
+        union all select id from attachments where owner_type = 'doc' and owner_id = ${docId}
+        union all select id from requests where about_type = 'doc' and about_id = ${docId}))
       and g.action <> 'undone'
     order by g.id desc
     limit ${limit}`;
@@ -227,6 +229,7 @@ export async function deleteDoc(actor: Actor, ref: string, via: Via) {
 /** Brings a deleted doc back. Does nothing to one that isn't deleted. */
 export async function restoreDoc(actor: Actor, ref: string, via: Via): Promise<Doc> {
   const doc = await getDoc(ref, { includeDeleted: true });
+  if (doc.deleted_at) await checkMayTitle(actor, doc.title);
   await tx(via, (sql) => sql`update docs set deleted_at = null, updated_by = ${actor.id} where id = ${doc.id} and deleted_at is not null`);
   return getDoc(doc.id);
 }

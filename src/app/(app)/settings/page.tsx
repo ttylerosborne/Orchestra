@@ -1,4 +1,5 @@
 import { revokeAgentKeysAction, revokeOwnerDeviceAction, signOutEverywhereAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ColorPicker } from "@/components/ColorPicker";
@@ -14,18 +15,20 @@ import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { DEVICE_IDLE_DAYS, agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listOwnerDevices, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
+import { DEVICE_IDLE_DAYS, REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listOwnerDevices, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
-const MODE = { webhook: "Webhook", poll: "Poll", manual: "Manual" };
+const MODE = { webhook: "Webhook", routine: "Claude routine", poll: "Poll", manual: "Manual" };
 
-function lastDelivery(d: AgentSettings["last_delivery"]): string {
-  if (!d) return "no webhook sent yet";
+function lastDelivery({ last_delivery: d, trigger_mode }: AgentSettings): string {
+  // It can be from before a switch to the routine, so these words fit a webhook too.
+  const routine = trigger_mode === "routine";
+  if (!d) return routine ? "not triggered yet" : "no webhook sent yet";
   const at = formatTimestamp(d.at);
-  if (d.status === "delivered") return `last webhook delivered ${at}`;
-  if (d.status === "pending" && !d.error) return "a webhook is waiting to be sent";
-  return `last webhook failed ${at} (${d.error ?? "it could not be finished"})`;
+  if (d.status === "delivered") return routine ? `last triggered ${at}` : `last webhook delivered ${at}`;
+  if (d.status === "pending" && !d.error) return routine ? "a run is waiting to start" : "a webhook is waiting to be sent";
+  return `${routine ? "last trigger failed" : "last webhook failed"} ${at} (${d.error ?? "it could not be finished"})`;
 }
 
 export default async function SettingsPage() {
@@ -58,6 +61,7 @@ export default async function SettingsPage() {
         <p className="mb-1 text-sm text-zinc-500">
           Two agents can wake each other 3 times an hour, and a chain of agent replies stops after 3. Mentioning one of them starts the count again. Each agent also has hourly limits: how many
           messages it can post, and how many mentions from other agents can wake it. Your own mentions always get through unless agents are paused.
+          An agent can ask you {REQUESTS_PER_HOUR} questions an hour. While it is paused, what it asks or writes still shows up here, but doesn&apos;t send you a notification.
         </p>
         <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {agents.map((a) => (
@@ -81,17 +85,25 @@ export default async function SettingsPage() {
                   </div>
                   <div className="text-xs text-zinc-500" data-testid="agent-trigger">
                     {a.paused && <strong className="text-amber-700 dark:text-amber-400">Paused: it is not triggered and can&apos;t trigger others. Mentions made now are not sent later. </strong>}
-                    {MODE[a.trigger_mode]} · {a.trigger_mode === "webhook" && <>{lastDelivery(a.last_delivery)} · </>}
+                    {MODE[a.trigger_mode]} · {(a.trigger_mode === "webhook" || a.trigger_mode === "routine") && <>{lastDelivery(a)} · </>}
+                    {a.trigger_mode === "routine" && a.last_delivery?.run_url && (
+                      <>
+                        <a href={a.last_delivery.run_url} target="_blank" rel="noreferrer" className="underline">
+                          Open that run
+                        </a>{" "}
+                        ·{" "}
+                      </>
+                    )}
                     {a.last_inbox_at ? `last checked its inbox ${formatTimestamp(a.last_inbox_at)}` : "never checked its inbox"}
                   </div>
                 </div>
                 <div className="flex gap-1">
                   <PauseAgentButton id={a.id} paused={a.paused} />
                   {a.key_prefix && (
-                    <form action={revokeAgentKeysAction}>
+                    <ActionForm action={revokeAgentKeysAction}>
                       <input type="hidden" name="id" value={a.id} />
                       <button className="btn-danger">Revoke key</button>
-                    </form>
+                    </ActionForm>
                   )}
                 </div>
               </div>
@@ -99,9 +111,9 @@ export default async function SettingsPage() {
               {a.key_prefix && <AgentKeyExpiryForm key={a.key_prefix} id={a.id} lastDay={a.key_last_day} today={today} />}
               <KeyHistory events={keyHistory.get(a.id) ?? []} today={today} />
               <details className="mt-1">
-                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
+                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm touch:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
-                  <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} paused={paused || a.paused} />
+                  <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url, routineUrl: a.routine_url, hasToken: a.has_routine_token }} paused={paused || a.paused} />
                 </div>
               </details>
               <AgentLimitsForm id={a.id} posts={a.posts_per_hour} triggers={a.triggers_per_hour} />
@@ -142,7 +154,7 @@ export default async function SettingsPage() {
         {guide && (
           <p className="mt-2 text-sm text-zinc-500">
             Agents follow{" "}
-            <Link href={`/docs/${guide.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+            <Link href={`/docs/${guide.id}`} className="text-indigo-600 underline dark:text-indigo-400">
               {guide.title}
             </Link>
             . Edit it to change how they work. They get the change the next time they connect.
@@ -153,7 +165,7 @@ export default async function SettingsPage() {
       <section className="mt-10">
         <h2 className="section-title">Status</h2>
         <StatusPanel health={health} />
-        <Link href="/settings/errors" className="mt-2 inline-block py-2 text-sm underline">
+        <Link href="/settings/errors" className="tap mt-2 text-sm underline mouse:inline-block mouse:py-2">
           Recent errors{health && ` (${health.errors_last_day} in the last day)`}
         </Link>
       </section>
@@ -192,12 +204,12 @@ export default async function SettingsPage() {
                   Last used {formatTimestamp(d.last_used_at)} · signed in {formatTimestamp(d.created_at)}
                 </div>
               </div>
-              <form action={revokeOwnerDeviceAction}>
+              <ActionForm action={revokeOwnerDeviceAction}>
                 <input type="hidden" name="id" value={d.id} />
                 <button className="btn-danger min-h-11" aria-label={`Revoke ${d.name}`}>
                   Revoke
                 </button>
-              </form>
+              </ActionForm>
             </li>
           ))}
         </ul>
@@ -207,9 +219,9 @@ export default async function SettingsPage() {
         <h2 className="section-title">Sign out</h2>
         <div className="flex flex-wrap gap-2">
           <SignOut />
-          <form action={signOutEverywhereAction}>
+          <ActionForm action={signOutEverywhereAction}>
             <button className="btn-danger">Sign out everywhere</button>
-          </form>
+          </ActionForm>
         </div>
         <p className="mt-2 text-sm text-zinc-500">
           Signing out everywhere ends every session, signs out the iPhone app, and turns off notifications on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.

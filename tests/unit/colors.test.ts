@@ -10,7 +10,7 @@ function block(re: RegExp): Record<string, string> {
   return out;
 }
 
-const base: Record<string, string> = { white: "#ffffff", ...block(/@theme \{([^}]*)\}/g) };
+const base: Record<string, string> = { white: "#ffffff", "amber-50": "#fffbeb", ...block(/@theme \{([^}]*)\}/g) };
 const values = (id: string): Record<string, string> => (id === "jam" ? base : { ...base, ...block(new RegExp(`html\\[data-colors="${id}"\\] \\{([^}]*)\\}`, "g")) });
 
 function luminance(hex: string) {
@@ -42,6 +42,11 @@ const PAIRS: [string, string][] = [
   ["red-600", "white"],
   ["red-600", "lilac"],
   ["zinc-500", "white"],
+  ["amber-700", "white"],
+  ["amber-700", "lilac"],
+  ["amber-700", "amber-50"],
+  ["emerald-700", "white"],
+  ["emerald-700", "lilac"],
 ];
 
 // Night also changes these shades, which the other sets leave as Tailwind's own.
@@ -49,9 +54,6 @@ const NIGHT_PAIRS: [string, string][] = [
   ["violet-600", "white"],
   ["violet-600", "lilac"],
   ["violet-700", "violet-100"],
-  ["amber-700", "amber-50"],
-  ["amber-700", "white"],
-  ["emerald-700", "white"],
   ["red-600", "red-50"],
   ["zinc-900", "amber-200"],
 ];

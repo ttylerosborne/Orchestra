@@ -8,6 +8,9 @@ test("installs as a home-screen app", async ({ page, request }) => {
 
   await page.goto("/");
   await expect(page.locator('meta[name="mobile-web-app-capable"], meta[name="apple-mobile-web-app-capable"]').first()).toHaveAttribute("content", "yes");
+  // Launch screens only show with the old name of that tag.
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute("content", "yes");
+  expect(await page.locator('link[rel="apple-touch-startup-image"]').count()).toBeGreaterThan(0);
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=cover/);
 });
 

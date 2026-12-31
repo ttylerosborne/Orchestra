@@ -25,6 +25,9 @@ export type AgentSettings = Actor & {
   posts_per_hour: number;
   triggers_per_hour: number;
   webhook_url: string | null;
+  routine_url: string | null;
+  /** The token itself is never read back. */
+  has_routine_token: boolean;
   paused: boolean;
   last_inbox_at: string | null;
   key_prefix: string | null;
@@ -32,15 +35,15 @@ export type AgentSettings = Actor & {
   key_last_day: string | null;
   key_expired: boolean;
   last_used_at: string | null;
-  /** The newest webhook that was sent, or is about to be. Cancelled means a try failed and the mention needed no other. */
-  last_delivery: { status: "pending" | "delivered" | "failed" | "cancelled"; error: string | null; at: string } | null;
+  /** The newest webhook or routine start that was sent, or is about to be. Cancelled means a try failed and the mention needed no other. */
+  last_delivery: { status: "pending" | "delivered" | "failed" | "cancelled"; error: string | null; at: string; run_url: string | null } | null;
 };
 
 export async function listAgents(): Promise<AgentSettings[]> {
   const sql = db();
   return sql<AgentSettings[]>`
     select a.id, a.kind, a.handle, a.display_name, a.trigger_mode, a.active, a.posts_per_hour, a.triggers_per_hour,
-      a.webhook_url, a.paused, a.last_inbox_at, k.prefix as key_prefix, k.key_last_day, coalesce(k.key_expired, false) as key_expired, k.last_used_at, w.last_delivery
+      a.webhook_url, a.routine_url, a.routine_token is not null as has_routine_token, a.paused, a.last_inbox_at, k.prefix as key_prefix, k.key_last_day, coalesce(k.key_expired, false) as key_expired, k.last_used_at, w.last_delivery
     from actors a
     left join lateral (
       select prefix, last_used_at, coalesce(expires_at <= now(), false) as key_expired,
@@ -49,7 +52,7 @@ export async function listAgents(): Promise<AgentSettings[]> {
       order by created_at desc limit 1
     ) k on true
     left join lateral (
-      select json_build_object('status', d.status, 'error', d.last_error, 'at', coalesce(d.last_attempt_at, d.finished_at, d.created_at)) as last_delivery
+      select json_build_object('status', d.status, 'error', d.last_error, 'run_url', d.run_url, 'at', coalesce(d.last_attempt_at, d.finished_at, d.created_at)) as last_delivery
       from mentions n join webhook_deliveries d on d.mention_id = n.id
       where n.actor_id = a.id and (d.status <> 'cancelled' or d.attempts > 0)
       order by n.created_at desc limit 1
