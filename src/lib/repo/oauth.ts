@@ -50,7 +50,7 @@ async function issueTokens(sql: postgres.TransactionSql, grantId: string, parent
 }
 
 /** Ends a connection because a code or token that was already used came back. */
-const revokeCopied = (sql: postgres.TransactionSql, grantId: string) => sql`update oauth_grants set revoked_at = now(), ended_by = 'copied' where id = ${grantId} and revoked_at is null`;
+const revokeCopied = (sql: postgres.TransactionSql, grantId: string) => sql`update oauth_grants set revoked_at = clock_timestamp(), ended_by = 'copied' where id = ${grantId} and revoked_at is null`;
 
 /** Trades the one-time code for tokens. Null if it is wrong, expired or used. A used one also ends the connection, since someone copied it. */
 export async function exchangeCode(input: { code: string; clientId: string; redirectUri: string | null; verifier: string }): Promise<TokenPair | null> {

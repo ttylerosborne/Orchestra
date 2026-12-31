@@ -55,6 +55,21 @@ test("the buttons wait for the page's script, so an early press can't lose the r
   await ctx.close();
 });
 
+test("offline, Connect says so and works once you are back", async ({ page, context, baseURL }) => {
+  const agent = await createAgent(page, "Tunnel");
+  const start = startSignIn(baseURL!);
+  await page.goto(start.url);
+  const option = await page.getByLabel("Work as").locator("option", { hasText: `(@${agent.handle})` }).getAttribute("value");
+  await page.getByLabel("Work as").selectOption(option!);
+  await fakeClaude(page);
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByText("You're offline, so that wasn't saved.")).toBeVisible();
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Connect" }).click();
+  await page.waitForURL("https://claude.ai/**");
+});
+
 test("Settings shows the connected app, and Disconnect locks it out", async ({ page, request, baseURL }) => {
   const agent = await createAgent(page, "Cut Off");
   const { tokens } = await signInApp(page, request, baseURL!, agent.handle);

@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { answerAppAction } from "@/app/actions";
+import { OFFLINE_NOT_SAVED } from "@/lib/connection";
 
 type Props = { appName: string; host: string; query: string; agents: { id: string; name: string; handle: string }[] };
 
@@ -16,7 +17,7 @@ export function ConnectApp({ appName, host, query, agents }: Props) {
   const answer = (agentId: string | null) =>
     start(async () => {
       setError(null);
-      const result = await answerAppAction(query, agentId).catch(() => ({ error: "That didn't work. Reload this page and try again." }));
+      const result = await answerAppAction(query, agentId).catch(() => ({ error: navigator.onLine ? "That didn't work. Reload this page and try again." : OFFLINE_NOT_SAVED }));
       if ("error" in result) return setError(result.error);
       // Not a server redirect: the page's security policy only lets forms go to Orchestra itself.
       setLeaving(true);

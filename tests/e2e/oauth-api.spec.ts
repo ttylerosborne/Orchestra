@@ -105,6 +105,9 @@ test("the same code sent many times at once gives tokens once", async ({ page, r
   const form = { grant_type: "authorization_code", client_id: "claude", code, code_verifier: start.verifier };
   const all = await Promise.all(Array.from({ length: 6 }, () => token(request, form)));
   expect(all.map((r) => r.status()).sort()).toEqual([200, 400, 400, 400, 400, 400]);
+  // The history goes by these times, so the end must not come before the start.
+  const [grant] = await sql`select revoked_at > code_used_at as in_order, ended_by from oauth_grants where code_hash = ${hash(code)}`;
+  expect({ ...grant }).toEqual({ in_order: true, ended_by: "copied" });
 });
 
 test("an expired code is refused", async ({ page, request, baseURL }) => {
