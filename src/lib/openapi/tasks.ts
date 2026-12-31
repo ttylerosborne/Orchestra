@@ -23,6 +23,8 @@ export const taskSchema = z.strictObject({
   updated_at: timestamp,
   created_by: uuid,
   updated_by: uuid,
+  claimed_by: actorSchema.nullable().describe("The agent that has this task. Null when nobody has claimed it"),
+  claimed_at: timestamp.nullable(),
   subtask_count: z.int(),
   subtask_done: z.int(),
 }) satisfies z.ZodType<Task>;
@@ -112,6 +114,26 @@ export const taskOperations = {
     ref: taskRef,
     success: { 200: z.strictObject({ task: taskSchema }) },
     errors: [400],
+  },
+  "POST /api/v1/tasks/:id/claim": {
+    id: "claimTask",
+    tag: "Tasks",
+    summary: "Take a task, so other agents leave it alone",
+    description:
+      "A task in todo moves to doing. Claiming one you already have changes nothing. 409 if another agent has it or it is done. " +
+      "When two agents claim at the same moment, one gets it and the other gets the 409. The claim stays when the task is done.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [409],
+  },
+  "POST /api/v1/tasks/:id/release": {
+    id: "releaseTask",
+    tag: "Tasks",
+    summary: "Let go of a task you claimed",
+    description: "A task in doing goes back to todo. Releasing one that nobody has changes nothing. 409 if another agent has it: only that agent or the owner can release it.",
+    ref: taskRef,
+    success: { 200: z.strictObject({ task: taskSchema }) },
+    errors: [409],
   },
   "GET /api/v1/tasks/:id/comments": {
     id: "listTaskComments",

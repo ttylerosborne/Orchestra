@@ -49,7 +49,10 @@ describe("the demo workspace", () => {
   const live = TASKS.filter((t) => !t.log?.some(([, , what]) => what === "DELETE"));
   const last = (t: (typeof TASKS)[number]) => {
     const now = { status: "todo", priority: t.priority ?? null };
-    for (const [, , what] of t.log ?? []) if (typeof what === "object") Object.assign(now, what);
+    for (const [, , what] of t.log ?? []) {
+      if (what === "CLAIM") now.status = "doing";
+      else if (typeof what === "object") Object.assign(now, what);
+    }
     return now;
   };
 
@@ -57,7 +60,7 @@ describe("the demo workspace", () => {
     expect(live.length).toBeGreaterThanOrEqual(38);
     expect(live.length).toBeLessThanOrEqual(45);
     expect(live.filter((t) => t.under).length).toBeGreaterThanOrEqual(5);
-    expect(TASKS.flatMap((t) => t.log ?? []).filter(([, , what]) => typeof what === "string" && what !== "DELETE").length).toBeGreaterThanOrEqual(10);
+    expect(TASKS.flatMap((t) => t.log ?? []).filter(([, , what]) => typeof what === "string" && what !== "DELETE" && what !== "CLAIM").length).toBeGreaterThanOrEqual(10);
     expect(TASKS.length - live.length).toBe(1);
   });
 

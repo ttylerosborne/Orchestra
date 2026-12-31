@@ -30,6 +30,8 @@ export type Task = {
   updated_at: string;
   created_by: string;
   updated_by: string;
+  claimed_by: ActorRef | null; // the agent that has it
+  claimed_at: string | null;
   subtask_count: number;
   subtask_done: number;
 };
@@ -187,6 +189,7 @@ export type TaskFilter = {
   priorities?: PriorityFilter[];
   due?: DueFilter;
   dueOnOrBefore?: string;
+  claimed?: "any" | "none" | { by: string };
   /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. */
   sort?: "priority" | "manual";
   q?: string;

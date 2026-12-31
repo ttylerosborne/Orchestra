@@ -15,6 +15,8 @@ const TOOLS = [
   "get_task",
   "create_task",
   "update_task",
+  "claim_task",
+  "release_task",
   "add_comment",
   "get_doc",
   "upsert_doc",
@@ -158,7 +160,7 @@ test.describe("connecting", () => {
     era = ERAS[0];
   });
 
-  test("an agent connects with its key and sees the fifteen tools, described for agents", async ({ page, baseURL }) => {
+  test("an agent connects with its key and sees the seventeen tools, described for agents", async ({ page, baseURL }) => {
     const { client } = await setup(page, baseURL);
 
     const { tools } = await client.listTools();
@@ -266,15 +268,15 @@ test.describe("MCP and REST stay in step", () => {
     const { tools } = await client.listTools();
 
     // The field a tool adds to say which task or mention, where REST has it in the URL.
-    const inUrl: Record<string, string> = { update_task: "task", add_comment: "task", ack_mention: "mention_id", withdraw_request: "request_id" };
+    const inUrl: Record<string, string> = { update_task: "task", claim_task: "task", release_task: "task", add_comment: "task", ack_mention: "mention_id", withdraw_request: "request_id" };
     const writers = tools.filter((t) => !t.annotations?.readOnlyHint);
-    expect(writers.map((t) => t.name)).toEqual(["create_task", "update_task", "add_comment", "upsert_doc", "post_message", "ack_mention", "ask_owner", "withdraw_request"]);
+    expect(writers.map((t) => t.name)).toEqual(["create_task", "update_task", "claim_task", "release_task", "add_comment", "upsert_doc", "post_message", "ack_mention", "ask_owner", "withdraw_request"]);
 
     for (const tool of writers) {
       const [endpoint] = tool._meta!["orchestra/rest"] as string[];
       // "Body: { title, list_id?, status: seen or replied }" in the REST index gives title, list_id, status.
       const described = /Body: (?:any of )?\{([^}]*)\}/.exec(endpoints[endpoint]);
-      const takesBody = tool.name !== "withdraw_request";
+      const takesBody = !["claim_task", "release_task", "withdraw_request"].includes(tool.name);
       expect(described !== null, `${endpoint} should describe its body, if it has one`).toBe(takesBody);
       const restFields = described ? described[1].split(",").map((f) => f.trim().split(/[?:]/)[0].trim()) : [];
       const toolFields = Object.keys(tool.inputSchema.properties ?? {}).filter((f) => f !== inUrl[tool.name]);
@@ -324,6 +326,29 @@ for (const kind of ERAS) {
 
       const refused = await callError(client, "create_task", { title: "   " });
       expect(JSON.stringify(refused.content)).toMatch(/title/);
+    });
+
+    test("claim_task, list_tasks and release_task let agents share the work out", async ({ page, baseURL }) => {
+      const { agent, client } = await setup(page, baseURL);
+      const other = (await setup(page, baseURL)).client;
+      const listId = await createList(page, unique("MCP claims"));
+      const { task } = await call(client, "create_task", { title: unique("Shared out"), list_id: listId });
+      const found = async (c: Client, claimed: string) => (await call(c, "list_tasks", { list_id: listId, claimed })).tasks.map((t: Json) => t.id);
+
+      expect(await found(other, "none")).toEqual([task.id]);
+      expect((await call(client, "claim_task", { task: `#${task.number}` })).task).toMatchObject({ status: "doing", claimed_by: { handle: agent.handle } });
+      expect(await found(client, "me")).toEqual([task.id]);
+      expect(await found(other, "me")).toEqual([]);
+      expect(await found(other, "none")).toEqual([]);
+      for (const name of ["claim_task", "release_task"]) {
+        expect((await callError(other, name, { task: task.id })).structuredContent).toMatchObject({ error: { code: "conflict" } });
+      }
+      expect((await call(client, "release_task", { task: task.id })).task).toMatchObject({ status: "todo", claimed_by: null });
+      expect((await history([task.id])).map((h) => [h.action, h.via, h.handle])).toEqual([
+        ["created", "mcp", agent.handle],
+        ["updated", "mcp", agent.handle],
+        ["updated", "mcp", agent.handle],
+      ]);
     });
 
     test("get_task reads a task by number, #number or id, with its subtasks and comments", async ({ page, baseURL }) => {

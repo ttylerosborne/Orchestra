@@ -9,8 +9,8 @@ export type Who = "me" | "claude" | "gemini";
 export type When = [daysAgo: number, time: string] | number;
 /** due is in days from today, so the workspace looks current whenever it is seeded. */
 type Patch = { title?: string; notes?: string; status?: Status; priority?: Priority | null; due?: number | null };
-/** What happened to a task after it was added: a change, a comment, or it was deleted. */
-type TaskEvent = [When, Who, Patch | string | "DELETE"];
+/** What happened to a task after it was added: a change, a comment, or it was claimed or deleted. */
+type TaskEvent = [When, Who, Patch | string | "CLAIM" | "DELETE"];
 
 export type SeedList = { key: string; name: string; color?: ListColor; at: When; archivedAt?: When };
 export type SeedTask = {
@@ -117,7 +117,7 @@ export const TASKS: SeedTask[] = [
     key: "hotel", list: "trip", at: [30, "19:14"], title: "Choose a place to stay", priority: "high", due: 3,
     notes: "Must have: walkable to a metro stop, quiet at night, under $160.",
     log: [
-      [[26, "09:00"], "claude", { status: "doing" }],
+      [[26, "09:00"], "claude", "CLAIM"],
       [[26, "09:30"], "claude", "Shortlist:\n\n1. **Casa do Pátio**, Alfama, $138, on a quiet lane\n2. **Hotel Miradouro**, Graça, $151, best view\n3. **Rossio Rooms**, Baixa, $119, busy street"],
       [[4, "08:00"], "claude", { status: "waiting" }],
     ],
@@ -127,7 +127,7 @@ export const TASKS: SeedTask[] = [
   { key: "passport", list: "trip", at: [29, "20:30"], title: "Renew passport", priority: "urgent", due: 12, notes: "Blocked by {passport-photo}.", log: [[[9, "12:14"], "me", { status: "doing" }]] },
   { key: "phrases", list: "trip", at: [22, "21:15"], title: "Learn 20 useful Portuguese phrases", priority: "low", due: 30, log: [[[8, "21:00"], "me", { status: "doing" }]] },
   { key: "itinerary", list: "trip", by: "gemini", at: [20, "10:00"], title: "Draft a four day itinerary", priority: "normal", notes: "Goes in {doc:lisbon}.", log: [[[20, "10:05"], "gemini", { status: "doing" }], [[19, "10:00"], "gemini", { status: "done" }]] },
-  { key: "tram", list: "trip", at: [18, "13:00"], title: "Work out whether the transit card is worth it", due: 2, log: [[[1, "09:40"], "gemini", { status: "doing" }]] },
+  { key: "tram", list: "trip", at: [18, "13:00"], title: "Work out whether the transit card is worth it", due: 2, log: [[[1, "09:40"], "gemini", "CLAIM"]] },
   { key: "cat-sitter", list: "trip", at: [11, "08:40"], title: "Ask Priya to feed the cat", priority: "high", due: 0 },
   { key: "adapter", list: "trip", at: [11, "08:41"], title: "Buy a travel adapter", priority: "low", log: [[[2, "18:30"], "me", { status: "done" }]] },
 

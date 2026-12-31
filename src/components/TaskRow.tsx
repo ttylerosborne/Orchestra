@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode, Ref } from "react";
 import Link from "next/link";
 import { toggleDoneAction } from "@/app/actions";
+import { ActorName } from "@/components/ActorName";
 import { formatDue } from "@/lib/dates";
 import type { Task } from "@/lib/repo";
 import type { Status } from "@/lib/schemas";
@@ -64,6 +65,7 @@ export function TaskRow({
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
           {task.status === "doing" && <span className={`chip ${STATUS_STYLE.doing}`}>Doing</span>}
           {task.status === "waiting" && <span className={`chip ${STATUS_STYLE.waiting}`}>Waiting</span>}
+          {task.claimed_by && !done && <span data-testid="claimed-by"><ActorName actor={task.claimed_by} /></span>}
           {task.priority && task.priority !== "normal" && <span className={`chip ${PRIORITY_STYLE[task.priority]}`}>{task.priority}</span>}
           {task.due_date && <span className={overdue ? "font-medium text-red-600" : ""}>{formatDue(task.due_date, today)}</span>}
           {task.subtask_count > 0 && (

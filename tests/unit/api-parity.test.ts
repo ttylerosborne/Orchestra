@@ -17,6 +17,7 @@ const ENDPOINT: Record<string, string> = {
   setParentAction: "PATCH /api/v1/tasks/:id",
   toggleDoneAction: "PATCH /api/v1/tasks/:id",
   deleteTaskAction: "DELETE /api/v1/tasks/:id",
+  releaseTaskAction: "POST /api/v1/tasks/:id/release", // Tyler can release any claim, an agent only its own.
   restoreTaskAction: "POST /api/v1/tasks/:id/restore",
   addCommentAction: "POST /api/v1/tasks/:id/comments",
   createDocAction: "POST /api/v1/docs",

@@ -48,13 +48,14 @@ export const cases: Cases = {
     call: async (make) => {
       const { id } = await make.list();
       await make.task({ list_id: id, status: "doing", priority: "high", due_date: "2026-12-24" });
-      return { query: { list_id: id, status: "doing,waiting", priority: "high,none", due_before: "2026-12-24", top_level: "true", sort: "manual", limit: "5" } };
+      return { query: { list_id: id, status: "doing,waiting", priority: "high,none", due_before: "2026-12-24", top_level: "true", claimed: "none", sort: "manual", limit: "5" } };
     },
     invalid: [
       { query: { status: "someday" } },
       { query: { list_id: "inbox" } },
       { query: { priority: "asap" } },
       { query: { due: "someday" } },
+      { query: { claimed: "gemini" } },
       { query: { sort: "random" } },
       { query: { deleted: "maybe" } },
       { query: { due_before: NO_SUCH_DATE } },
@@ -93,6 +94,15 @@ export const cases: Cases = {
     call: async (make) => {
       const { id } = await make.task();
       await make.request.delete(`/api/v1/tasks/${id}`, { headers: make.setup.headers });
+      return { id };
+    },
+    history: ["task updated"],
+  },
+  "POST /api/v1/tasks/:id/claim": { call: async (make) => ({ id: (await make.task()).number }), history: ["task updated"] },
+  "POST /api/v1/tasks/:id/release": {
+    call: async (make) => {
+      const { id } = await make.task();
+      await make.post(`/api/v1/tasks/${id}/claim`, {}, make.caller); // only the agent that has it can release it
       return { id };
     },
     history: ["task updated"],

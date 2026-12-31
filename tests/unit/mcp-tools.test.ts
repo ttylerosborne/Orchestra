@@ -4,13 +4,15 @@ import { GUIDE_BODY, GUIDE_SUMMARY_MAX, guideSummary } from "@/lib/guide";
 import { MCP_INSTRUCTIONS, mcpInstructions, MCP_TOOLS } from "@/lib/mcp/tools";
 
 describe("MCP tool definitions", () => {
-  it("has the eleven tools from the plan, in a fixed order", () => {
+  it("has its tools in a fixed order", () => {
     expect(MCP_TOOLS.map((t) => t.name)).toEqual([
       "search",
       "list_tasks",
       "get_task",
       "create_task",
       "update_task",
+      "claim_task",
+      "release_task",
       "add_comment",
       "get_doc",
       "upsert_doc",

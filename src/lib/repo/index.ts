@@ -9,12 +9,14 @@ export { sessionsCutoff, signOutEverywhere } from "./sessions";
 export { countRequest, REQUESTS_PER_MINUTE } from "./request-limit";
 export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {
+  claimTask,
   createTask,
   deleteTask,
   getTask,
   listDeletedTasks,
   listTasks,
   listTasksPage,
+  releaseTask,
   restoreTask,
   shiftDate,
   suggestTasks,

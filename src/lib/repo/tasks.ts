@@ -2,7 +2,7 @@ import { endOfWeek, todayInOwnerTz } from "../dates";
 import { db, tx, type Via } from "../db";
 import { parseRefs } from "../refs";
 import type { Status, TaskCreate, TaskUpdate } from "../schemas";
-import { NotFoundError, ValidationError } from "./errors";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { saveLinks } from "./links";
 import { defaultListId, requireOpenList } from "./lists";
 import { fetchPage, type Page, type Sort } from "./page";
@@ -13,6 +13,8 @@ import { unreadReplies, unreadSummary } from "./unread";
 const TASK_SELECT = `
   t.id, t.number::int as number, t.list_id, l.name as list_name, t.parent_id, t.title, t.notes_md, t.status, t.priority,
   to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.position, t.completed_at, t.created_at, t.updated_at, t.created_by, t.updated_by,
+  (select json_build_object('id', c.id, 'handle', c.handle, 'display_name', c.display_name, 'kind', c.kind) from actors c where c.id = t.claimed_by) as claimed_by,
+  t.claimed_at,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null) as subtask_count,
   (select count(*)::int from tasks s where s.parent_id = t.id and s.deleted_at is null and s.status = 'done') as subtask_done`;
 
@@ -32,6 +34,9 @@ function filterSql(f: TaskFilter) {
       ${f.due === "today" ? sql`and t.due_date = ${today}` : sql``}
       ${f.due === "week" ? sql`and t.due_date between ${today} and ${endOfWeek(today)}` : sql``}
       ${f.due === "none" ? sql`and t.due_date is null` : sql``}
+      ${f.claimed === "any" ? sql`and t.claimed_by is not null` : sql``}
+      ${f.claimed === "none" ? sql`and t.claimed_by is null` : sql``}
+      ${typeof f.claimed === "object" ? sql`and t.claimed_by = ${f.claimed.by}` : sql``}
       ${f.dueOnOrBefore ? sql`and t.due_date <= ${f.dueOnOrBefore}` : sql``}
       ${f.q ? sql`and t.search @@ websearch_to_tsquery('english', ${f.q})` : sql``}`;
 }
@@ -179,6 +184,40 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
       await sql`update tasks set list_id = ${listId}, updated_by = ${actor.id} where parent_id = ${task.id}`;
     }
   });
+  return getTask(task.id);
+}
+
+/**
+ * Takes a task for this actor and starts it. The check and the write are one statement, so when two agents
+ * try at the same moment only one gets it. Claiming a task you already have changes nothing.
+ */
+export async function claimTask(actor: Actor, ref: string, via: Via): Promise<Task> {
+  const { id } = await getTask(ref);
+  const claimed = await tx(via, (sql) => sql`
+    update tasks set claimed_by = ${actor.id}, claimed_at = now(), updated_by = ${actor.id},
+      status = case status when 'todo' then 'doing' else status end
+    where id = ${id} and claimed_by is null and status <> 'done' and deleted_at is null
+    returning id`);
+  const task = await getTask(id);
+  if (claimed.length) return task;
+  if (task.status === "done") throw new ConflictError(`#${task.number} is already done. Set it back to todo first if it needs more work`);
+  if (task.claimed_by?.id === actor.id) return task;
+  if (task.claimed_by) throw new ConflictError(`#${task.number} is already claimed by @${task.claimed_by.handle}. Pick another task`);
+  throw new ConflictError(`#${task.number} was just released. Try again`);
+}
+
+/** Lets go of a task, and puts it back to todo if it was being worked on. An agent can only release its own, Tyler any. */
+export async function releaseTask(actor: Actor, ref: string, via: Via): Promise<Task> {
+  const task = await getTask(ref);
+  const holder = task.claimed_by;
+  if (!holder) return task;
+  if (holder.id !== actor.id && actor.kind !== "human") {
+    throw new ConflictError(`#${task.number} is claimed by @${holder.handle}. Only that agent or the owner can release it`);
+  }
+  await tx(via, (sql) => sql`
+    update tasks set claimed_by = null, claimed_at = null, updated_by = ${actor.id},
+      status = case status when 'doing' then 'todo' else status end
+    where id = ${task.id} and claimed_by = ${holder.id} and deleted_at is null`);
   return getTask(task.id);
 }
 
