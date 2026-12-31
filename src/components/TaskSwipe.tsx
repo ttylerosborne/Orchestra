@@ -5,15 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { toggleDoneAction, updateTaskAction } from "@/app/actions";
 import { useSave } from "@/components/ActionForm";
 import { ownerToday, shiftDate } from "@/lib/dates";
-import type { Task } from "@/lib/repo";
-import { STATUSES, STATUS_LABEL } from "@/lib/schemas";
+import type { TaskRowData } from "@/components/TaskRow";
+import { STATUSES, STATUS_LABEL } from "@/lib/choices";
 import { direction, EDGE, SWIPE_AT, swipeResult } from "@/lib/swipe";
 
 /**
  * What a finger can do on a task row: swipe right for done, left for more. Both are shortcuts.
  * The checkbox and the task's own page do the same with a tap.
  */
-export function TaskSwipe({ task, children }: { task: Task; children: React.ReactNode }) {
+export function TaskSwipe({ task, children }: { task: TaskRowData; children: React.ReactNode }) {
   const { save } = useSave();
   const [dx, setDx] = useState(0);
   const moved = useRef(0); // the same, but never behind the finger

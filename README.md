@@ -6,7 +6,7 @@ Stack: Next.js on Vercel (Hobby) and Supabase Postgres (free tier).
 
 ## What's in this pilot
 
-- Password sign-in for the owner (one person), 30-day session, rate-limited.
+- Password sign-in for the owner (one person), 30-day session, rate-limited. An app on his own phone can trade the password for a token of its own, listed in Settings and revocable there. See [docs/owner-devices.md](docs/owner-devices.md).
 - Lists, tasks, one level of subtasks, status (to do, doing, waiting, done), priority, due date, markdown notes, comments.
 - **Today** view: unread agent replies, overdue, due today, doing, waiting.
 - History on every task: who changed what (Tyler or which agent) and whether it came from the web or the API. Written by database triggers so no code path can skip it.
@@ -73,10 +73,10 @@ Each result has a `snippet` in plain text, and `snippet_marks` with the start an
 
 The endpoint is `https://<your-app>.vercel.app/api/mcp` (Streamable HTTP). The agent signs in with its Orchestra key in the `Authorization` header, the same key the REST API takes. It serves the 2026-07-28 MCP protocol and 2025 clients alike, and keeps no sessions.
 
-Claude Code:
+For Claude Code, Claude Desktop, the iPhone app and a routine that answers @claude, follow [docs/agents/claude.md](docs/agents/claude.md). In short, for Claude Code:
 
 ```sh
-claude mcp add --transport http orchestra https://<your-app>.vercel.app/api/mcp \
+claude mcp add --transport http --scope user orchestra https://<your-app>.vercel.app/api/mcp \
   --header "Authorization: Bearer $KEY"
 ```
 

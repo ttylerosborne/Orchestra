@@ -1,4 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import postgres from "postgres";
+import { TEST_DB } from "../../playwright.config";
 import { signInApp } from "./oauth-helpers";
 import { createAgent, revokeAgent, unique } from "./helpers";
 
@@ -193,7 +195,15 @@ test("asking needs something that exists, isn't repeated, and stops at 20", asyn
   }
   const both = await Promise.all([status({}), status({})]);
   expect(both.sort()).toEqual([201, 409]);
-  for (let i = 1; i < 20; i++) expect(await status({ question: `Now ${i}?` })).toBe(201);
+  // Hours apart, because there is also a limit for each hour.
+  const sql = postgres(TEST_DB, { max: 1, onnotice: () => {} });
+  const later = () => sql`update requests set created_at = created_at - interval '61 minutes' where about_id = ${task.id}`;
+  for (let i = 1; i < 20; i++) {
+    if (i % 9 === 0) await later();
+    expect(await status({ question: `Now ${i}?` })).toBe(201);
+  }
+  await later();
+  await sql.end();
   expect(await status({ question: "One more?" })).toBe(409);
   const { requests } = await (await request.get("/api/v1/requests", { headers: agent.headers })).json();
   expect(requests).toHaveLength(20);

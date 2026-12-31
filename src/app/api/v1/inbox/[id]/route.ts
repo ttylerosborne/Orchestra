@@ -6,5 +6,5 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const PATCH = withAgent<Ctx>(async (req, actor, { params }) => {
   const { status } = mentionAckSchema.parse(await readJson(req));
-  return json({ mention: await acknowledgeMention(actor, (await params).id, status, "api") });
+  return json(await acknowledgeMention(actor, (await params).id, status, "api"));
 });

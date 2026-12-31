@@ -1,10 +1,10 @@
 // Questions agents ask Tyler, shown on "Needs me". His answer goes back as a feed message that mentions
-// the agent, so it arrives like any other mention: in its inbox, and by webhook if it uses one.
+// the agent, so it arrives like any other mention: in its inbox, and by webhook or routine if it uses one.
 import { db, tx, type Via } from "../db";
 import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
-import { ConflictError, NotFoundError } from "./errors";
-import { agentsPaused, lockAgents } from "./guards";
+import { ConflictError, NotFoundError, ValidationError } from "./errors";
+import { agentsPaused, checkAskLimit, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { notifyOf } from "./notifications";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
@@ -68,7 +68,7 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
     rows.map((r) => {
       if (r.status && !["pending", "failed"].includes(r.status)) return [r.id, null];
       if (!r.can_read) return [r.id, "has no working key or connected app, so it can't read this"];
-      if (r.status === "failed") return [r.id, "could not be reached by webhook. The answer is still in its inbox"];
+      if (r.status === "failed") return [r.id, "could not be reached. The answer is still in its inbox"];
       if (r.paused || allPaused) return [r.id, "is paused, and gets this when you resume it"];
       return [r.id, null];
     }),
@@ -99,6 +99,7 @@ async function resolveAbout(type: RequestCreate["about_type"], ref: string): Pro
 }
 
 export async function createRequest(actor: Actor, input: RequestCreate, via: Via): Promise<OwnerRequest> {
+  if (actor.kind === "human") throw new ValidationError("Only agents ask the owner. You are the owner");
   const aboutId = await resolveAbout(input.about_type, input.about_id);
   const id = await tx(via, async (sql) => {
     await lockAgents(sql, [actor.id]); // two calls at the same moment are checked one after the other
@@ -110,6 +111,7 @@ export async function createRequest(actor: Actor, input: RequestCreate, via: Via
     if (open.length >= MAX_OPEN_REQUESTS) {
       throw new ConflictError(`You have ${MAX_OPEN_REQUESTS} open requests, which is the most you can have. Withdraw one, or wait for an answer`);
     }
+    await checkAskLimit(sql, actor.id);
     const [row] = await sql<{ id: string }[]>`
       insert into requests (kind, question, choices, about_type, about_id, asked_by, updated_by)
       values (${input.kind}, ${input.question}, ${input.choices ?? DEFAULT_CHOICES[input.kind]}, ${input.about_type}, ${aboutId}, ${actor.id}, ${actor.id})

@@ -1,10 +1,11 @@
-// Sends mentions to agents in webhook mode, and retries the ones that fail.
+// Sends mentions to agents in webhook mode, starts the routine of agents in routine mode, and retries the ones that fail.
 import { after } from "next/server";
 import type postgres from "postgres";
 import { db, tx } from "../db";
 import { parseRefs } from "../refs";
 import { safeEqual } from "../session";
 import { siteUrl } from "../site-url";
+import { routineText, startRoutine } from "../routine-send";
 import { MAX_ATTEMPTS, retryDelay, sendWebhook, type SendResult } from "../webhook-send";
 import { logError } from "./error-log";
 import { agentsPaused } from "./guards";
@@ -17,17 +18,23 @@ const BATCH = 10;
 const FAULT = { source: "system", route: "Webhook delivery", actor: null } as const;
 const UNRECORDED = "Orchestra could not finish sending this";
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
-const RUN_FOR_MS = 40_000;
+const RUN_FOR_MS = 35_000;
 
-/** An agent (actors a) that takes webhooks. Without a live key it couldn't answer, and revoking its key has to cut it off. */
+/** An agent (actors a) that is woken by Orchestra, by webhook or by routine. Without a live key it couldn't answer, and revoking its key has to cut it off. */
 const TAKES_WEBHOOKS = `(
-  a.active and a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null
+  a.active and (
+    (a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null)
+    or (a.trigger_mode = 'routine' and a.routine_url is not null and a.routine_token is not null)
+  )
   and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
 )`;
 
-type Due = { id: string; attempts: number; mention_id: string; message_id: string; created_at: Date; url: string; secret: string };
+type Due = { id: string; attempts: number; mention_id: string; message_id: string; created_at: Date } & (
+  | { mode: "webhook"; url: string; secret: string }
+  | { mode: "routine"; url: string; token: string }
+);
 
-/** Queues a delivery for each agent in webhook mode that this message mentions, and starts it once the response is out. */
+/** Queues a delivery for each agent this message mentions that Orchestra wakes, and starts it once the response is out. */
 export async function queueWebhooks(sql: postgres.TransactionSql, messageId: string) {
   const queued = await sql`
     insert into webhook_deliveries (mention_id)
@@ -58,7 +65,8 @@ async function claimDue(): Promise<Due[]> {
       update webhook_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '1 minute'
       from due, mentions n join actors a on a.id = n.actor_id
       where d.id = due.id and n.id = d.mention_id
-      returning d.id, d.attempts, d.mention_id, n.message_id, n.created_at, a.webhook_url as url, a.webhook_secret as secret`;
+      returning d.id, d.attempts, d.mention_id, n.message_id, n.created_at, a.trigger_mode as mode,
+        case a.trigger_mode when 'routine' then a.routine_url else a.webhook_url end as url, a.webhook_secret as secret, a.routine_token as token`;
   });
 }
 
@@ -86,12 +94,17 @@ async function payloadFor(due: Due) {
   };
 }
 
+async function send(due: Due): Promise<SendResult> {
+  if (due.mode === "routine") return startRoutine(due, routineText({ mentionId: due.mention_id, messageId: due.message_id }));
+  return sendWebhook({ url: due.url, secret: due.secret, id: due.id }, await payloadFor(due));
+}
+
 async function record(due: Due, result: SendResult) {
-  const wait = result.ok ? null : retryDelay(due.attempts);
+  const wait = result.ok || result.final ? null : retryDelay(due.attempts);
   const status = result.ok ? "delivered" : wait === null ? "failed" : "pending";
   await tx("system", async (sql) => {
     await sql`
-      update webhook_deliveries set status = ${status}, response_status = ${result.status}, last_error = ${result.error}, last_attempt_at = now(),
+      update webhook_deliveries set status = ${status}, response_status = ${result.status}, last_error = ${result.error}, last_attempt_at = now(), run_url = ${result.run_url ?? null},
         next_attempt_at = now() + make_interval(secs => ${wait ?? 0}), finished_at = ${status === "pending" ? null : sql`now()`}
       where id = ${due.id}`;
     // A quick agent can answer before its receiver returns, so only a pending mention changes status.
@@ -137,7 +150,7 @@ export async function deliverDueWebhooks(): Promise<{ delivered: number; failed:
     await Promise.all(
       batch.map(async (due) => {
         try {
-          const result = await sendWebhook({ url: due.url, secret: due.secret, id: due.id }, await payloadFor(due));
+          const result = await send(due);
           await record(due, result);
           count[result.ok ? "delivered" : "failed"] += 1;
         } catch (e) {

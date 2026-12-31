@@ -58,9 +58,19 @@ test("signing out everywhere ends the session on another browser, on its next cl
     // A lost phone must not keep showing what agents write.
     const [device] = await sql`
       insert into push_devices (address, keys, label) values (${`https://push.example/${crypto.randomUUID()}`}, '{}', 'Lost phone') returning id`;
+    // One whose address died could otherwise turn itself on again.
+    const [dead] = await sql`
+      insert into push_devices (address, keys, label, removed_at, gone) values (${`https://push.example/${crypto.randomUUID()}`}, '{}', 'Old Mac', now(), true) returning id`;
+    const app = await (await mac.request.post("/api/device", { data: { password: TEST_PASSWORD, name: "Lost phone" } })).json();
+    const asApp = { headers: { authorization: `Bearer ${app.token}` } };
+    expect((await mac.request.get("/api/v1/me", asApp)).status()).toBe(200);
+    await mac.goto("/settings");
     await mac.getByRole("button", { name: "Sign out everywhere" }).click();
     await expect(mac).toHaveURL(/\/login/);
     expect((await sql`select removed_at from push_devices where id = ${device.id}`)[0].removed_at).not.toBeNull();
+    expect((await sql`select gone from push_devices where id = ${dead.id}`)[0].gone).toBe(false);
+
+    expect((await mac.request.get("/api/v1/me", asApp)).status()).toBe(401);
 
     // A click inside the app only loads the new page, not the layout around it. Neither may show anything.
     await phone.getByRole("link", { name: "Docs", exact: true }).click();

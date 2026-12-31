@@ -47,8 +47,17 @@ test("page by page gives the same as all at once, on every list", async ({ page,
   await expectSameAsWhole(`/tasks?list_id=${list.id}`, "tasks", 10);
   await expectSameAsWhole(`/tasks?list_id=${list.id}&sort=manual`, "tasks", 10);
 
+  // Finished in this order. The last one was done from the start, so only its creation says when.
+  await send("PATCH", `/tasks/${ids[6]}`, { status: "done" });
+  await send("PATCH", `/tasks/${ids[3]}`, { status: "done" });
+  const late = (await send("POST", "/tasks", { title: "Paged", list_id: list.id, status: "done" })).task.id;
+  const finished = await get(`/tasks?list_id=${list.id}&sort=finished`);
+  expect(finished.tasks.slice(0, 3).map((t: Row) => t.id)).toEqual([late, ids[3], ids[6]]);
+  await expectSameAsWhole(`/tasks?list_id=${list.id}&sort=finished`, "tasks", 11);
+  await send("DELETE", `/tasks/${late}`);
+
   for (const id of ids.slice(0, 5)) await send("DELETE", `/tasks/${id}`);
-  await expectSameAsWhole(`/tasks?list_id=${list.id}&deleted=true`, "tasks", 5);
+  await expectSameAsWhole(`/tasks?list_id=${list.id}&deleted=true`, "tasks", 6);
 
   const task = ids[9];
   for (let i = 0; i < 5; i++) {

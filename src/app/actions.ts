@@ -3,7 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { passwordMatches, requireOwner } from "@/lib/auth";
+import { requireOwner, signIn } from "@/lib/auth";
 import { safeNextPath } from "@/lib/next-path";
 import { answerUrl, originOf, readAuthorizeRequest } from "@/lib/oauth";
 import * as repo from "@/lib/repo";
@@ -27,7 +27,7 @@ import {
   uploadFinishSchema,
   uploadStartSchema,
 } from "@/lib/schemas";
-import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_DAYS, createSessionToken } from "@/lib/session";
+import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_DAYS, createSessionToken, readSession } from "@/lib/session";
 
 const str = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -37,17 +37,8 @@ const str = (fd: FormData, k: string) => {
 // ---------- auth ----------
 
 export async function login(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
-  if (!process.env.ORCHESTRA_PASSWORD) {
-    return { error: "No password is set up yet. Add ORCHESTRA_PASSWORD in Vercel, then redeploy." };
-  }
-  if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL) {
-    return { error: "No database is connected yet. Connect Supabase in Vercel's Storage tab, then redeploy." };
-  }
-  const h = await headers();
-  const ip = (h.get("x-forwarded-for") || "local").split(",")[0].trim();
-  const result = await repo.attemptLogin(ip, () => passwordMatches(str(fd, "password") ?? ""));
-  if (result === "limited") return { error: "Too many tries. Wait 15 minutes and try again." };
-  if (result === "wrong") return { error: "That password didn't work." };
+  const result = await signIn(await headers(), str(fd, "password") ?? "");
+  if ("error" in result) return { error: result.error };
   (await cookies()).set(SESSION_COOKIE, await createSessionToken(), {
     ...SESSION_COOKIE_OPTIONS,
     maxAge: SESSION_DAYS * 86400,
@@ -56,12 +47,22 @@ export async function login(_prev: { error?: string } | undefined, fd: FormData)
   redirect(safeNextPath(str(fd, "next")));
 }
 
+/** In the iPhone app this signs out the app too, or it would sign itself right back in. */
 export async function logout() {
+  const deviceId = (await readSession((await cookies()).get(SESSION_COOKIE)?.value))?.deviceId;
+  if (deviceId) await repo.revokeOwnerDevice(deviceId);
   (await cookies()).set(SESSION_COOKIE, "", { ...SESSION_COOKIE_OPTIONS, maxAge: 0 });
   redirect("/login");
 }
 
-/** Ends the session of every browser, this one included. Agents keep their keys. */
+/** Signs one of his devices out, for example a lost iPhone. */
+export async function revokeOwnerDeviceAction(fd: FormData) {
+  await requireOwner();
+  await repo.revokeOwnerDevice(str(fd, "id")!);
+  revalidatePath("/settings");
+}
+
+/** Ends the session of every browser and device, this one included. Agents keep their keys. */
 export async function signOutEverywhereAction() {
   await requireOwner();
   await repo.signOutEverywhere();
@@ -334,13 +335,13 @@ export async function answerRequestAction(input: { id: string; answer: string })
 // ---------- notifications ----------
 
 /** Turns notifications on for the browser that sends this. */
-export async function addPushDeviceAction(input: unknown): Promise<{ error?: string }> {
+export async function addPushDeviceAction(input: unknown): Promise<{ id?: string; error?: string }> {
   await requireOwner();
   const parsed = pushDeviceSchema.safeParse(input);
   if (!parsed.success) return { error: "This browser gave an address that Orchestra can't send to." };
-  await repo.addPushDevice(parsed.data);
+  const id = await repo.addPushDevice(parsed.data);
   revalidatePath("/settings");
-  return {};
+  return { id };
 }
 
 export async function removePushDeviceAction(which: { id: string } | { address: string }) {
@@ -410,9 +411,14 @@ export async function saveAgentLimitsAction(_prev: { error?: string } | undefine
 
 export async function saveAgentTriggerAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
   await requireOwner();
-  const parsed = agentTriggerSchema.safeParse({ trigger_mode: str(fd, "trigger_mode"), webhook_url: str(fd, "webhook_url") });
+  const parsed = agentTriggerSchema.safeParse({ trigger_mode: str(fd, "trigger_mode"), webhook_url: str(fd, "webhook_url"), routine_url: str(fd, "routine_url"), routine_token: str(fd, "routine_token") || undefined });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  await repo.setAgentTrigger(str(fd, "id")!, parsed.data);
+  try {
+    await repo.setAgentTrigger(str(fd, "id")!, parsed.data);
+  } catch (e) {
+    if (e instanceof repo.ValidationError) return { error: e.message };
+    throw e;
+  }
   revalidatePath("/settings");
   return {};
 }
@@ -428,12 +434,12 @@ export async function webhookSecretAction(id: string, replace: boolean): Promise
   }
 }
 
-export type TestResult = Awaited<ReturnType<typeof repo.sendTestWebhook>> | { error: string };
+export type TestResult = Awaited<ReturnType<typeof repo.sendTestTrigger>> | { error: string };
 
-export async function sendTestWebhookAction(id: string): Promise<TestResult> {
+export async function sendTestTriggerAction(id: string): Promise<TestResult> {
   const me = await requireOwner();
   try {
-    return await repo.sendTestWebhook(me, id);
+    return await repo.sendTestTrigger(me, id);
   } catch (e) {
     if (e instanceof repo.ValidationError) return { error: e.message };
     throw e;

@@ -21,6 +21,7 @@ export const activitySchema = z.strictObject({
     .record(z.string(), z.strictObject({ from: z.unknown(), to: z.unknown() }))
     .describe("Each changed field with its old and new value. Empty when something was created"),
   via: z.enum(["web", "api", "mcp", "system"]),
+  device: z.string().nullable().describe("Which of Tyler's own devices it was made on, when it came from his iPhone app. null for everything else"),
   created_at: timestamp,
   actor: actorSchema.omit({ id: true }),
 }) satisfies z.ZodType<Activity>;

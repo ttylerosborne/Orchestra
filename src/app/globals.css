@@ -57,6 +57,9 @@
   --color-indigo-600: #4b2fcf;
   --color-indigo-800: #2f1d8a;
   --color-red-600: #c43318;
+  /* Darker than Tailwind's own, which are hard to read on lilac. */
+  --color-amber-700: #973c00;
+  --color-emerald-700: #006045;
 }
 
 /*
@@ -93,6 +96,8 @@ html[data-colors="lagoon"] {
   --color-indigo-600: #12678c;
   --color-indigo-800: #0b4560;
   --color-red-600: #b4361b;
+  --color-amber-700: #973c00;
+  --color-emerald-700: #006045;
 }
 
 html[data-colors="sorbet"] {
@@ -122,6 +127,8 @@ html[data-colors="sorbet"] {
   --color-indigo-600: #a3245c;
   --color-indigo-800: #6e143c;
   --color-red-600: #b4361b;
+  --color-amber-700: #973c00;
+  --color-emerald-700: #006045;
 }
 
 html[data-colors="night"] {

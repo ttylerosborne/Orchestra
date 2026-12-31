@@ -123,6 +123,8 @@ export type Activity = {
   entity_id: string;
   changes: Record<string, { from: unknown; to: unknown }>;
   via: Via;
+  /** Which of the owner's devices it was made on, when it came from one through the API. */
+  device: string | null;
   created_at: string;
   actor: Pick<Actor, "handle" | "display_name" | "kind">;
 };
@@ -187,8 +189,8 @@ export type TaskFilter = {
   priorities?: PriorityFilter[];
   due?: DueFilter;
   dueOnOrBefore?: string;
-  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. */
-  sort?: "priority" | "manual";
+  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. "finished" puts the last completed first. */
+  sort?: "priority" | "manual" | "finished";
   q?: string;
   limit?: number;
   cursor?: string;

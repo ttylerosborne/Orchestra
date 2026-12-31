@@ -65,6 +65,32 @@ function isTooSlow(markdown: string): boolean {
   return cost > 300;
 }
 
+/**
+ * What it takes to close a code block, HTML comment or HTML block that some markdown leaves open at its end, or null.
+ * One inside a list or quote doesn't count, because it ends where the list or quote does.
+ */
+export function openBlock(markdown: string): string | null {
+  if (!/`{3}|~{3}|<(?:!--|pre|script|style|textarea)/i.test(markdown) || isTooSlow(markdown)) return null;
+  let last: RootContent | undefined;
+  try {
+    last = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }).children.at(-1);
+  } catch {
+    return null;
+  }
+  if (!last?.position) return null;
+  const source = markdown.slice(last.position.start.offset, last.position.end.offset);
+  if (last.type === "html") {
+    const tag = /^<(pre|script|style|textarea)\b/i.exec(source)?.[1];
+    const end = tag ? `</${tag}>` : source.startsWith("<!--") ? "-->" : null;
+    return end && !source.toLowerCase().includes(end.toLowerCase()) ? end : null;
+  }
+  const fence = last.type === "code" ? /^(?:`{3,}|~{3,})/.exec(source)?.[0] : undefined;
+  if (!fence) return null; // an indented block has no fence and ends by itself
+  const [, ...lines] = source.split("\n");
+  const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+  return lines.length && closing.test(lines.at(-1)!) ? null : fence;
+}
+
 /** Every reference in some markdown, once each, in order. Reads it the way <Markdown> does, so both agree. */
 export function parseRefs(markdown: string): Ref[] {
   if (!markdown.includes("#") && !markdown.includes("[[")) return [];
@@ -83,6 +109,37 @@ export function parseRefs(markdown: string): Ref[] {
     else if ("children" in node && !isLink(node)) for (let i = node.children.length - 1; i >= 0; i--) queue.push(node.children[i]);
   }
   return [...refs.values()];
+}
+
+/**
+ * For text that comes from another system, where #12 is something else than task 12 here. Puts an invisible character
+ * (a word joiner) after the # so it reads the same but links to nothing. The same for [[task:12]] and [[doc:12]].
+ */
+export function unlinkNumbers(markdown: string): string {
+  if ((!markdown.includes("#") && !markdown.includes("[[")) || isTooSlow(markdown)) return markdown;
+  let tree: Root;
+  try {
+    // The step that turns bare email addresses into links is left out, because the text around them would lose its place.
+    const extensions = gfmFromMarkdown().map((e) => ({ ...e, transforms: [] }));
+    tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [extensions] });
+  } catch {
+    return markdown; // parseRefs finds nothing in it either
+  }
+  const at: number[] = []; // where to put the invisible character
+  const queue: Nodes[] = [tree];
+  while (queue.length) {
+    const node = queue.pop()!;
+    if (node.type === "text" && node.position) {
+      const start = node.position.start.offset!;
+      const text = markdown.slice(start, node.position.end.offset!);
+      for (const f of findRefs(text).filter((f) => /^\d+$/.test(f.ref.value))) {
+        at.push(start + f.start + 1);
+        // [[task:#12]] has a # of its own, which would count by itself once the brackets don't.
+        if (!f.short && text.slice(f.start, f.end).includes("#")) at.push(start + text.indexOf("#", f.start) + 1);
+      }
+    } else if ("children" in node && !isLink(node)) queue.push(...node.children);
+  }
+  return at.sort((a, b) => b - a).reduce((text, i) => `${text.slice(0, i)}\u2060${text.slice(i)}`, markdown);
 }
 
 export const refHref = (t: Pick<RefTarget, "type" | "id">) => (t.type === "task" ? `/tasks/${t.id}` : `/docs/${t.id}`);
