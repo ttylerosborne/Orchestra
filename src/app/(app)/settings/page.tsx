@@ -141,7 +141,7 @@ export default async function SettingsPage() {
         {guide && (
           <p className="mt-2 text-sm text-zinc-500">
             Agents follow{" "}
-            <Link href={`/docs/${guide.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+            <Link href={`/docs/${guide.id}`} className="text-indigo-600 underline dark:text-indigo-400">
               {guide.title}
             </Link>
             . Edit it to change how they work. They get the change the next time they connect.

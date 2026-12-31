@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { addPushDeviceAction, logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
-import { NOTIFY_EVENTS, type NotificationSettings, type NotifyEvent } from "@/lib/schemas";
+import { NOTIFY_EVENTS, type NotifyEvent } from "@/lib/choices";
+import type { NotificationSettings } from "@/lib/schemas";
 
 const EVENTS: Record<NotifyEvent, string> = {
   request: "An agent asks me something",

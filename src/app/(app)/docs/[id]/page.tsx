@@ -106,7 +106,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
               {h.edited_body && (
                 <>
                   {" · "}
-                  <Link href={`/docs/${doc.id}/history/${h.id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                  <Link href={`/docs/${doc.id}/history/${h.id}`} className="text-indigo-600 underline dark:text-indigo-400">
                     See the version before
                   </Link>
                 </>

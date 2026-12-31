@@ -22,6 +22,9 @@ export const STATUS_STYLE: Record<Status, string> = {
 /** A chip with nothing set, or nothing to shout about. */
 export const CHIP_EMPTY = "border-2 border-ink bg-white text-ink";
 
+/** What a row shows. The notes stay behind, because a list of long ones makes a slow page. */
+export type TaskRowData = Omit<Task, "notes_md">;
+
 export function TaskRow({
   task,
   today,
@@ -30,7 +33,7 @@ export function TaskRow({
   rowRef,
   style,
 }: {
-  task: Task;
+  task: TaskRowData;
   today: string;
   showList?: boolean;
   /** The drag handle and what it needs, in lists that can be reordered. */
