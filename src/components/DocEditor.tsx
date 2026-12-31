@@ -114,7 +114,7 @@ export function DocEditor({ docId, body, bodyHash, refs }: { docId: string; body
   const label = conflict ? "Not saved" : status === "error" ? "Couldn't save" : dirty || status === "saving" ? "Saving..." : "Saved";
 
   return (
-    <div>
+    <div data-unsaved={dirty || undefined}>
       <div className="mb-2 flex items-center gap-2">
         {editing ? (
           <button type="button" className="btn-primary" onClick={done} disabled={conflict !== null}>

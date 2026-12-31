@@ -128,7 +128,8 @@ export async function withdrawRequest(actor: Actor, id: string, via: Via): Promi
   return now;
 }
 
-const quote = (text: string) => text.split("\n").map((line) => `> ${line}`).join("\n");
+// Markdown and readers also end a line at these, and every line of the agent's text has to stay inside the quote.
+const quote = (text: string) => text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `> ${line}`).join("\n");
 
 /** Only for Tyler. No endpoint or tool leads here, so an agent can't answer for him. */
 export async function answerRequest(owner: Actor, id: string, answer: string): Promise<OwnerRequest> {

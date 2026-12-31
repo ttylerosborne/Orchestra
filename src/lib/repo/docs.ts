@@ -226,6 +226,7 @@ export async function deleteDoc(actor: Actor, ref: string, via: Via) {
 /** Brings a deleted doc back. Does nothing to one that isn't deleted. */
 export async function restoreDoc(actor: Actor, ref: string, via: Via): Promise<Doc> {
   const doc = await getDoc(ref, { includeDeleted: true });
+  if (doc.deleted_at) await checkMayTitle(actor, doc.title);
   await tx(via, (sql) => sql`update docs set deleted_at = null, updated_by = ${actor.id} where id = ${doc.id} and deleted_at is not null`);
   return getDoc(doc.id);
 }

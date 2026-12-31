@@ -1,4 +1,5 @@
 import { colorListAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { LIST_COLORS, type ListColor } from "@/lib/schemas";
 
 const DOT: Record<ListColor, string> = {
@@ -19,7 +20,7 @@ export function ListDot({ color }: { color: ListColor | null }) {
 
 export function ListColorPicker({ listId, color }: { listId: string; color: ListColor | null }) {
   return (
-    <form action={colorListAction} role="group" aria-label="List color" className="flex flex-wrap sm:gap-1">
+    <ActionForm action={colorListAction} role="group" aria-label="List color" className="flex flex-wrap sm:gap-1">
       <input type="hidden" name="id" value={listId} />
       {[null, ...LIST_COLORS].map((c) => (
         <button
@@ -28,13 +29,13 @@ export function ListColorPicker({ listId, color }: { listId: string; color: List
           value={c ?? ""}
           aria-label={c ? c[0].toUpperCase() + c.slice(1) : "No color"}
           aria-pressed={c === color}
-          className={`flex size-10 items-center justify-center rounded-full border-2 ${
+          className={`flex size-11 mouse:size-10 items-center justify-center rounded-full border-2 ${
             c === color ? "border-indigo-600 dark:border-indigo-400" : "border-transparent hover:border-zinc-300 dark:hover:border-zinc-600"
           }`}
         >
           <span className={`size-6 rounded-full ${c ? DOT[c] : NO_COLOR}`} />
         </button>
       ))}
-    </form>
+    </ActionForm>
   );
 }

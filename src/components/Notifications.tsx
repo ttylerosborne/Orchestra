@@ -2,7 +2,9 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
-import { canPush, PUSH_CHANGED, registerWorker, turnOffHere, turnOnHere } from "@/lib/push-browser";
+import { ActionForm } from "@/components/ActionForm";
+import { askServer, FAILED, OFFLINE_NOT_SAVED, Problem, whyFailed } from "@/lib/connection";
+import { canPush, forgetHere, PUSH_CHANGED, registerWorker, turnOffHere, turnOnHere } from "@/lib/push-browser";
 import { NOTIFY_EVENTS, type NotificationSettings, type NotifyEvent } from "@/lib/schemas";
 
 const EVENTS: Record<NotifyEvent, string> = {
@@ -11,8 +13,6 @@ const EVENTS: Record<NotifyEvent, string> = {
   mention: "An agent mentions me",
   failed: "A message could not reach an agent",
 };
-
-const FAILED = "That didn't work. Try again.";
 
 type Device = { id: string; label: string; address: string; status: string };
 /** address is this browser's own, when it has one. The device is on if the server knows that address too. */
@@ -38,6 +38,8 @@ async function lookHere(): Promise<Here> {
   return { state: "ready", address: (await worker.pushManager.getSubscription())?.endpoint ?? null };
 }
 
+const isRedirect = (e: unknown) => e instanceof Error && "digest" in e && String(e.digest).startsWith("NEXT_REDIRECT");
+
 export function Notifications({ saved, devices, publicKey }: { saved: NotificationSettings; devices: Device[]; publicKey: string }) {
   const [here, setHere] = useState<Here>({ state: "checking" });
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
@@ -56,6 +58,8 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
     start(async () => {
       setNote(null);
       try {
+        // Before anything changes, so this device and the server keep agreeing.
+        if (!navigator.onLine) throw new Problem(OFFLINE_NOT_SAVED);
         const text = await work();
         setNote(text ? { text, bad: false } : null);
       } catch (e) {
@@ -85,7 +89,7 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
 
   const sendTest = (id: string) =>
     run(async () => {
-      const { error } = await sendTestNotificationAction(id);
+      const { error } = await askServer(sendTestNotificationAction(id));
       if (error) throw new Problem(`It didn't go out: ${error}`);
       return "Sent. It should show up in a few seconds.";
     });
@@ -135,7 +139,7 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
                   className="btn-danger min-h-11"
                   aria-label={`Turn off ${d.label}`}
                   disabled={busy}
-                  onClick={() => run(async () => (await removePushDeviceAction({ id: d.id }), `Off on ${d.label}.`))}
+                  onClick={() => run(async () => (await askServer(removePushDeviceAction({ id: d.id })), `Off on ${d.label}.`))}
                 >
                   Turn off
                 </button>
@@ -149,9 +153,6 @@ export function Notifications({ saved, devices, publicKey }: { saved: Notificati
   );
 }
 
-/** A reason Tyler can read, unlike an error thrown by the browser. */
-class Problem extends Error {}
-
 function Choices({ saved }: { saved: NotificationSettings }) {
   const [events, setEvents] = useState(saved.events);
   const [quiet, setQuiet] = useState(saved.quiet);
@@ -159,7 +160,7 @@ function Choices({ saved }: { saved: NotificationSettings }) {
   const [busy, start] = useTransition();
   const save = () =>
     start(async () => {
-      setResult(await saveNotificationSettingsAction({ events, quiet }).catch(() => ({ error: FAILED })));
+      setResult(await saveNotificationSettingsAction({ events, quiet }).catch((e) => ({ error: whyFailed(e) })));
     });
   const time = (end: "from" | "to", label: string) => (
     <label className="flex flex-col gap-1 text-xs text-zinc-500">
@@ -217,13 +218,20 @@ function Choices({ saved }: { saved: NotificationSettings }) {
 /** Also turns notifications off here, because they show what agents write to whoever holds the device. */
 export function SignOut() {
   return (
-    <form
+    <ActionForm
       action={async () => {
-        await turnOffHere().catch(() => {});
-        await logout();
+        const told = await turnOffHere().then(() => true, () => false);
+        try {
+          await logout();
+        } catch (e) {
+          // Signed out, which arrives as a redirect: stop them here too, and the server finds the address dead.
+          // If signing out failed as well, nothing has changed and they stay on.
+          if (!told && isRedirect(e)) await forgetHere().catch(() => {});
+          throw e;
+        }
       }}
     >
       <button className="btn-ghost">Sign out</button>
-    </form>
+    </ActionForm>
   );
 }

@@ -1,5 +1,6 @@
 // The browser's side of notifications: this device's own address, and keeping it alive.
 import { addPushDeviceAction, removePushDeviceAction } from "@/app/actions";
+import { askServer } from "@/lib/connection";
 import type { PushState } from "@/lib/repo";
 
 /**
@@ -45,7 +46,7 @@ export function turnOnHere(publicKey: string, label: string): Promise<{ error?: 
     const overtaken = () => localStorage.getItem(TURNED_OFF) !== turnedOff;
     const subscription = await subscribe(publicKey);
     const { endpoint, keys } = subscription.toJSON();
-    const { id, error } = overtaken() ? {} : await addPushDeviceAction({ address: endpoint, keys, label });
+    const { id, error } = overtaken() ? {} : await askServer(addPushDeviceAction({ address: endpoint, keys, label }));
     if (overtaken()) {
       // Turning off comes last. Without its subscription the address is dead, also if the server can't be told.
       await subscription.unsubscribe();
@@ -60,24 +61,12 @@ export function turnOnHere(publicKey: string, label: string): Promise<{ error?: 
   });
 }
 
-/** Stops this browser from getting anything. Safe when it never did. */
-export async function turnOffHere() {
+/**
+ * Runs alone, but doesn't hang on something that is stuck: after a moment it takes the lock away. What had it may still
+ * finish: turning on then undoes itself, and the server refuses to renew a device that is off.
+ */
+async function overtaking(work: () => Promise<void>) {
   if (!canPush()) return;
-  const work = async () => {
-    localStorage.setItem(TURNED_OFF, crypto.randomUUID());
-    const id = localStorage.getItem(KEPT);
-    localStorage.removeItem(KEPT);
-    const subscription = await currentSubscription();
-    try {
-      if (id) await removePushDeviceAction({ id });
-      if (subscription) await removePushDeviceAction({ address: subscription.endpoint });
-    } finally {
-      await subscription?.unsubscribe(); // also without the server, which then finds the address dead
-      changed();
-    }
-  };
-  // Signing out must not hang on something that is stuck, so after a moment this takes the lock away. What had it may
-  // still finish: turning on then undoes itself, and the server refuses to renew a device that is off.
   let started = false;
   const once = () => ((started = true), work());
   await navigator.locks.request(LOCK, { signal: AbortSignal.timeout(WAIT_TO_TURN_OFF_MS) }, once).catch((e) => {
@@ -85,6 +74,30 @@ export async function turnOffHere() {
     return navigator.locks.request(LOCK, { steal: true }, work);
   });
 }
+
+async function forget() {
+  localStorage.setItem(TURNED_OFF, crypto.randomUUID());
+  localStorage.removeItem(KEPT);
+  await (await currentSubscription())?.unsubscribe();
+  changed();
+}
+
+/** Stops this browser without telling the server, which then finds the address dead. For after signing out. */
+export const forgetHere = () => overtaking(forget);
+
+/**
+ * Stops this browser from getting anything. Safe when it never did. The server first: if it can't be told, this throws
+ * and the device stays on, so what the screen says is right and he can try again.
+ */
+export const turnOffHere = () =>
+  overtaking(async () => {
+    localStorage.setItem(TURNED_OFF, crypto.randomUUID()); // now, so turning on that is still running stops
+    const id = localStorage.getItem(KEPT);
+    const subscription = await currentSubscription();
+    if (id) await askServer(removePushDeviceAction({ id }));
+    if (subscription) await askServer(removePushDeviceAction({ address: subscription.endpoint }));
+    await forget();
+  });
 
 async function ask<T>(path: string, body: object): Promise<T> {
   const res = await fetch(path, {

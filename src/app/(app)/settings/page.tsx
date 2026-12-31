@@ -1,4 +1,5 @@
 import { revokeAgentKeysAction, signOutEverywhereAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { ColorPicker } from "@/components/ColorPicker";
@@ -88,10 +89,10 @@ export default async function SettingsPage() {
                 <div className="flex gap-1">
                   <PauseAgentButton id={a.id} paused={a.paused} />
                   {a.key_prefix && (
-                    <form action={revokeAgentKeysAction}>
+                    <ActionForm action={revokeAgentKeysAction}>
                       <input type="hidden" name="id" value={a.id} />
                       <button className="btn-danger">Revoke key</button>
-                    </form>
+                    </ActionForm>
                   )}
                 </div>
               </div>
@@ -99,7 +100,7 @@ export default async function SettingsPage() {
               {a.key_prefix && <AgentKeyExpiryForm key={a.key_prefix} id={a.id} lastDay={a.key_last_day} today={today} />}
               <KeyHistory events={keyHistory.get(a.id) ?? []} today={today} />
               <details className="mt-1">
-                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
+                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm touch:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
                   <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} paused={paused || a.paused} />
                 </div>
@@ -153,7 +154,7 @@ export default async function SettingsPage() {
       <section className="mt-10">
         <h2 className="section-title">Status</h2>
         <StatusPanel health={health} />
-        <Link href="/settings/errors" className="mt-2 inline-block py-2 text-sm underline">
+        <Link href="/settings/errors" className="tap mt-2 text-sm underline mouse:inline-block mouse:py-2">
           Recent errors{health && ` (${health.errors_last_day} in the last day)`}
         </Link>
       </section>
@@ -180,9 +181,9 @@ export default async function SettingsPage() {
         <h2 className="section-title">Sign out</h2>
         <div className="flex flex-wrap gap-2">
           <SignOut />
-          <form action={signOutEverywhereAction}>
+          <ActionForm action={signOutEverywhereAction}>
             <button className="btn-danger">Sign out everywhere</button>
-          </form>
+          </ActionForm>
         </div>
         <p className="mt-2 text-sm text-zinc-500">
           Signing out everywhere ends every session and turns off notifications on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.

@@ -2,9 +2,12 @@
 
 import { useActionState } from "react";
 import { restoreTaskAction } from "@/app/actions";
+import { withConnectionError } from "@/lib/connection";
+
+const save = withConnectionError(restoreTaskAction);
 
 export function RestoreForm({ id, title }: { id: string; title: string }) {
-  const [state, action, pending] = useActionState(restoreTaskAction, undefined);
+  const [state, action, pending] = useActionState(save, undefined);
   return (
     <form action={action} className="contents">
       <input type="hidden" name="id" value={id} />
