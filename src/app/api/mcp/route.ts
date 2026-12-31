@@ -81,6 +81,13 @@ function tooMany(e: RateLimitError) {
   );
 }
 
+/** Older clients may send a list of messages in one request. */
+async function messagesIn(req: Request): Promise<number> {
+  if (req.method !== "POST") return 1;
+  const body: unknown = await req.clone().json().catch(() => null); // the handler answers what can't be read
+  return Array.isArray(body) ? Math.max(body.length, 1) : 1;
+}
+
 /** Same key check as the REST API, plus tokens from an OAuth sign-in. Cookies are never read here, so a browser session can't be borrowed. */
 async function mcp(req: Request): Promise<Response> {
   // A browser page on another site must not reach this endpoint (the spec's DNS rebinding rule).
@@ -94,7 +101,7 @@ async function mcp(req: Request): Promise<Response> {
   const actor = (await actorForApiKey(key)) ?? (await actorForAccessToken(key));
   if (!actor) return unauthorized(req, Boolean(key));
   try {
-    await countRequest(actor.id);
+    await countRequest(actor.id, await messagesIn(req));
   } catch (e) {
     if (e instanceof RateLimitError) return tooMany(e);
     throw e;

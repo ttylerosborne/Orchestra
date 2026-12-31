@@ -28,7 +28,6 @@ export {
   listTasks,
   listTasksPage,
   restoreTask,
-  shiftDate,
   suggestTasks,
   todayView,
   updateTask,
@@ -74,3 +73,4 @@ export { listErrors, logError } from "./error-log";
 export { getHealth } from "./health";
 export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";
+export { shiftDate } from "@/lib/dates";

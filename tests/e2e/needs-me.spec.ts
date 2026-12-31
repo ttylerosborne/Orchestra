@@ -160,6 +160,24 @@ test("a new question appears while the page is open, and a half-written answer s
   await expect(card(page, first).getByLabel("Your answer")).toHaveValue("Well, it");
 });
 
+test("every line of a question stays inside the quote in Tyler's answer", async ({ page, request }) => {
+  const agent = await createAgent(page, "Liner");
+  const task = await createTask(request, agent);
+  const start = unique("Paint it?");
+  const breaks = ["\r", "\r\n", "\n\n", "\r\r", "\u2028", "\u0085", "\v"];
+  const { id } = await ask(request, agent, { kind: "decide", question: [start, ...breaks.map((b, i) => `${b}line ${i}`)].join(""), about_type: "task", about_id: task.id });
+  await page.goto("/needs-me");
+  await card(page, start).getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(card(page, start)).toHaveCount(0);
+
+  const { body_md } = (await inbox(request, agent)).find((m: { message: { request_id: string } }) => m.message.request_id === id).message;
+  const lines: string[] = body_md.split(/[\n\r\v\u0085\u2028]/);
+  expect(lines[0]).toBe(`@${agent.handle} Yes`);
+  expect(lines[1]).toBe("");
+  expect(lines.slice(2).filter((l) => !l.startsWith("> "))).toEqual([]);
+  expect(lines.filter((l) => /^> line \d$/.test(l))).toHaveLength(breaks.length);
+});
+
 test("asking needs something that exists, isn't repeated, and stops at 20", async ({ page, request }) => {
   const agent = await createAgent(page, "Chatty Bot");
   const task = await createTask(request, agent);

@@ -256,6 +256,15 @@ test("an app that signed in shares its agent's limit of requests a minute, and k
   expect((await request.get("/api/v1/me", { headers: agent.headers })).status()).toBe(401);
   expect((await callTool(request, tokens.access_token, "get_inbox")).status()).toBe(200);
 
+  // A list of messages counts as that many requests here too.
+  await sql`update request_counts set count = ${REQUESTS_PER_MINUTE - 2}, started_at = now() where actor_id = (select id from actors where handle = ${agent.handle})`;
+  const ping = { jsonrpc: "2.0", method: "ping" };
+  const list = await request.post("/api/mcp", {
+    headers: { authorization: `Bearer ${tokens.access_token}`, accept: "application/json, text/event-stream" },
+    data: [1, 2, 3].map((id) => ({ ...ping, id })),
+  });
+  expect(list.status()).toBe(429);
+
   await sql`update request_counts set count = ${REQUESTS_PER_MINUTE}, started_at = now() where actor_id = (select id from actors where handle = ${agent.handle})`;
   const refused = await callTool(request, tokens.access_token, "get_inbox");
   expect(refused.status()).toBe(429);

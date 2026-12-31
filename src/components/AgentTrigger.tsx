@@ -2,6 +2,8 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { saveAgentTriggerAction, sendTestWebhookAction, setAgentPausedAction, webhookSecretAction, type TestResult } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
+import { withConnectionError } from "@/lib/connection";
 import type { TriggerMode } from "@/lib/schemas";
 
 const MODES: Record<TriggerMode, { label: string; help: string }> = {
@@ -10,15 +12,17 @@ const MODES: Record<TriggerMode, { label: string; help: string }> = {
   manual: { label: "Manual", help: "Nothing starts the agent. It reads its inbox when you run it." },
 };
 
+const saveTrigger = withConnectionError(saveAgentTriggerAction);
+
 const FAILED = "That didn't work. Try again.";
 
 export function PauseAgentButton({ id, paused }: { id: string; paused: boolean }) {
   return (
-    <form action={setAgentPausedAction}>
+    <ActionForm action={setAgentPausedAction}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="paused" value={String(!paused)} />
       <button className="btn-ghost">{paused ? "Resume" : "Pause"}</button>
-    </form>
+    </ActionForm>
   );
 }
 
@@ -103,7 +107,7 @@ function SendTest({ id, paused }: { id: string; paused: boolean }) {
 
 /** `saved` is what the database has. The secret and the test belong to that, not to what is being typed. */
 export function AgentTriggerForm({ id, handle, saved, paused }: { id: string; handle: string; saved: { mode: TriggerMode; url: string | null }; paused: boolean }) {
-  const [state, action, pending] = useActionState(saveAgentTriggerAction, undefined);
+  const [state, action, pending] = useActionState(saveTrigger, undefined);
   const [mode, setMode] = useState(saved.mode);
   const [url, setUrl] = useState(saved.url ?? "");
   const changed = mode !== saved.mode || (mode === "webhook" && url.trim() !== saved.url);
@@ -112,7 +116,7 @@ export function AgentTriggerForm({ id, handle, saved, paused }: { id: string; ha
       {/* Outside the form, because React resets a form after its action, which would put the choice back to the old one. */}
       <div role="radiogroup" aria-label={`How @${handle} gets triggered`} className="flex flex-wrap gap-4">
         {(Object.keys(MODES) as TriggerMode[]).map((m) => (
-          <label key={m} className="flex min-h-10 items-center gap-2 text-sm">
+          <label key={m} className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
             <input type="radio" name={`mode-${id}`} checked={mode === m} onChange={() => setMode(m)} />
             {MODES[m].label}
           </label>
