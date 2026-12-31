@@ -10,8 +10,8 @@ Everything runs on your Claude plan. Nothing here needs an API account or separa
 
 1. In Orchestra, open Settings. If there is no agent with the handle `claude`, add one (name Claude, handle `claude`).
 2. If it exists and you don't have its key, press "New key". The old key stops working right away, everywhere it was used.
-3. Save the key in your password manager. It is shown once, and parts 1 and 2 both use it.
-4. Open "Connect Claude with this key" under the key. It has the command and address for the next two parts.
+3. Save the key in your password manager. It is shown once, and part 1 uses it. Part 2 signs in with your Orchestra password instead.
+4. Open "Connect Claude with this key" under the key. It has the command for part 1 and the address for part 2.
 
 ## 1. Claude Code on the Mac
 
@@ -33,10 +33,13 @@ These share one list of connectors, so you do this once, in a browser.
 
 1. Open [claude.ai/customize/connectors](https://claude.ai/customize/connectors) and add a custom connector.
 2. Name it `Orchestra`. The address is `https://<your-app>/api/mcp`, with no slash at the end.
-3. For the sign-in, choose **API key**, paste the key, and send it as **Authorization: Bearer**. If the window has no API key choice, choose **No sign-in**, open **Request headers**, pick `authorization` and enter `Bearer `, a space, and the key.
-4. Add it. In a new chat, turn Orchestra on under the + button and ask: "List my Orchestra tasks due today."
+3. If the window asks about authentication, choose **Sign in now**, and **Register automatically** for the OAuth client.
+4. Add it and press Connect. Enter your Orchestra password if it asks, pick the agent `claude`, and press Connect again.
+5. In a new chat, turn Orchestra on under the + button and ask: "List my Orchestra tasks due today."
 
-You can't change the key of a connector later. Remove the connector and add it again.
+Settings shows the connection under the agent, with a Disconnect button. A new key doesn't affect it. After 90 days without use, connect it again.
+
+Some accounts can send a key instead: choose **No sign-in**, open **Request headers**, pick `authorization` and enter `Bearer `, a space, and the key. That can't be changed later, so after a new key you remove the connector and add it again.
 
 ## 3. Answer @claude in the feed
 
@@ -62,14 +65,14 @@ Connect it:
 
 - **The mention says failed.** Tap it for the reason. If the token, the address or the routine itself is the problem, Orchestra does not try again: fix it, then mention Claude again. Limits and outages are retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 8 hours.
 - **The mention stays on sent or seen.** The run started but didn't finish the job. In Settings, press "Open that run" under Claude. If it is waiting for permission to use an Orchestra tool, allow it there. After you fix the cause, mention Claude again.
-- **The run says the Orchestra tools are missing.** The connector isn't on the routine, or its key was replaced. Do part 2 again with a new key, then edit the routine and add the connector.
+- **The run says the Orchestra tools are missing.** The connector isn't on the routine, or it was disconnected. Do part 2 again, then edit the routine and add the connector.
 - **You pressed Pause just after mentioning Claude.** A run that was already starting sees the pause and stops, and resuming doesn't start it again. Mention Claude again.
 - **Stop it.** Press Pause next to Claude in Settings, or switch the routine off at claude.ai.
 
 ## Good to know
 
 - Each mention is one run, and each run uses your plan like a normal session does. Claude allows 30 starts an hour for one routine. If your plan's limit is reached, runs wait or fail until it resets. They only cost extra if you turned on usage credits.
-- Orchestra sends the routine only the ids of the mention, never its text. The routine reads the text from Orchestra with Claude's own key. So a leaked token can start a run, but can't tell it what to do.
+- Orchestra sends the routine only the ids of the mention, never its text. The routine reads the text from Orchestra with Claude's own sign-in. So a leaked token can start a run, but can't tell it what to do.
 - A routine can't tell that a start was repeated. If Claude's answer is slow and Orchestra tries again, only the first run to mark the mention seen works on it, and the other stops.
 - Routines are a preview at Anthropic, and this follows [their API](https://platform.claude.com/docs/en/api/claude-code/routines-fire) as of December 2026.
 - If the instructions in Settings change after an update, paste them into the routine again.

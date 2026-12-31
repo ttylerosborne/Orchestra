@@ -9,15 +9,17 @@ import { routineText, startRoutine } from "../routine-send";
 import { sendWebhook, type SendResult } from "../webhook-send";
 import { newWebhookSecret } from "../webhook-signature";
 import { NotFoundError, ValidationError } from "./errors";
+import { LIVE_CONNECTION } from "./oauth";
 import type { Actor } from "./types";
 import { deliverDueWebhooks } from "./webhooks";
 
-type Row = { has_key: boolean; handle: string; display_name: string; trigger_mode: TriggerMode; webhook_url: string | null; webhook_secret: string | null; routine_url: string | null; routine_token: string | null };
+type Row = { has_key: boolean; has_app: boolean; handle: string; display_name: string; trigger_mode: TriggerMode; webhook_url: string | null; webhook_secret: string | null; routine_url: string | null; routine_token: string | null };
 
 async function agentRow(sql: postgres.Sql | postgres.TransactionSql, id: string): Promise<Row> {
   const [row] = await sql<Row[]>`
     select handle, display_name, trigger_mode, webhook_url, webhook_secret, routine_url, routine_token,
-      active and exists (select 1 from api_keys k where k.actor_id = actors.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now())) as has_key
+      active and exists (select 1 from api_keys k where k.actor_id = actors.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now())) as has_key,
+      active and exists (select 1 from oauth_grants g where g.actor_id = actors.id and ${sql.unsafe(LIVE_CONNECTION)}) as has_app
     from actors where id = ${id} and kind = 'agent'`;
   if (!row) throw new NotFoundError("agent not found");
   return row;
@@ -65,7 +67,7 @@ export async function setAgentPaused(id: string, paused: boolean) {
 export async function sendTestTrigger(owner: Actor, id: string): Promise<SendResult & { ms: number }> {
   const agent = await agentRow(db(), id);
   if (agent.trigger_mode === "routine" && agent.routine_url && agent.routine_token) {
-    if (!agent.has_key) throw new ValidationError("This agent has no active key, so its routine isn't started. Make a new key first");
+    if (!agent.has_key && !agent.has_app) throw new ValidationError("This agent has no active key or connected app, so its routine isn't started. Connect Claude or make a new key first");
     const started = performance.now();
     const result = await startRoutine({ url: agent.routine_url, token: agent.routine_token }, routineText("test"));
     return { ...result, ms: Math.round(performance.now() - started) };

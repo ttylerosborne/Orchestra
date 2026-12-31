@@ -2,6 +2,7 @@
 import { db, tx } from "../db";
 import { issuedAfter, readSession } from "../session";
 import { isDeviceSignedIn } from "./devices";
+import { cancelWaitingApprovals } from "./oauth";
 
 const CUTOFF = "sessions_cutoff";
 
@@ -24,8 +25,7 @@ export async function signOutEverywhere(now = Date.now()) {
     await sql`
       insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
-    // A connection shows in Settings only once the app picks up its code, so one that is still on its way would slip by unseen.
-    await sql`update oauth_grants set revoked_at = now() where code_used_at is null and revoked_at is null`;
+    await cancelWaitingApprovals(sql);
     await sql`update owner_devices set revoked_at = now() where revoked_at is null`;
     await sql`update push_devices set removed_at = coalesce(removed_at, now()), gone = false where removed_at is null or gone`;
   });

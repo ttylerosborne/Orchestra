@@ -39,6 +39,13 @@ export async function approveApp(input: { agentId: string; clientId: string; red
   return code;
 }
 
+/**
+ * For when a session is ended because someone else may have it. A connection shows in Settings only once the app
+ * picks up its code, so one that is still on its way would slip by unseen.
+ */
+export const cancelWaitingApprovals = (sql: postgres.TransactionSql) =>
+  sql`update oauth_grants set revoked_at = now() where code_used_at is null and revoked_at is null`;
+
 async function issueTokens(sql: postgres.TransactionSql, grantId: string, parentId: string | null = null): Promise<TokenPair> {
   const pair = { access_token: secret("oat"), refresh_token: secret("ort") };
   await sql`delete from oauth_tokens where grant_id = ${grantId} and expires_at < now()`;

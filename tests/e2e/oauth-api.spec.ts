@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/client";
 import postgres from "postgres";
-import { TEST_DB } from "../../playwright.config";
+import { TEST_DB, TEST_PASSWORD } from "../../playwright.config";
 import { REQUESTS_PER_MINUTE } from "../../src/lib/repo/request-limit";
 import { signOutEverywhere } from "../../src/lib/repo/sessions";
 import { createAgent, unique } from "./helpers";
@@ -272,6 +272,19 @@ test("an app that signed in shares its agent's limit of requests a minute, and k
   const refused = await callTool(request, tokens.access_token, "get_inbox");
   expect(refused.status()).toBe(429);
   expect(Number(refused.headers()["retry-after"])).toBeGreaterThan(0);
+});
+
+test("revoking one of Tyler's devices cancels an approval that may have been made on it", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "Lost Phone");
+  const start = startSignIn(baseURL!);
+  const { code } = await approve(page, start.url, agent.handle);
+  const signedIn = await request.post("/api/device", { data: { password: TEST_PASSWORD, name: unique("Lost iPhone") } });
+  const { device } = (await signedIn.json()) as { device: { name: string } };
+  await page.goto("/settings");
+  await page.getByRole("button", { name: `Revoke ${device.name}` }).click();
+  await expect(page.getByTestId("owner-device").filter({ hasText: device.name })).toHaveCount(0);
+  const late = await token(request, { grant_type: "authorization_code", client_id: "claude", redirect_uri: CLAUDE, code, code_verifier: start.verifier });
+  expect(await late.json()).toMatchObject({ error: "invalid_grant" });
 });
 
 test("signing out everywhere cancels an approval the app hasn't picked up, and leaves connected apps alone", async ({ page, request, baseURL }) => {
