@@ -15,7 +15,7 @@ export default async function ErrorsPage({ searchParams }: { searchParams: Promi
   });
   return (
     <div>
-      <Link href="/settings" className="inline-block py-2 text-sm text-zinc-500 underline">
+      <Link href="/settings" className="tap text-sm text-zinc-500 underline mouse:inline-block mouse:py-2">
         Settings
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Recent errors</h1>

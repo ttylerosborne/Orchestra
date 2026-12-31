@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { SearchItem, SearchView } from "@/app/(app)/search/view";
 import { ActorName } from "@/components/ActorName";
-import { SEARCH_TYPES, STATUS_LABEL, type SearchType } from "@/lib/schemas";
+import { SEARCH_TYPES, STATUS_LABEL, type SearchType } from "@/lib/choices";
 import { addRecent, RECENT_KEY, readRecent } from "@/lib/recent-searches";
 import { splitSnippet } from "@/lib/search";
 
@@ -196,7 +196,7 @@ export function SearchScreen({ start, initial }: { start: State; initial: Search
             type="button"
             aria-pressed={state.type === f}
             onClick={() => change({ ...state, type: f })}
-            className={`rounded-full border px-3 py-1.5 text-sm ${
+            className={`rounded-full border px-3 py-1.5 text-sm touch:min-h-11 touch:min-w-11 ${
               state.type === f
                 ? "border-indigo-600 bg-indigo-600 text-white"
                 : "border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -207,7 +207,7 @@ export function SearchScreen({ start, initial }: { start: State; initial: Search
           </button>
         ))}
       </div>
-      <label className="mt-3 flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+      <label className="mt-3 flex items-center gap-2 text-sm touch:min-h-11 text-zinc-600 dark:text-zinc-400">
         <input type="checkbox" checked={state.everything} onChange={(e) => change({ ...state, everything: e.target.checked })} className="size-4" />
         Include done tasks and archived lists
       </label>
@@ -215,7 +215,7 @@ export function SearchScreen({ start, initial }: { start: State; initial: Search
       {failed && (
         <p role="alert" className="mt-6 text-sm text-red-600 dark:text-red-400">
           Search didn&apos;t load.{" "}
-          <button type="button" className="underline" onClick={() => change(state)}>
+          <button type="button" className="tap underline" onClick={() => change(state)}>
             Try again
           </button>
         </p>
@@ -226,7 +226,7 @@ export function SearchScreen({ start, initial }: { start: State; initial: Search
           <div className="flex items-center justify-between">
             <h2 className="section-title">Recent searches</h2>
             {recent.length > 0 && (
-              <button type="button" className="text-xs text-zinc-500 underline" onClick={() => saveRecent([])}>
+              <button type="button" className="tap text-xs text-zinc-500 underline" onClick={() => saveRecent([])}>
                 Clear
               </button>
             )}

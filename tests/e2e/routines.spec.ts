@@ -117,6 +117,9 @@ test("Tyler starts a test run, and it posts nothing", async ({ page }) => {
   await row.getByRole("button", { name: "Start a test run" }).click();
   await expect(row.getByText(/^It worked: the run started in /)).toBeVisible();
   await expect(row.getByRole("link", { name: "Open the run" })).toHaveAttribute("href", RUN);
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+    for (const target of [row.getByRole("link", { name: "Open the run" }), row.getByText("Instructions for the routine")])
+      expect((await target.boundingBox())!.height, "big enough to tap").toBeGreaterThanOrEqual(43.9);
   expect(JSON.parse(claude.received[0].body).text).toMatch(/^test: true/);
   expect(await mentionOf(agent.handle)).toBeUndefined();
 
@@ -166,16 +169,21 @@ test("replacing a key gives a command that replaces the connection too", async (
   await expect(row.getByTestId("claude-code-command")).toHaveText(/^claude mcp remove --scope user orchestra; claude mcp add /);
 });
 
-test.describe("before the page's code has loaded", () => {
-  test.use({ javaScriptEnabled: false });
-  test("a new key still shows", async ({ page }) => {
-    const handle = `nojs${Date.now().toString(36)}`;
-    await page.goto("/settings");
-    await page.getByLabel("Agent name").fill("Claude");
-    await page.getByLabel("Agent handle").fill(handle);
-    await page.getByRole("button", { name: "Add agent" }).click();
-    await expect(page.getByTestId("new-api-key")).toHaveText(new RegExp(`^orc_${handle}_`));
+test("a new key still shows when the form is sent before the page's code has loaded", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await held;
+    await route.continue();
   });
+  const handle = `early${Date.now().toString(36)}`;
+  await page.goto("/settings", { waitUntil: "commit" });
+  await page.getByLabel("Agent name").fill("Claude");
+  await page.getByLabel("Agent handle").fill(handle);
+  await page.getByRole("button", { name: "Add agent" }).click();
+  await expect(page.getByTestId("new-api-key")).toHaveCount(0);
+  release();
+  await expect(page.getByTestId("new-api-key")).toHaveText(new RegExp(`^orc_${handle}_`));
 });
 
 test("a new key comes with the command that connects Claude Code", async ({ page, baseURL }) => {

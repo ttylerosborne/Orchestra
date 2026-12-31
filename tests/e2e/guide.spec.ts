@@ -131,6 +131,12 @@ test("an agent can't change or delete the guide in any way, and is told what to 
   expect(files.map((f: { id: string }) => f.id)).toEqual([pinned.id]);
   await sqlRun((sql) => sql`update attachments set deleted_at = now() where id = ${pinned.id}`);
 
+  // Nor bring back a deleted doc that would pass for it.
+  await sqlRun((sql) => sql`update docs set deleted_at = now(), title = ${before.title} where id = ${other.id}`);
+  const restored = await request.post(`/api/v1/docs/${other.id}/restore`, { headers });
+  expect(restored.status()).toBe(400);
+  expect((await restored.json()).error.message).toContain("guide for agents");
+
   const deleted = await request.delete(`/api/v1/docs/${number}`, { headers });
   expect(deleted.status()).toBe(400);
   expect((await deleted.json()).error.message).toContain("can't be deleted");

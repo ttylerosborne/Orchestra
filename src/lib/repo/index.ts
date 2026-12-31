@@ -9,6 +9,7 @@ export { sessionsCutoff, signOutEverywhere } from "./sessions";
 export { countRequest, REQUESTS_PER_MINUTE } from "./request-limit";
 export { createList, getList, listLists, listListsPage, updateList } from "./lists";
 export {
+  countTasks,
   createTask,
   deleteTask,
   getTask,
@@ -16,7 +17,6 @@ export {
   listTasks,
   listTasksPage,
   restoreTask,
-  shiftDate,
   suggestTasks,
   todayView,
   updateTask,
@@ -26,18 +26,21 @@ export { answerRequest, createRequest, getRequest, listRequests, listRequestsAbo
 export { addComment, listComments, listCommentsPage } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
 export { getWebhookSecret, rotateWebhookSecret, sendTestTrigger, setAgentPaused, setAgentTrigger } from "./agent-triggers";
-export { agentsPaused, setAgentLimits, setAgentsPaused } from "./guards";
+export { REQUESTS_PER_HOUR, agentsPaused, setAgentLimits, setAgentsPaused } from "./guards";
 export { deliverDueWebhooks, isCronKey } from "./webhooks";
 export {
   addPushDevice,
   getNotificationSettings,
   listPushDevices,
   pushPublicKey,
+  pushState,
   removePushDevice,
+  renewPushDevice,
   saveNotificationSettings,
   sendDueNotifications,
   sendTestNotification,
   type PushDevice,
+  type PushState,
 } from "./notifications";
 export { attachmentIds, deleteFile, fileDownloadUrl, finishUpload, getFile, listFiles, listFilesPage, removeUnfinishedUploads, startUpload, uploadFile } from "./files";
 export {
@@ -62,3 +65,4 @@ export { listErrors, logError } from "./error-log";
 export { getHealth } from "./health";
 export { listActivity, listActivityPage } from "./activity";
 export { listChanges } from "./changes";
+export { shiftDate } from "@/lib/dates";

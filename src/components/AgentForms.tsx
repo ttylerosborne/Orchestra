@@ -1,14 +1,18 @@
 "use client";
 
-import { useActionState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useSyncExternalStore } from "react";
 import { CopyButton } from "@/components/CopyButton";
 import { createAgentAction, rotateAgentKeyAction } from "@/app/actions";
+import { withConnectionError } from "@/lib/connection";
+
+const create = withConnectionError(createAgentAction);
+const rotate = withConnectionError(rotateAgentKeyAction);
 
 const never = () => () => {};
 
 /** `replaced` is true when the agent had a key before. Claude Code won't overwrite a server it already has. */
 function KeyReveal({ handle, apiKey, replaced = false }: { handle: string; apiKey: string; replaced?: boolean }) {
-  // A form sent before the page's code has loaded is answered by the server, which has no window. The key must show even then.
+  // The server renders this file too, and it has no window.
   const origin = useSyncExternalStore(never, () => window.location.origin, () => "https://<this site>");
   const mcp = `${origin}/api/mcp`;
   const command = `${replaced ? "claude mcp remove --scope user orchestra; " : ""}claude mcp add --transport http --scope user orchestra ${mcp} --header "Authorization: Bearer ${apiKey}"`;
@@ -22,7 +26,7 @@ function KeyReveal({ handle, apiKey, replaced = false }: { handle: string; apiKe
         <CopyButton text={apiKey} label="Copy" />
       </div>
       <details className="mt-2">
-        <summary className="cursor-pointer py-2">Connect Claude with this key</summary>
+        <summary className="cursor-pointer py-2 touch:py-3">Connect Claude with this key</summary>
         <p>Claude Code: run this in Terminal, once.</p>
         <div className="mt-1 flex gap-2">
           <code data-testid="claude-code-command" className="flex-1 break-all rounded bg-white px-2 py-1 font-mono text-xs dark:bg-zinc-900">
@@ -44,10 +48,20 @@ function KeyReveal({ handle, apiKey, replaced = false }: { handle: string; apiKe
 }
 
 export function CreateAgentForm() {
-  const [state, action, pending] = useActionState(createAgentAction, undefined);
+  const [state, action, pending] = useActionState(create, undefined);
   return (
     <div>
-      <form action={action} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+      {/* A new key means it worked, and starts the form over. */}
+      <form
+        key={state?.key}
+        action={action}
+        onSubmit={(e) => {
+          // React empties a form after its action, also when that failed. This way what was typed stays.
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          startTransition(() => action(fd));
+        }}
+        className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <input name="display_name" required placeholder="Name (e.g. Claude)" aria-label="Agent name" className="input" />
         <input name="handle" required placeholder="Handle (e.g. claude)" aria-label="Agent handle" className="input" autoCapitalize="none" />
         <button className="btn-primary" disabled={pending}>
@@ -61,7 +75,7 @@ export function CreateAgentForm() {
 }
 
 export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
-  const [state, action, pending] = useActionState(rotateAgentKeyAction, undefined);
+  const [state, action, pending] = useActionState(rotate, undefined);
   return (
     <div>
       <form action={action}>
@@ -71,6 +85,7 @@ export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
           New key
         </button>
       </form>
+      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       {state?.key && <KeyReveal handle={handle} apiKey={state.key} replaced />}
     </div>
   );

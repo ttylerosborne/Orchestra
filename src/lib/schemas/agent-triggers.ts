@@ -1,21 +1,14 @@
 import { z } from "zod";
+import { isSendableUrl } from "../public-url";
 
 export const TRIGGER_MODES = ["webhook", "routine", "poll", "manual"] as const;
 export type TriggerMode = (typeof TRIGGER_MODES)[number];
 
-/** https, or http on this computer for trying out a receiver. fetch refuses a user name or password in a URL. */
-function isWebhookUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const { protocol, hostname, username, password } = new URL(value);
-  if (username || password) return false;
-  return protocol === "https:" || (protocol === "http:" && ["localhost", "127.0.0.1"].includes(hostname));
-}
-
-const webhookUrl = z.string().trim().max(2000, "That address is too long").refine(isWebhookUrl, "Enter an address that starts with https://, without a user name or password");
+const webhookUrl = z.string().trim().max(2000, "That address is too long").refine(isSendableUrl, "Enter an address that starts with https://, without a user name or password");
 
 /** The address Claude shows for a routine's API trigger. This computer is allowed too, for the tests. */
 function isRoutineUrl(value: string): boolean {
-  if (!isWebhookUrl(value)) return false;
+  if (!isSendableUrl(value)) return false;
   const { protocol, host, pathname, search, hash } = new URL(value);
   return (protocol === "http:" || host === "api.anthropic.com") && /^\/v1\/claude_code\/routines\/[\w-]+\/fire$/.test(pathname) && !search && !hash;
 }

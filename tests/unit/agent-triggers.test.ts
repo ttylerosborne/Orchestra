@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentTriggerSchema } from "@/lib/schemas";
 
 const accepts = (webhook_url: string | undefined) => agentTriggerSchema.safeParse({ trigger_mode: "webhook", webhook_url }).success;
@@ -40,6 +40,19 @@ describe("agentTriggerSchema", () => {
 
   it.each(["orc_claude_abcdefghijklmnop", "sk-ant-short", "sk-ant-oat01-with a space", "sk-ant-oat01-line\nbreak12345"])("refuses the token %j", (token) => {
     expect(routine(FIRE, token)).toBe(false);
+  });
+
+  describe("on the live site", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("takes https only, also for this computer", () => {
+      vi.stubEnv("NODE_ENV", "production");
+      expect(accepts("https://example.com/hook")).toBe(true);
+      expect(accepts("http://localhost:4000/hook")).toBe(false);
+      expect(accepts("http://127.0.0.1:4000")).toBe(false);
+      expect(routine(FIRE)).toBe(true);
+      expect(routine("http://localhost:4000/v1/claude_code/routines/trig_01ABC/fire")).toBe(false);
+    });
   });
 
   it("needs no address for poll and manual", () => {

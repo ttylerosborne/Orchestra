@@ -187,8 +187,8 @@ export type TaskFilter = {
   priorities?: PriorityFilter[];
   due?: DueFilter;
   dueOnOrBefore?: string;
-  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. */
-  sort?: "priority" | "manual";
+  /** "priority" (the default) puts urgent and soon-due first. "manual" is the order Tyler dragged tasks into. "finished" puts the last completed first. */
+  sort?: "priority" | "manual" | "finished";
   q?: string;
   limit?: number;
   cursor?: string;

@@ -2,7 +2,9 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { saveAgentTriggerAction, sendTestTriggerAction, setAgentPausedAction, webhookSecretAction, type TestResult } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
+import { withConnectionError } from "@/lib/connection";
 import { routinePrompt } from "@/lib/routine-prompt";
 import type { TriggerMode } from "@/lib/schemas";
 
@@ -13,15 +15,17 @@ const MODES: Record<TriggerMode, { label: string; help: string }> = {
   manual: { label: "Manual", help: "Nothing starts the agent. It reads its inbox when you run it." },
 };
 
+const saveTrigger = withConnectionError(saveAgentTriggerAction);
+
 const FAILED = "That didn't work. Try again.";
 
 export function PauseAgentButton({ id, paused }: { id: string; paused: boolean }) {
   return (
-    <form action={setAgentPausedAction}>
+    <ActionForm action={setAgentPausedAction}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="paused" value={String(!paused)} />
       <button className="btn-ghost">{paused ? "Resume" : "Pause"}</button>
-    </form>
+    </ActionForm>
   );
 }
 
@@ -81,7 +85,7 @@ function RoutineSetup({ handle }: { handle: string }) {
   const prompt = routinePrompt(handle);
   return (
     <details className="text-sm">
-      <summary className="cursor-pointer py-2">Instructions for the routine</summary>
+      <summary className="cursor-pointer py-2 touch:py-3">Instructions for the routine</summary>
       <p className="text-zinc-500">
         Make a routine at{" "}
         <a href="https://claude.ai/code/routines" target="_blank" rel="noreferrer" className="underline">
@@ -125,7 +129,7 @@ function SendTest({ id, paused, routine }: { id: string; paused: boolean; routin
         </p>
       )}
       {result && "ok" in result && result.run_url && (
-        <a href={result.run_url} target="_blank" rel="noreferrer" className="underline">
+        <a href={result.run_url} target="_blank" rel="noreferrer" className="btn-ghost underline">
           Open the run
         </a>
       )}
@@ -138,7 +142,7 @@ function SendTest({ id, paused, routine }: { id: string; paused: boolean; routin
 export function AgentTriggerForm({ id, handle, saved, paused }: { id: string; handle: string; saved: { mode: TriggerMode; url: string | null; routineUrl: string | null; hasToken: boolean }; paused: boolean }) {
   const [token, setToken] = useState("");
   const [state, action, pending] = useActionState(async (prev: { error?: string } | undefined, fd: FormData) => {
-    const result = await saveAgentTriggerAction(prev, fd);
+    const result = await saveTrigger(prev, fd);
     if (!result.error) setToken(""); // saved, and never shown again
     return result;
   }, undefined);
@@ -152,7 +156,7 @@ export function AgentTriggerForm({ id, handle, saved, paused }: { id: string; ha
       {/* Outside the form, because React resets a form after its action, which would put the choice back to the old one. */}
       <div role="radiogroup" aria-label={`How @${handle} gets triggered`} className="flex flex-wrap gap-4">
         {(Object.keys(MODES) as TriggerMode[]).map((m) => (
-          <label key={m} className="flex min-h-10 items-center gap-2 text-sm">
+          <label key={m} className="flex min-h-11 min-w-11 items-center gap-2 text-sm">
             <input type="radio" name={`mode-${id}`} checked={mode === m} onChange={() => setMode(m)} />
             {MODES[m].label}
           </label>
