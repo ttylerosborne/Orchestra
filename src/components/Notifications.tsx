@@ -3,9 +3,10 @@
 import { useEffect, useState, useTransition } from "react";
 import { logout, removePushDeviceAction, saveNotificationSettingsAction, sendTestNotificationAction } from "@/app/actions";
 import { ActionForm } from "@/components/ActionForm";
+import { NOTIFY_EVENTS, type NotifyEvent } from "@/lib/choices";
 import { askServer, FAILED, OFFLINE_NOT_SAVED, Problem, whyFailed } from "@/lib/connection";
 import { canPush, forgetHere, PUSH_CHANGED, registerWorker, turnOffHere, turnOnHere } from "@/lib/push-browser";
-import { NOTIFY_EVENTS, type NotificationSettings, type NotifyEvent } from "@/lib/schemas";
+import type { NotificationSettings } from "@/lib/schemas";
 
 const EVENTS: Record<NotifyEvent, string> = {
   request: "An agent asks me something",

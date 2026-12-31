@@ -7,23 +7,26 @@ export function AutoSubmitSelect(props: ComponentProps<"select">) {
   return <select {...props} onChange={(e) => e.currentTarget.form?.requestSubmit()} />;
 }
 
-/** A text input that saves on blur or Enter, only when the value changed. */
-export function AutoSubmitText({ defaultValue, ...props }: ComponentProps<"input"> & { defaultValue: string }) {
+/** The title of a page, edited in place. It saves on blur or Enter, only when it changed, and VoiceOver finds it as the page's heading. */
+export function AutoSubmitText({ defaultValue, className = "", ...props }: ComponentProps<"input"> & { defaultValue: string }) {
   return (
-    <input
-      {...props}
-      defaultValue={defaultValue}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-      onBlur={(e) => {
-        const v = e.currentTarget.value.trim();
-        if (!v) e.currentTarget.value = defaultValue;
-        else if (v !== defaultValue) e.currentTarget.form?.requestSubmit();
-      }}
-    />
+    <h1>
+      <input
+        {...props}
+        className={`font-sans ${className}`}
+        defaultValue={defaultValue}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={(e) => {
+          const v = e.currentTarget.value.trim();
+          if (!v) e.currentTarget.value = defaultValue;
+          else if (v !== defaultValue) e.currentTarget.form?.requestSubmit();
+        }}
+      />
+    </h1>
   );
 }

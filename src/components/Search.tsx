@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { SearchItem, SearchView } from "@/app/(app)/search/view";
 import { ActorName } from "@/components/ActorName";
-import { SEARCH_TYPES, STATUS_LABEL, type SearchType } from "@/lib/schemas";
+import { SEARCH_TYPES, STATUS_LABEL, type SearchType } from "@/lib/choices";
 import { addRecent, RECENT_KEY, readRecent } from "@/lib/recent-searches";
 import { splitSnippet } from "@/lib/search";
 

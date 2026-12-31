@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { NOTIFY_EVENTS } from "../choices";
 import { isSendableUrl } from "../public-url";
 
-export const NOTIFY_EVENTS = ["request", "reply", "mention", "failed"] as const;
-export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
+export { NOTIFY_EVENTS, type NotifyEvent } from "../choices";
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time for both ends of the quiet hours");
 

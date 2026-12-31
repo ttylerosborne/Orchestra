@@ -37,8 +37,9 @@ jobs:
       fail-fast: false # one failing part should not hide what the others find
       matrix:
         include:
-          - { project: desktop-chromium, shard: 1/2, browsers: chromium }
-          - { project: desktop-chromium, shard: 2/2, browsers: chromium }
+          - { project: desktop-chromium, shard: 1/3, browsers: chromium }
+          - { project: desktop-chromium, shard: 2/3, browsers: chromium }
+          - { project: desktop-chromium, shard: 3/3, browsers: chromium }
           # The sign-in setup runs in Chromium, so the iPhone parts need both browsers. WebKit also needs
           # system libraries, and Ubuntu's server can take 10 minutes to send them. Chromium's are already
           # on GitHub's machines, so the desktop parts skip that download.

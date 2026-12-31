@@ -1,17 +1,10 @@
 import { z } from "zod";
+import { STATUSES } from "../choices";
 import { paging } from "./paging";
 
-export const STATUSES = ["todo", "doing", "waiting", "done"] as const;
+export { STATUS_LABEL, STATUSES, type Status } from "../choices";
 export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
-export type Status = (typeof STATUSES)[number];
 export type Priority = (typeof PRIORITIES)[number];
-
-export const STATUS_LABEL: Record<Status, string> = {
-  todo: "To do",
-  doing: "Doing",
-  waiting: "Waiting",
-  done: "Done",
-};
 
 // Filters for task lists, shared by the list screen's URL and GET /api/v1/tasks.
 // "week" is today through Sunday. "overdue" never includes done tasks.
@@ -36,7 +29,7 @@ export const taskQuerySchema = z.object({
   status: csv(STATUSES).optional().describe(`One or more of ${STATUSES.join(", ")}, comma separated`),
   priority: csv(PRIORITY_FILTERS).optional().describe(`One or more of ${PRIORITY_FILTERS.join(", ")}, comma separated. none means no priority`),
   due: z.enum(DUE_FILTERS).optional().describe("week is today through Sunday. overdue leaves out done tasks. none means no due date"),
-  sort: z.enum(["priority", "manual"]).optional().describe("priority if left out. manual is the order tasks were dragged into"),
+  sort: z.enum(["priority", "manual", "finished"]).optional().describe("priority if left out. manual is the order tasks were dragged into. finished puts the last completed first, and tasks that aren't done at the end"),
   deleted: z.enum(["true", "false"]).optional().describe("true finds only deleted tasks, last deleted first, and ignores sort"),
   due_before: dateStr.optional().describe("Due on or before this date"),
   q: z.string().max(200).optional().describe("Full-text search"),

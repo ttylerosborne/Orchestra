@@ -8,7 +8,7 @@ import "./globals.css";
 
 const body = DM_Sans({ variable: "--font-body", subsets: ["latin"] });
 const display = Bricolage_Grotesque({ variable: "--font-display-face", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false }); // few pages show code, so it loads when one does
 
 export const metadata: Metadata = {
   title: { default: "Orchestra", template: "%s · Orchestra" },

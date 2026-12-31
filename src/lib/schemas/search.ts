@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { SEARCH_TYPES } from "../choices";
 import { STATUSES } from "./tasks";
 
-export const SEARCH_TYPES = ["task", "doc", "comment", "message"] as const;
-export type SearchType = (typeof SEARCH_TYPES)[number];
+export { SEARCH_TYPES, type SearchType } from "../choices";
 
 const csv = <T extends readonly [string, ...string[]]>(values: T) =>
   z
