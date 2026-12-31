@@ -95,7 +95,7 @@ test("pulling down does not throw away notes that are being typed", async ({ pag
   await addTask(page, "With notes");
   await openTask(page, "With notes");
   await page.getByLabel("Notes", { exact: true }).fill("Half a thought");
-  await drag(page.getByRole("heading", { name: "Notes" }), 0, 200);
+  await drag(page.getByRole("heading", { name: "Notes", exact: true }), 0, 200);
   await expect(page.getByRole("alert").filter({ hasText: "Save what you're writing first" })).toBeVisible();
   await expect(page.getByLabel("Notes", { exact: true })).toHaveValue("Half a thought");
 });
