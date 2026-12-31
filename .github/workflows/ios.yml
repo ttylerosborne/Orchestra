@@ -1,0 +1,105 @@
+name: iPhone app
+
+# Builds the app in ios/ and runs it in an iPhone simulator against a real Orchestra server on the same machine.
+# Nothing is signed or sent to Apple. Macs are free here only while the repository is public, and use up a private
+# one's free minutes ten times as fast, so the job stops itself if that changes.
+on:
+  pull_request:
+    paths:
+      - ios/**
+      - src/app/api/device/**
+      - src/app/login/**
+      - src/lib/session.ts
+      - src/lib/auth.ts
+      - src/proxy.ts
+      - .github/workflows/ios.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    if: ${{ !github.event.repository.private }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/orchestra_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ios/package-lock.json
+      - run: npm ci
+      - name: Start Postgres
+        run: |
+          brew install --quiet postgresql@17
+          PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+          initdb --username=postgres --auth=trust --locale=C --encoding=UTF8 "$RUNNER_TEMP/db"
+          pg_ctl -D "$RUNNER_TEMP/db" -l "$RUNNER_TEMP/db.log" -w start
+          createdb --username=postgres --host=localhost orchestra_test
+      - run: node scripts/migrate.mjs
+      - run: npx next build
+      # The same settings as playwright.config.ts. The password is only for this throwaway server.
+      - name: Start Orchestra
+        env:
+          ORCHESTRA_PASSWORD: e2e-password
+          SESSION_SECRET: e2e-session-secret
+          OWNER_NAME: Tyler
+          E2E: "1"
+          LOCAL_FILES_DIR: test-results/files
+        run: |
+          nohup npx next start -p 3100 > "$RUNNER_TEMP/web.log" 2>&1 &
+          nohup node ios/scripts/test-proxy.mjs 3200 3100 > "$RUNNER_TEMP/proxy.log" 2>&1 &
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3200/login
+
+      - run: npm ci
+        working-directory: ios
+      - run: npm run sync
+        working-directory: ios
+        env:
+          ORCHESTRA_URL: http://localhost:3200
+      - name: Pick an iPhone
+        run: |
+          id=$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$id"
+          xcrun simctl bootstatus "$id" -b
+      - name: Test in the simulator
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild test -project App.xcodeproj -scheme App -destination "id=$SIMULATOR" \
+            -derivedDataPath ../build -resultBundlePath ../build/tests.xcresult -parallel-testing-enabled NO \
+            | grep -E --line-buffered 'error:|warning: .*App/App|Test Case|Executed|\*\* '
+      - name: Collect the screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path ios/build/screenshots || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: iphone-app
+          path: |
+            ios/build/screenshots
+            ${{ runner.temp }}/*.log
+          retention-days: 7
+
+      # What a phone gets: a release build for a real iPhone and the live site, without a signature.
+      - run: npm run sync
+        if: always()
+        working-directory: ios
+      - name: Build for a real iPhone
+        if: always()
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild build -project App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS \
+            -derivedDataPath ../build CODE_SIGNING_ALLOWED=NO | grep -E 'error:|\*\* '

@@ -110,6 +110,7 @@ Every pull request gets an independent review before Tyler is asked to merge it.
 | ClickUp import (`npm run import:clickup`): reading the backup, converting, deciding, and writing | `scripts/import`, `src/lib/repo/import.ts`, rules in `docs/import/mapping.md` |
 | Migrations and their runner | `db/migrations`, `scripts/migrate.mjs` |
 | Tests | `tests/unit`, `tests/e2e` |
+| iPhone app (Capacitor), a package of its own, with its own tests | `ios`, explained in `ios/README.md`, run by `.github/workflows/ios.yml` |
 
 ## Running it
 
