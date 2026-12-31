@@ -9,7 +9,7 @@ struct WebScreen: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: WebScreenController, context: Context) {}
 }
 
-final class WebScreenController: CAPBridgeViewController, WebPage {
+final class WebScreenController: CAPBridgeViewController, WebScreenPage {
     private let model: AppModel
     private var navigation: NavigationDelegate?
     private var watching: [NSKeyValueObservation] = []

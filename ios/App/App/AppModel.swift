@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 /// The web view, as far as the model needs to know it.
-@MainActor protocol WebPage: AnyObject {
+@MainActor protocol WebScreenPage: AnyObject {
     func load(_ url: URL)
 }
 
@@ -52,7 +52,7 @@ struct LiveWebData: WebData {
     @Published var webIsDark = false
 
     let site: Site
-    weak var web: WebPage?
+    weak var web: WebScreenPage?
 
     private let api: DeviceAPI
     private let tokens: TokenStore

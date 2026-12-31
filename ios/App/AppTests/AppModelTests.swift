@@ -39,7 +39,7 @@ private final class FakeUnlocker: Unlocker {
     func clear() async { cookie = nil }
 }
 
-@MainActor private final class FakePage: WebPage {
+@MainActor private final class FakePage: WebScreenPage {
     var loaded: [URL] = []
     func load(_ url: URL) { loaded.append(url) }
 }
