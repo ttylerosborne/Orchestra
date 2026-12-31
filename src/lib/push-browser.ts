@@ -121,7 +121,10 @@ export async function keepOn(): Promise<"on" | "off" | "ask"> {
     const subscription = await currentSubscription();
     const id = localStorage.getItem(KEPT);
     if (!id && !subscription) return "off";
+    const turnedOff = localStorage.getItem(TURNED_OFF);
     const { device, publicKey } = await ask<PushState>("/push/state", { id, address: subscription?.endpoint ?? null });
+    // Turned off or signed out while this was on its way. The answer is old, and keeping the id would turn it on again later.
+    if (localStorage.getItem(TURNED_OFF) !== turnedOff) return "off";
     if (!device || device.state === "off") {
       localStorage.removeItem(KEPT);
       return "off";

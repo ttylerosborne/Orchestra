@@ -507,6 +507,43 @@ test("signing out never waits for a check that is stuck", async ({ browser }) =>
 
 const dropAll = (page: Page) => page.evaluate(() => ["test-push", "test-push-permission"].forEach((key) => localStorage.removeItem(key)));
 
+test("a slow check that ends after signing out doesn't bring notifications back", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await fakePush(page, (await pushService(201)).subscription);
+  await page.goto("/login?next=/settings");
+  await page.getByLabel("Password").fill(TEST_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await turnOn(page).click();
+  await expect(page.getByTestId("push-device")).toHaveCount(1);
+  // On the next open, the check's answer waits until it is let go, and the first server action never arrives.
+  await page.addInitScript(() => {
+    const w = window as typeof window & { letGo?: () => void; checked?: boolean };
+    const real = window.fetch;
+    let refused = false;
+    window.fetch = async (...request) => {
+      if (String(request[0]).endsWith("/push/state")) {
+        const answer = await real(...request);
+        await new Promise<void>((go) => (w.letGo = go));
+        setTimeout(() => (w.checked = true), 200);
+        return answer;
+      }
+      if (request[1]?.method !== "POST" || refused) return real(...request);
+      refused = true;
+      throw new TypeError("offline");
+    };
+  });
+  await page.goto("/settings");
+  const waiting = () => page.evaluate(() => typeof (window as { letGo?: unknown }).letGo);
+  await expect.poll(waiting).toBe("function");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.evaluate(() => (window as { letGo?: () => void }).letGo?.());
+  await page.waitForFunction(() => (window as { checked?: boolean }).checked);
+  expect(await page.evaluate(() => localStorage.getItem("push-device"))).toBeNull();
+  await context.close();
+});
+
 test("a browser that dropped its address and the permission shows one line, and a tap turns it on again", async ({ page }) => {
   const [old, renewed] = [await pushService(201), await pushService(201)];
   await fakePush(page, old.subscription, "granted", renewed.subscription);
