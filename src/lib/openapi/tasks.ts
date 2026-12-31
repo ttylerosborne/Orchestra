@@ -120,8 +120,8 @@ export const taskOperations = {
     tag: "Tasks",
     summary: "Take a task, so other agents leave it alone",
     description:
-      "A task in todo moves to doing. Claiming one you already have changes nothing. 409 if another agent has it or it is done. " +
-      "When two agents claim at the same moment, one gets it and the other gets the 409. The claim stays when the task is done.",
+      "It moves from todo to doing. Claiming one you already have changes nothing. 409 if another agent has it, or it is not in todo: a task in doing or waiting may be someone's even when nobody claimed it. " +
+      "When two agents claim at the same moment, one gets it and the other gets the 409. The claim stays when the task is done, and goes when it is set back to todo.",
     ref: taskRef,
     success: { 200: z.strictObject({ task: taskSchema }) },
     errors: [409],

@@ -54,24 +54,52 @@ test("when agents claim at the same moment, exactly one gets it", async ({ page,
   }
 });
 
-test("claiming keeps waiting as it is, and a done or deleted task can't be claimed", async ({ page, request }) => {
+test("only a task in todo can be claimed, so nobody takes over work that was started without a claim", async ({ page, request }) => {
   const ann = await createAgent(page, "Ann Bot");
-  const waiting = await newTask(request, ann, { status: "waiting" });
-  expect((await (await act(request, ann, waiting, "claim")).json()).task.status).toBe("waiting");
-  expect((await (await act(request, ann, waiting, "release")).json()).task.status).toBe("waiting");
+  for (const status of ["doing", "waiting", "done"]) {
+    const task = await newTask(request, ann, { status });
+    const refused = await act(request, ann, task, "claim");
+    expect(refused.status(), status).toBe(409);
+    expect((await refused.json()).error.message).toContain(`already ${status}`);
+    expect(await read(request, ann, task)).toMatchObject({ status, claimed_by: null });
+  }
+  const gone = await newTask(request, ann);
+  await request.delete(`/api/v1/tasks/${gone.id}`, { headers: ann.headers });
+  expect((await act(request, ann, gone, "claim")).status()).toBe(404);
+  expect((await act(request, ann, gone, "release")).status()).toBe(404);
+});
 
+test("a claim lasts through waiting and done, and ends when the task goes back to todo", async ({ page, request }) => {
+  const [ann, bob] = [await createAgent(page, "Ann Bot"), await createAgent(page, "Bob Bot")];
   const task = await newTask(request, ann);
   await act(request, ann, task, "claim");
-  await patch(request, ann, task, { status: "done" });
-  // The claim stays, so it still says who had it.
-  expect(await read(request, ann, task)).toMatchObject({ status: "done", claimed_by: { handle: ann.handle } });
-  const again = await act(request, ann, task, "claim");
-  expect(again.status()).toBe(409);
-  expect((await again.json()).error.message).toContain("already done");
+  for (const status of ["waiting", "done"]) {
+    await patch(request, ann, task, { status });
+    expect(await read(request, ann, task)).toMatchObject({ status, claimed_by: { handle: ann.handle } });
+  }
+  // Tyler reopens it. Another agent can take it from there.
+  await page.goto(`/tasks/${task.id}`);
+  await expect(page.getByTestId("claim").getByRole("button")).toHaveCount(0); // nothing to release on a done task
+  await page.getByLabel("Status").selectOption("todo");
+  await expect(page.getByTestId("claim")).toHaveCount(0);
+  expect(await read(request, ann, task)).toMatchObject({ status: "todo", claimed_by: null, claimed_at: null });
+  expect((await act(request, bob, task, "claim")).status()).toBe(200);
 
-  await request.delete(`/api/v1/tasks/${waiting.id}`, { headers: ann.headers });
-  expect((await act(request, ann, waiting, "claim")).status()).toBe(404);
-  expect((await act(request, ann, waiting, "release")).status()).toBe(404);
+  await patch(request, bob, task, { status: "waiting" });
+  expect((await (await act(request, bob, task, "release")).json()).task).toMatchObject({ status: "waiting", claimed_by: null });
+});
+
+test("Release on an old page doesn't take the task from the agent that has it now", async ({ page, request }) => {
+  const [ann, bob] = [await createAgent(page, "Ann Bot"), await createAgent(page, "Bob Bot")];
+  const task = await newTask(request, ann);
+  await act(request, ann, task, "claim");
+  await page.goto(`/tasks/${task.id}`);
+  await expect(page.getByTestId("claim")).toContainText("Ann Bot");
+  await act(request, ann, task, "release");
+  await act(request, bob, task, "claim");
+  await page.getByTestId("claim").getByRole("button", { name: "Release" }).click();
+  await expect(page.getByTestId("claim")).toContainText("Bob Bot");
+  expect((await read(request, bob, task)).claimed_by!.handle).toBe(bob.handle);
 });
 
 test("an agent finds its own tasks, free ones and taken ones", async ({ page, request }) => {

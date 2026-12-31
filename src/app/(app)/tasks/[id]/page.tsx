@@ -173,6 +173,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       {task.claimed_by && (
         <form action={releaseTaskAction} className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-zinc-500" data-testid="claim">
           <input type="hidden" name="id" value={task.id} />
+          <input type="hidden" name="holder" value={task.claimed_by.id} />
           <span>
             Claimed by <ActorName actor={task.claimed_by} /> · {formatTimestamp(task.claimed_at!)}
           </span>

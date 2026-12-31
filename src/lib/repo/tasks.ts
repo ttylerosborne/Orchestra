@@ -164,6 +164,8 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
   const values: Record<string, unknown> = { updated_by: actor.id };
   for (const k of allowed) if (k in patch) values[k] = patch[k as keyof TaskUpdate] ?? null;
   if (listId !== task.list_id) values.list_id = listId;
+  // Back in todo means free to take, however it got there, so a claim never outlives the work.
+  if (patch.status === "todo") Object.assign(values, { claimed_by: null, claimed_at: null });
   const refs = patch.notes_md === undefined ? null : parseRefs(patch.notes_md);
   await tx(via, async (sql) => {
     if (patch.after_id !== undefined) {
@@ -188,29 +190,33 @@ export async function updateTask(actor: Actor, ref: string, patch: TaskUpdate, v
 }
 
 /**
- * Takes a task for this actor and starts it. The check and the write are one statement, so when two agents
+ * Takes a task for this actor and starts it. Only a task in todo can be taken: one that is doing or waiting is
+ * someone's already, even if they never claimed it. The check and the write are one statement, so when two agents
  * try at the same moment only one gets it. Claiming a task you already have changes nothing.
  */
 export async function claimTask(actor: Actor, ref: string, via: Via): Promise<Task> {
   const { id } = await getTask(ref);
   const claimed = await tx(via, (sql) => sql`
-    update tasks set claimed_by = ${actor.id}, claimed_at = now(), updated_by = ${actor.id},
-      status = case status when 'todo' then 'doing' else status end
-    where id = ${id} and claimed_by is null and status <> 'done' and deleted_at is null
+    update tasks set claimed_by = ${actor.id}, claimed_at = now(), status = 'doing', updated_by = ${actor.id}
+    where id = ${id} and claimed_by is null and status = 'todo' and deleted_at is null
     returning id`);
   const task = await getTask(id);
   if (claimed.length) return task;
-  if (task.status === "done") throw new ConflictError(`#${task.number} is already done. Set it back to todo first if it needs more work`);
+  if (task.status === "done") throw new ConflictError(`#${task.number} is already done. If it needs more work, set it back to todo first`);
   if (task.claimed_by?.id === actor.id) return task;
   if (task.claimed_by) throw new ConflictError(`#${task.number} is already claimed by @${task.claimed_by.handle}. Pick another task`);
-  throw new ConflictError(`#${task.number} was just released. Try again`);
+  if (task.status === "todo") throw new ConflictError(`#${task.number} was just released. Try again`);
+  throw new ConflictError(`#${task.number} is already ${task.status}, so someone may be on it. Pick another task. If it is your own, set it to todo and claim it`);
 }
 
-/** Lets go of a task, and puts it back to todo if it was being worked on. An agent can only release its own, Tyler any. */
-export async function releaseTask(actor: Actor, ref: string, via: Via): Promise<Task> {
+/**
+ * Lets go of a task, and puts it back to todo if it was being worked on. An agent can only release its own, Tyler any.
+ * With from, nothing happens unless that actor still has it, so an old page can't take it from someone else.
+ */
+export async function releaseTask(actor: Actor, ref: string, via: Via, from?: string): Promise<Task> {
   const task = await getTask(ref);
   const holder = task.claimed_by;
-  if (!holder) return task;
+  if (!holder || (from && holder.id !== from)) return task;
   if (holder.id !== actor.id && actor.kind !== "human") {
     throw new ConflictError(`#${task.number} is claimed by @${holder.handle}. Only that agent or the owner can release it`);
   }

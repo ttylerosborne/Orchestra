@@ -143,7 +143,7 @@ export async function updateTaskAction(fd: FormData) {
 /** Takes a task away from the agent that claimed it, for when that agent is stuck or gone. */
 export async function releaseTaskAction(fd: FormData) {
   const me = await requireOwner();
-  await repo.releaseTask(me, str(fd, "id")!, "web");
+  await repo.releaseTask(me, str(fd, "id")!, "web", str(fd, "holder"));
   revalidatePath("/", "layout");
 }
 

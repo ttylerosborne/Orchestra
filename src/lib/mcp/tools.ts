@@ -185,8 +185,8 @@ export const MCP_TOOLS = [
     title: "Claim a task",
     description:
       "Take a task before you start on it, so no other agent does the same work. It moves from todo to doing and shows your name to Tyler. " +
-      "Refused with a conflict if another agent has it or it is done: pick another one. If you already have it, nothing changes. " +
-      "A task that is doing but claimed by nobody is probably Tyler's own, so leave it unless you were asked. Returns the task.",
+      "Refused with a conflict if another agent has it or it is not in todo: pick another one. If you already have it, nothing changes. " +
+      "A task that is doing or waiting may be someone's even when claimed_by is null, Tyler's for example. Returns the task.",
     input: z.object({ task: taskRef }),
     readOnly: false,
     rest: ["POST /api/v1/tasks/:id/claim"],
