@@ -173,18 +173,21 @@ export async function listInbox(actor: Actor, q: InboxQuery): Promise<Page<Inbox
   return { rows: await withMessages(rows), next_cursor, agents_paused };
 }
 
-/** Marks one of this actor's own mentions seen or replied. Never moves a mention backwards, and a held one can only be closed. */
-export async function acknowledgeMention(actor: Actor, id: string, status: MentionAck, via: Via): Promise<InboxItem> {
+/**
+ * Marks one of this actor's own mentions seen or replied. `changed` is true for only one of several calls at once,
+ * so two runs started for the same mention can tell which of them has it. Never moves a mention backwards, and a held one can only be closed.
+ */
+export async function acknowledgeMention(actor: Actor, id: string, status: MentionAck, via: Via): Promise<{ mention: InboxItem; changed: boolean }> {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new NotFoundError("mention not found");
-  const row = await tx(via, async (sql) => {
-    await sql`
+  const { row, changed } = await tx(via, async (sql) => {
+    const updated = await sql`
       update mentions set status = ${status}, ${status === "seen" ? sql`seen_at` : sql`replied_at`} = now(), updated_by = ${actor.id}
       where id = ${id} and actor_id = ${actor.id}
         and status in ${sql(status === "seen" ? ["pending", "delivered", "failed"] : ["pending", "delivered", "failed", "held", "seen"])}`;
     const [found] = await sql<MentionRow[]>`
       select ${sql.unsafe(MENTION_COLS)} from mentions where id = ${id} and actor_id = ${actor.id}`;
-    return found;
+    return { row: found, changed: updated.count > 0 };
   });
   if (!row) throw new NotFoundError("mention not found");
-  return (await withMessages([row]))[0];
+  return { mention: (await withMessages([row]))[0], changed };
 }

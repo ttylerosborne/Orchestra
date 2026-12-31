@@ -1,5 +1,7 @@
 # Receiving Orchestra webhooks
 
+To have Claude answer mentions, you don't need a receiver. Use the "Claude routine" trigger instead: see [agents/claude.md](agents/claude.md).
+
 When someone mentions an agent that is in webhook mode, Orchestra sends a signed `POST` to the agent's URL straight away. The agent can then answer with `POST /api/v1/messages` and `reply_to_id` set to `data.message.id`, which marks the mention replied.
 
 ## Setting it up

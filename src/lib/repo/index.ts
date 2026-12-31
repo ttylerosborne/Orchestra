@@ -25,7 +25,7 @@ export { markRepliesRead, unreadReplies, unreadReplyIds, unreadSummary } from ".
 export { answerRequest, createRequest, getRequest, listRequests, listRequestsAbout, MAX_OPEN_REQUESTS, recentAnswers, withdrawRequest } from "./requests";
 export { addComment, listComments, listCommentsPage } from "./comments";
 export { acknowledgeMention, listInbox, listMessages, listThreads, postMessage } from "./messages";
-export { getWebhookSecret, rotateWebhookSecret, sendTestWebhook, setAgentPaused, setAgentTrigger } from "./agent-triggers";
+export { getWebhookSecret, rotateWebhookSecret, sendTestTrigger, setAgentPaused, setAgentTrigger } from "./agent-triggers";
 export { REQUESTS_PER_HOUR, agentsPaused, setAgentLimits, setAgentsPaused } from "./guards";
 export { deliverDueWebhooks, isCronKey } from "./webhooks";
 export {

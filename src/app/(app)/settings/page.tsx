@@ -19,14 +19,16 @@ import { REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, getGuide, getHealth, 
 
 export const metadata = { title: "Settings" };
 
-const MODE = { webhook: "Webhook", poll: "Poll", manual: "Manual" };
+const MODE = { webhook: "Webhook", routine: "Claude routine", poll: "Poll", manual: "Manual" };
 
-function lastDelivery(d: AgentSettings["last_delivery"]): string {
-  if (!d) return "no webhook sent yet";
+function lastDelivery({ last_delivery: d, trigger_mode }: AgentSettings): string {
+  // It can be from before a switch to the routine, so these words fit a webhook too.
+  const routine = trigger_mode === "routine";
+  if (!d) return routine ? "not triggered yet" : "no webhook sent yet";
   const at = formatTimestamp(d.at);
-  if (d.status === "delivered") return `last webhook delivered ${at}`;
-  if (d.status === "pending" && !d.error) return "a webhook is waiting to be sent";
-  return `last webhook failed ${at} (${d.error ?? "it could not be finished"})`;
+  if (d.status === "delivered") return routine ? `last triggered ${at}` : `last webhook delivered ${at}`;
+  if (d.status === "pending" && !d.error) return routine ? "a run is waiting to start" : "a webhook is waiting to be sent";
+  return `${routine ? "last trigger failed" : "last webhook failed"} ${at} (${d.error ?? "it could not be finished"})`;
 }
 
 export default async function SettingsPage() {
@@ -82,7 +84,15 @@ export default async function SettingsPage() {
                   </div>
                   <div className="text-xs text-zinc-500" data-testid="agent-trigger">
                     {a.paused && <strong className="text-amber-700 dark:text-amber-400">Paused: it is not triggered and can&apos;t trigger others. Mentions made now are not sent later. </strong>}
-                    {MODE[a.trigger_mode]} · {a.trigger_mode === "webhook" && <>{lastDelivery(a.last_delivery)} · </>}
+                    {MODE[a.trigger_mode]} · {(a.trigger_mode === "webhook" || a.trigger_mode === "routine") && <>{lastDelivery(a)} · </>}
+                    {a.trigger_mode === "routine" && a.last_delivery?.run_url && (
+                      <>
+                        <a href={a.last_delivery.run_url} target="_blank" rel="noreferrer" className="underline">
+                          Open that run
+                        </a>{" "}
+                        ·{" "}
+                      </>
+                    )}
                     {a.last_inbox_at ? `last checked its inbox ${formatTimestamp(a.last_inbox_at)}` : "never checked its inbox"}
                   </div>
                 </div>
@@ -102,7 +112,7 @@ export default async function SettingsPage() {
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm touch:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
-                  <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url }} paused={paused || a.paused} />
+                  <AgentTriggerForm id={a.id} handle={a.handle} saved={{ mode: a.trigger_mode, url: a.webhook_url, routineUrl: a.routine_url, hasToken: a.has_routine_token }} paused={paused || a.paused} />
                 </div>
               </details>
               <AgentLimitsForm id={a.id} posts={a.posts_per_hour} triggers={a.triggers_per_hour} />
