@@ -32,7 +32,7 @@ export function AnsweredRequests({ requests, refs }: { requests: DeliveredReques
           <p className="mt-1 whitespace-pre-wrap break-words font-medium">{r.answer}</p>
           <p className="mt-1 text-xs text-zinc-500">
             {formatTimestamp(r.answered_at!)} ·{" "}
-            <Link href={`/feed?message=${r.answer_message_id}`} prefetch={false} className="underline">
+            <Link href={`/feed?message=${r.answer_message_id}`} prefetch={false} className="tap underline">
               See it in the feed
             </Link>
           </p>

@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createDocAction, createTaskAction, toggleDoneAction } from "@/app/actions";
+import { useSave } from "@/components/ActionForm";
 import type { SearchView } from "@/app/(app)/search/view";
 import { OPEN_PALETTE, isTyping, matchCommands, pathId, type Command } from "@/lib/palette";
 
@@ -227,7 +228,7 @@ export function CommandPalette({ lists }: { lists: NavList[] }) {
         </div>
       )}
       {note && (
-        <div role="status" data-testid="palette-note" className="fixed bottom-24 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 truncate rounded-lg bg-zinc-900 px-4 py-2 text-sm text-white shadow-lg md:bottom-8 dark:bg-zinc-100 dark:text-zinc-900">
+        <div role="status" data-testid="palette-note" className="fixed bottom-[calc(6rem+var(--safe-bottom))] left-1/2 z-50 max-w-[90vw] -translate-x-1/2 truncate rounded-lg bg-zinc-900 px-4 py-2 text-sm text-white shadow-lg md:bottom-8 dark:bg-zinc-100 dark:text-zinc-900">
           {note}
         </div>
       )}
@@ -365,7 +366,11 @@ function Jump({ lists, go, open }: { lists: NavList[]; go: (href: string) => voi
 
 /** On a task's page: D marks that task done, or not done again. */
 export function DoneShortcut({ id, done }: { id: string; done: boolean }) {
-  const [, startTransition] = useTransition();
+  const { save } = useSave();
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isLetter(e, "d") || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -374,7 +379,7 @@ export function DoneShortcut({ id, done }: { id: string; done: boolean }) {
       const fd = new FormData();
       fd.set("id", id);
       fd.set("done", done ? "0" : "1");
-      startTransition(() => toggleDoneAction(fd));
+      saveRef.current(() => toggleDoneAction(fd));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

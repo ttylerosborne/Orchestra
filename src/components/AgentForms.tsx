@@ -1,7 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { createAgentAction, rotateAgentKeyAction } from "@/app/actions";
+import { withConnectionError } from "@/lib/connection";
+
+const create = withConnectionError(createAgentAction);
+const rotate = withConnectionError(rotateAgentKeyAction);
 
 function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
   const [copied, setCopied] = useState(false);
@@ -28,10 +32,20 @@ function KeyReveal({ handle, apiKey }: { handle: string; apiKey: string }) {
 }
 
 export function CreateAgentForm() {
-  const [state, action, pending] = useActionState(createAgentAction, undefined);
+  const [state, action, pending] = useActionState(create, undefined);
   return (
     <div>
-      <form action={action} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+      {/* A new key means it worked, and starts the form over. */}
+      <form
+        key={state?.key}
+        action={action}
+        onSubmit={(e) => {
+          // React empties a form after its action, also when that failed. This way what was typed stays.
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          startTransition(() => action(fd));
+        }}
+        className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
         <input name="display_name" required placeholder="Name (e.g. Claude)" aria-label="Agent name" className="input" />
         <input name="handle" required placeholder="Handle (e.g. claude)" aria-label="Agent handle" className="input" autoCapitalize="none" />
         <button className="btn-primary" disabled={pending}>
@@ -45,7 +59,7 @@ export function CreateAgentForm() {
 }
 
 export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
-  const [state, action, pending] = useActionState(rotateAgentKeyAction, undefined);
+  const [state, action, pending] = useActionState(rotate, undefined);
   return (
     <div>
       <form action={action}>
@@ -55,6 +69,7 @@ export function RotateKeyForm({ id, handle }: { id: string; handle: string }) {
           New key
         </button>
       </form>
+      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       {state?.key && <KeyReveal handle={handle} apiKey={state.key} />}
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { updateTaskAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { Markdown } from "@/components/Markdown";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import type { RefMap } from "@/lib/refs";
@@ -26,9 +27,10 @@ export function NotesEditor({ taskId, initial, refs }: { taskId: string; initial
   }
 
   return (
-    <form
-      action={async (fd) => {
-        await updateTaskAction(fd);
+    <ActionForm
+      action={updateTaskAction}
+      data-unsaved={dirty || undefined}
+      onSaved={() => {
         setSaved(value);
         if (value.trim() !== "") setEditing(false);
       }}
@@ -53,6 +55,6 @@ export function NotesEditor({ taskId, initial, refs }: { taskId: string; initial
           </button>
         )}
       </div>
-    </form>
+    </ActionForm>
   );
 }

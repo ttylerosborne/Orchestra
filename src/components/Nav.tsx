@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListDot } from "@/components/ListColor";
+import { useKeyboard } from "@/lib/use-keyboard";
 import { useUnread } from "@/components/UnreadReplies";
 import { OPEN_PALETTE } from "@/lib/palette";
 import type { ListColor } from "@/lib/schemas";
@@ -82,7 +83,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
     <Link
       key={href}
       href={href}
-      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold ${
+      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold touch:min-h-11 ${
         isActive(path, href) ? "border-ink bg-sun" : "border-transparent hover:bg-zinc-100"
       }`}
     >
@@ -100,7 +101,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
-        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 shadow-hard-sm hover:bg-sun hover:text-ink"
+        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 touch:min-h-11 shadow-hard-sm hover:bg-sun hover:text-ink"
       >
         <span>Jump to</span>
         <kbd className="font-sans text-xs">⌘K</kbd>
@@ -112,7 +113,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       {item("/docs", "Docs")}
       <div className="mt-5 flex items-center justify-between px-3 pb-1 font-display text-base font-extrabold">
         <span>Lists</span>
-        <Link href="/lists" className="font-sans text-xs font-bold text-zinc-500 hover:text-ink">
+        <Link href="/lists" className="tap font-sans text-xs font-bold text-zinc-500 hover:text-ink">
           Manage
         </Link>
       </div>
@@ -136,6 +137,7 @@ export function SettingsLink() {
 
 export function TabBar() {
   const path = usePathname();
+  const keyboard = useKeyboard();
   const tabs = [
     { href: "/", label: "Today" },
     { href: "/needs-me", label: "Needs me" },
@@ -147,7 +149,8 @@ export function TabBar() {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-10 flex gap-0.5 rounded-full bg-ink p-1.5 md:hidden"
+      // Out of the way while typing. The iPhone can leave it floating above the keyboard, over the text.
+      className={`fixed bottom-[calc(0.75rem+var(--safe-bottom))] left-[max(0.75rem,var(--safe-left))] right-[max(0.75rem,var(--safe-right))] z-10 gap-0.5 rounded-full bg-ink p-1.5 md:hidden ${keyboard ? "hidden" : "flex"}`}
     >
       {tabs.map((t) => {
         const active = t.href === "/lists" ? path.startsWith("/lists") || path.startsWith("/tasks") || path.startsWith("/trash") : isActive(path, t.href);
