@@ -97,7 +97,7 @@ function RoutineSetup({ handle }: { handle: string }) {
         </a>
       </p>
       <CopyButton text={prompt} label="Copy instructions" />
-      <pre data-testid="routine-prompt" className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded bg-zinc-100 px-2 py-1 font-mono text-xs dark:bg-zinc-800">
+      <pre data-testid="routine-prompt" tabIndex={0} role="region" aria-label="Instructions for the routine" className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded bg-zinc-100 px-2 py-1 font-mono text-xs dark:bg-zinc-800">
         {prompt}
       </pre>
     </details>

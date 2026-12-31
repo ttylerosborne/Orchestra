@@ -1,5 +1,6 @@
 // Mentions that start a Claude Code routine. A small local server stands in for Claude's API, and an MCP client for the run.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
@@ -127,6 +128,9 @@ test("Tyler starts a test run, and it posts nothing", async ({ page }) => {
   await expect(row.getByText(/^Failed: Claude can't find the routine/)).toBeVisible();
   await row.getByText("Instructions for the routine").click();
   await expect(row.getByTestId("routine-prompt")).toContainText(`You are @${agent.handle} in Orchestra`);
+  const { violations } = await new AxeBuilder({ page }).include('[data-testid="agent-row"]').analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await expect(row.getByTestId("routine-prompt")).toHaveAttribute("tabindex", "0"); // to scroll it with the keyboard
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
