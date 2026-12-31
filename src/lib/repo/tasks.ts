@@ -1,4 +1,4 @@
-import { endOfWeek, todayInOwnerTz } from "../dates";
+import { shiftDate, endOfWeek, todayInOwnerTz } from "../dates";
 import { db, tx, type Via } from "../db";
 import { parseRefs } from "../refs";
 import type { Status, TaskCreate, TaskUpdate } from "../schemas";
@@ -48,6 +48,13 @@ const BY_PRIORITY: Sort = {
     ...MANUAL.columns,
   ],
 };
+const LAST_FINISHED: Sort = {
+  name: "finished",
+  dir: "desc",
+  // A task that was added as done has no completed_at.
+  columns: [["case when t.status = 'done' then coalesce(t.completed_at, t.created_at) else '-infinity' end", "timestamptz"], ["t.number", "bigint"]],
+};
+const SORTS = { priority: BY_PRIORITY, manual: MANUAL, finished: LAST_FINISHED };
 const LAST_DELETED: Sort = { name: "deleted", dir: "desc", columns: [["t.deleted_at", "timestamptz"], ["t.number", "bigint"]] };
 
 export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
@@ -56,11 +63,19 @@ export async function listTasks(f: TaskFilter = {}): Promise<Task[]> {
 
 export async function listTasksPage(f: TaskFilter = {}): Promise<Page<Task>> {
   const sql = db();
-  return fetchPage<Task>(f.sort === "manual" ? MANUAL : BY_PRIORITY, { limit: limitOf(f), cursor: f.cursor }, ({ key, after, tail }) => sql`
+  return fetchPage<Task>(SORTS[f.sort ?? "priority"], { limit: limitOf(f), cursor: f.cursor }, ({ key, after, tail }) => sql`
     select ${sql.unsafe(TASK_SELECT)}, ${key}
     from tasks t join lists l on l.id = t.list_id
     where t.deleted_at is null and not l.archived ${filterSql(f)} ${after}
     ${tail}`);
+}
+
+/** How many tasks the same filters find, without a limit. */
+export async function countTasks(f: TaskFilter = {}): Promise<number> {
+  const [{ n }] = await db()<{ n: number }[]>`
+    select count(*)::int as n from tasks t join lists l on l.id = t.list_id
+    where t.deleted_at is null and not l.archived ${filterSql(f)}`;
+  return n;
 }
 
 /** The trash, last deleted first. A subtask deleted along with its parent comes back with it, so it isn't listed. */
@@ -235,8 +250,3 @@ export async function todayView(today = todayInOwnerTz()): Promise<TodayView> {
   };
 }
 
-export function shiftDate(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}

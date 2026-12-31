@@ -12,7 +12,7 @@ function About({ about }: { about: OwnerRequest["about"] }) {
   if (about.deleted) return <span className="block truncate text-zinc-500">{name} (deleted)</span>;
   const href = about.type === "message" ? `/feed?message=${about.id}` : `/${about.type}s/${about.id}`;
   return (
-    <Link href={href} prefetch={false} className="block truncate py-1 text-indigo-600 hover:underline dark:text-indigo-400">
+    <Link href={href} prefetch={false} className="block truncate py-1 text-indigo-600 touch:py-3 hover:underline dark:text-indigo-400">
       {name}
     </Link>
   );

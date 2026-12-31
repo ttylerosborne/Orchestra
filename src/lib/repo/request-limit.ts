@@ -5,14 +5,14 @@ import { RateLimitError } from "./errors";
 /** Far more than an agent at work needs. It stops one that is stuck in a loop, or a key in the wrong hands, from filling the free database. */
 export const REQUESTS_PER_MINUTE = 600;
 
-/** Counts one request, and refuses it if the agent has used up its minute. */
-export async function countRequest(actorId: string) {
+/** Counts a request, or as many as came in one, and refuses it if the agent has used up its minute. */
+export async function countRequest(actorId: string, requests = 1) {
   const sql = db();
   const running = sql`request_counts.started_at > now() - interval '1 minute'`;
   const [row] = await sql<{ count: number; wait: number }[]>`
-    insert into request_counts (actor_id) values (${actorId})
+    insert into request_counts (actor_id, count) values (${actorId}, ${requests})
     on conflict (actor_id) do update set
-      count = case when ${running} then request_counts.count + 1 else 1 end,
+      count = case when ${running} then request_counts.count + excluded.count else excluded.count end,
       started_at = case when ${running} then request_counts.started_at else now() end
     returning count, ceil(extract(epoch from started_at + interval '1 minute' - now()))::int as wait`;
   if (row.count <= REQUESTS_PER_MINUTE) return;

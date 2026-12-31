@@ -18,3 +18,12 @@ it("every signed-in page and route checks the session itself, first thing", () =
   });
   expect(missing).toEqual([]);
 });
+
+// Anyone can call a server action by its id, whatever page it is on.
+it("every server action checks the session itself, first thing", () => {
+  const source = readFileSync(path.resolve(__dirname, "../../src/app/actions.ts"), "utf8");
+  const actions = source.split(/^export async function /m).slice(1);
+  expect(actions.length).toBeGreaterThan(30);
+  const missing = actions.filter((a) => /await [\w(]+/.exec(a)?.[0] !== "await requireOwner(").map((a) => a.slice(0, a.indexOf("(")));
+  expect(missing).toEqual(["login", "logout"]); // signing in and out
+});

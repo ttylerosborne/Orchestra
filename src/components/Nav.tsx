@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListDot } from "@/components/ListColor";
+import { useKeyboard } from "@/lib/use-keyboard";
 import { useUnread } from "@/components/UnreadReplies";
 import { OPEN_PALETTE } from "@/lib/palette";
 import type { ListColor } from "@/lib/schemas";
@@ -69,20 +70,33 @@ function NavCount({ href, id, className }: { href: string; id?: string; classNam
   const [n, what, testId] = href === "/feed" ? [count, "unread", "feed-count"] : href === "/needs-me" ? [open_requests, "open", "needs-me-count"] : [0, "", ""];
   if (!n) return null;
   return (
-    <span id={id} data-testid={testId} className={`rounded-full border-2 border-ink bg-white px-1.5 text-xs font-bold leading-4 text-ink ${className}`}>
+    // On a tab the link has the count as its description, so VoiceOver shouldn't read it a second time.
+    <span id={id} aria-hidden={id ? true : undefined} data-testid={testId} className={`rounded-full border-2 border-ink bg-white px-1.5 text-xs font-bold leading-4 text-ink ${className}`}>
       {n > 99 ? "99+" : n}
       <span className="sr-only"> {what}</span>
     </span>
   );
 }
 
+/** Focus only. Following the link would add a history entry that Next.js can't go back to. */
+function skipToPage(e: React.MouseEvent) {
+  e.preventDefault();
+  const content = document.getElementById("content");
+  if (!content) return;
+  // Only while it is needed, or a click on any text would move the focus here.
+  content.tabIndex = -1;
+  content.addEventListener("blur", () => content.removeAttribute("tabindex"), { once: true });
+  content.focus();
+}
+
 export function Sidebar({ lists }: { lists: NavList[] }) {
   const path = usePathname();
   const item = (href: string, label: string, list?: NavList) => (
     <Link
+      aria-current={isActive(path, href) ? "page" : undefined}
       key={href}
       href={href}
-      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold ${
+      className={`flex items-center justify-between rounded-2xl border-2 px-3 py-1.5 text-sm font-bold touch:min-h-11 ${
         isActive(path, href) ? "border-ink bg-sun" : "border-transparent hover:bg-zinc-100"
       }`}
     >
@@ -96,11 +110,14 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
   );
   return (
     <nav aria-label="Main" className="hidden w-64 shrink-0 flex-col gap-1 p-5 pr-1 md:flex">
+      <a href="#content" onClick={skipToPage} className="sr-only focus:not-sr-only focus:rounded-2xl focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-bold">
+        Skip to the page
+      </a>
       <div className="px-3 pb-4 pt-2 font-display text-3xl font-extrabold tracking-tight">Orchestra</div>
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
-        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 shadow-hard-sm hover:bg-sun hover:text-ink"
+        className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-bold text-zinc-500 touch:min-h-11 shadow-hard-sm hover:bg-sun hover:text-ink"
       >
         <span>Jump to</span>
         <kbd className="font-sans text-xs">⌘K</kbd>
@@ -112,7 +129,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
       {item("/docs", "Docs")}
       <div className="mt-5 flex items-center justify-between px-3 pb-1 font-display text-base font-extrabold">
         <span>Lists</span>
-        <Link href="/lists" className="font-sans text-xs font-bold text-zinc-500 hover:text-ink">
+        <Link href="/lists" className="tap font-sans text-xs font-bold text-zinc-500 hover:text-ink">
           Manage
         </Link>
       </div>
@@ -136,6 +153,7 @@ export function SettingsLink() {
 
 export function TabBar() {
   const path = usePathname();
+  const keyboard = useKeyboard();
   const tabs = [
     { href: "/", label: "Today" },
     { href: "/needs-me", label: "Needs me" },
@@ -147,24 +165,27 @@ export function TabBar() {
   return (
     <nav
       aria-label="Tabs"
-      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-10 flex gap-0.5 rounded-full bg-ink p-1.5 md:hidden"
+      // Out of the way while typing. The iPhone can leave it floating above the keyboard, over the text.
+      className={`fixed bottom-[calc(0.75rem+var(--safe-bottom))] left-[max(0.75rem,var(--safe-left))] right-[max(0.75rem,var(--safe-right))] z-10 gap-0.5 rounded-full bg-ink p-1.5 md:hidden ${keyboard ? "hidden" : "flex"}`}
     >
       {tabs.map((t) => {
         const active = t.href === "/lists" ? path.startsWith("/lists") || path.startsWith("/tasks") || path.startsWith("/trash") : isActive(path, t.href);
         return (
-          <Link
-            key={t.href}
-            href={t.href}
-            aria-label={t.label}
-            aria-describedby={`tab-count-${t.label.replace(" ", "-")}`}
-            aria-current={active ? "page" : undefined}
-            className={`relative flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "flex-none bg-sun px-3 text-ink max-[389px]:flex-1 max-[389px]:px-0" : "flex-1 text-white"}`}
-          >
-            <Icon name={t.label} />
-            {/* Small phones have no room for the name, so the open tab is the yellow one. */}
-            {active && <span className="max-[389px]:hidden">{t.label}</span>}
-            <NavCount href={t.href} id={`tab-count-${t.label.replace(" ", "-")}`} className="absolute left-1/2 top-0 -translate-y-1/4" />
-          </Link>
+          <div key={t.href} className={`relative ${active ? "flex-none max-[389px]:flex-1" : "flex-1"}`}>
+            <Link
+              href={t.href}
+              aria-label={t.label}
+              aria-describedby={`tab-count-${t.label.replace(" ", "-")}`}
+              aria-current={active ? "page" : undefined}
+              className={`flex h-12 items-center justify-center gap-1.5 rounded-full text-sm font-bold ${active ? "bg-sun px-3 text-ink max-[389px]:px-0" : "text-white"}`}
+            >
+              <Icon name={t.label} />
+              {/* Small phones have no room for the name, so the open tab is the yellow one. */}
+              {active && <span className="max-[389px]:hidden">{t.label}</span>}
+            </Link>
+            {/* Next to the link and not in it, so the tab's name stays the word on it. */}
+            <NavCount href={t.href} id={`tab-count-${t.label.replace(" ", "-")}`} className="pointer-events-none absolute left-1/2 top-0 -translate-y-1/4" />
+          </div>
         );
       })}
     </nav>

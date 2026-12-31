@@ -49,6 +49,30 @@ test("a list groups tasks by status with counts, and Done starts collapsed", asy
   await expect(done.getByRole("link", { name: "Finished late" })).toBeVisible();
 });
 
+test("a long Done group shows the last finished, and the rest when asked", async ({ page, request }) => {
+  const { headers } = await createAgent(page, "Finisher");
+  const listId = await createList(page, unique("Long history"));
+  const add = async (title: string, data = {}) =>
+    expect((await request.post("/api/v1/tasks", { headers, data: { list_id: listId, title, status: "done", ...data } })).status()).toBe(201);
+  for (let i = 1; i <= 32; i++) await add(`Finished ${i}`, { priority: "high" });
+  await add("Another priority");
+
+  await page.goto(`/lists/${listId}?priority=high`);
+  const done = page.getByTestId("group-done");
+  await expect(done.locator("summary")).toHaveText("Done 32");
+  await done.locator("summary").click();
+  await expect(done.getByTestId("task-row")).toHaveCount(30);
+  await expect(done.getByTestId("task-row").first()).toContainText("Finished 32");
+  await expect(done.getByRole("link", { name: "Finished 2", exact: true })).toHaveCount(0);
+
+  await done.getByRole("link", { name: "Show all 32" }).click();
+  await expect(done.getByTestId("task-row")).toHaveCount(32); // still only the filtered ones
+  await expect(done.getByRole("link", { name: "Finished 2", exact: true })).toBeVisible();
+  await expect(done.getByRole("link", { name: /^Show/ })).toHaveCount(0);
+  await page.reload();
+  await expect(done.getByRole("link", { name: "Finished 1", exact: true })).toBeVisible();
+});
+
 test("each filter shows the right tasks, and the URL brings the view back", async ({ page, request }) => {
   const { listId } = await seed(page, request);
   const priority = page.getByRole("group", { name: "Filter by priority" });

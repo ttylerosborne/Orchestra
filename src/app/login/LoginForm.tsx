@@ -2,9 +2,12 @@
 
 import { useActionState } from "react";
 import { login } from "@/app/actions";
+import { withConnectionError } from "@/lib/connection";
+
+const signIn = withConnectionError(login);
 
 export function LoginForm({ next }: { next?: string }) {
-  const [state, action, pending] = useActionState(login, undefined);
+  const [state, action, pending] = useActionState(signIn, undefined);
   return (
     <form action={action} className="space-y-3">
       {next && <input type="hidden" name="next" value={next} />}

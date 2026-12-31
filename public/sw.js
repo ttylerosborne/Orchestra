@@ -29,3 +29,18 @@ self.addEventListener("notificationclick", (event) => {
   // what an open one shows by now, and moving it could lose unsaved typing.
   event.waitUntil(self.clients.openWindow(url.href));
 });
+
+// Some browsers say so when they change a device's address. Where they don't, or where this fails, the app
+// notices the next time it opens (src/lib/push-browser.ts).
+async function renew({ oldSubscription, newSubscription }) {
+  if (!oldSubscription) return;
+  const subscription = newSubscription ?? (await self.registration.pushManager.subscribe(oldSubscription.options));
+  const { endpoint, keys } = subscription.toJSON();
+  await self.fetch("/push/renew", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ was: oldSubscription.endpoint, address: endpoint, keys }),
+  });
+}
+
+self.addEventListener("pushsubscriptionchange", (event) => event.waitUntil(renew(event).catch(() => {})));

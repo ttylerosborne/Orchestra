@@ -1,10 +1,10 @@
 // Questions agents ask Tyler, shown on "Needs me". His answer goes back as a feed message that mentions
-// the agent, so it arrives like any other mention: in its inbox, and by webhook if it uses one.
+// the agent, so it arrives like any other mention: in its inbox, and by webhook or routine if it uses one.
 import { db, tx, type Via } from "../db";
 import { DEFAULT_CHOICES, type MentionStatus, type RequestCreate, type RequestStatus } from "../schemas";
 import { getDoc } from "./docs";
 import { ConflictError, NotFoundError } from "./errors";
-import { agentsPaused, lockAgents } from "./guards";
+import { agentsPaused, checkAskLimit, lockAgents } from "./guards";
 import { insertMessage, messagesById } from "./messages";
 import { notifyOf } from "./notifications";
 import { fetchPage, type Page, type PageQuery, type Sort } from "./page";
@@ -64,7 +64,7 @@ async function withDelivery(requests: OwnerRequest[]): Promise<DeliveredRequest[
     rows.map((r) => {
       if (r.status && !["pending", "failed"].includes(r.status)) return [r.id, null];
       if (!r.has_key) return [r.id, "has no working key, so it can't read this"];
-      if (r.status === "failed") return [r.id, "could not be reached by webhook. The answer is still in its inbox"];
+      if (r.status === "failed") return [r.id, "could not be reached. The answer is still in its inbox"];
       if (r.paused || allPaused) return [r.id, "is paused, and gets this when you resume it"];
       return [r.id, null];
     }),
@@ -106,6 +106,7 @@ export async function createRequest(actor: Actor, input: RequestCreate, via: Via
     if (open.length >= MAX_OPEN_REQUESTS) {
       throw new ConflictError(`You have ${MAX_OPEN_REQUESTS} open requests, which is the most you can have. Withdraw one, or wait for an answer`);
     }
+    await checkAskLimit(sql, actor.id);
     const [row] = await sql<{ id: string }[]>`
       insert into requests (kind, question, choices, about_type, about_id, asked_by, updated_by)
       values (${input.kind}, ${input.question}, ${input.choices ?? DEFAULT_CHOICES[input.kind]}, ${input.about_type}, ${aboutId}, ${actor.id}, ${actor.id})
@@ -127,7 +128,8 @@ export async function withdrawRequest(actor: Actor, id: string, via: Via): Promi
   return now;
 }
 
-const quote = (text: string) => text.split("\n").map((line) => `> ${line}`).join("\n");
+// Markdown and readers also end a line at these, and every line of the agent's text has to stay inside the quote.
+const quote = (text: string) => text.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `> ${line}`).join("\n");
 
 /** Only for Tyler. No endpoint or tool leads here, so an agent can't answer for him. */
 export async function answerRequest(owner: Actor, id: string, answer: string): Promise<OwnerRequest> {

@@ -1,13 +1,25 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { saveAgentKeyExpiryAction } from "@/app/actions";
+import { withConnectionError } from "@/lib/connection";
+
+const saveExpiry = withConnectionError(saveAgentKeyExpiryAction);
 
 /** The last day a key works. A key without one never ends. */
 export function AgentKeyExpiryForm({ id, lastDay, today }: { id: string; lastDay: string | null; today: string }) {
-  const [state, action, pending] = useActionState(saveAgentKeyExpiryAction, undefined);
+  const [state, action, pending] = useActionState(saveExpiry, undefined);
   return (
-    <form action={action} className="mt-2 flex flex-wrap items-end gap-3">
+    <form
+      action={action}
+      onSubmit={(e) => {
+        // React empties a form after its action, also when that failed. This way the date that was picked stays.
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+        startTransition(() => action(fd));
+      }}
+      className="mt-2 flex flex-wrap items-end gap-3"
+    >
       <input type="hidden" name="id" value={id} />
       <label className="flex flex-col gap-1 text-xs text-zinc-500">
         Key works through
