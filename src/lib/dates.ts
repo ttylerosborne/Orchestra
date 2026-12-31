@@ -1,14 +1,23 @@
 export const OWNER_TZ = process.env.OWNER_TZ || "America/New_York";
 
 /** Today's date (YYYY-MM-DD) in the owner's time zone. */
-export function todayInOwnerTz(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: OWNER_TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+export function todayInOwnerTz(now = new Date(), timeZone = OWNER_TZ): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
+
+/** The same in the browser, which can't read the server's settings. The root layout puts the zone on the page. */
+export const ownerToday = () => todayInOwnerTz(new Date(), document.documentElement.dataset.tz);
 
 /** The Sunday that ends the week (Monday to Sunday) containing this date. */
 export function endOfWeek(date: string): string {
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+export function shiftDate(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 

@@ -1,7 +1,9 @@
 "use client";
 
-import { useRef, useTransition } from "react";
+import { useRef } from "react";
 import { createTaskAction } from "@/app/actions";
+import { useSave } from "@/components/ActionForm";
+import { useNotice } from "@/components/Notice";
 
 export function QuickAdd({
   listId,
@@ -19,7 +21,8 @@ export function QuickAdd({
   label?: string;
 }) {
   const ref = useRef<HTMLFormElement>(null);
-  const [, startTransition] = useTransition();
+  const { save } = useSave();
+  const showNotice = useNotice();
   return (
     <form
       ref={ref}
@@ -30,8 +33,16 @@ export function QuickAdd({
         const form = e.currentTarget;
         const fd = new FormData(form);
         form.reset();
-        (form.elements.namedItem("title") as HTMLInputElement | null)?.focus();
-        startTransition(() => createTaskAction(fd));
+        const box = form.elements.namedItem("title") as HTMLInputElement;
+        box.focus();
+        save(
+          () => createTaskAction(fd),
+          (why) => {
+            // Put it back to try again, unless the next one is already being typed.
+            if (!box.value) box.value = String(fd.get("title"));
+            showNotice(`"${fd.get("title")}": ${why}`);
+          },
+        );
       }}
       className="flex gap-2"
     >
@@ -47,7 +58,7 @@ export function QuickAdd({
         placeholder={placeholder}
         autoComplete="off"
         enterKeyHint="done"
-        className="input flex-1"
+        className="input min-w-0 flex-1"
       />
       <button type="submit" className="btn-primary">
         Add

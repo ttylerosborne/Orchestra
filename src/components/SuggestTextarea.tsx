@@ -154,7 +154,7 @@ export function SuggestTextarea({
               aria-selected={i === active}
               onPointerDown={(e) => e.preventDefault()} // keep the keyboard open
               onClick={() => choose(o)}
-              className={`flex cursor-pointer items-baseline gap-2 px-3 py-2 text-sm ${i === active ? "bg-indigo-50 dark:bg-indigo-950" : ""}`}
+              className={`flex cursor-pointer items-baseline gap-2 px-3 py-2 text-sm touch:py-3 ${i === active ? "bg-indigo-50 dark:bg-indigo-950" : ""}`}
             >
               <span className="truncate">{o.label}</span>
               {o.detail && <span className="shrink-0 text-xs text-zinc-500">{o.detail}</span>}

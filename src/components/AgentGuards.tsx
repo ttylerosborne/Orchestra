@@ -1,11 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { saveAgentLimitsAction, setAgentsPausedAction } from "@/app/actions";
+import { ActionForm } from "@/components/ActionForm";
+import { withConnectionError } from "@/lib/connection";
+
+const saveLimits = withConnectionError(saveAgentLimitsAction);
 
 export function PauseAgents({ paused }: { paused: boolean }) {
   return (
-    <form
+    <ActionForm
       action={setAgentsPausedAction}
       data-testid="pause-agents"
       className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm ${
@@ -22,12 +26,12 @@ export function PauseAgents({ paused }: { paused: boolean }) {
         </p>
       </div>
       <button className={paused ? "btn-primary" : "btn-danger"}>{paused ? "Resume agents" : "Pause all agents"}</button>
-    </form>
+    </ActionForm>
   );
 }
 
 export function AgentLimitsForm({ id, posts, triggers }: { id: string; posts: number; triggers: number }) {
-  const [state, action, pending] = useActionState(saveAgentLimitsAction, undefined);
+  const [state, action, pending] = useActionState(saveLimits, undefined);
   const field = (name: string, label: string, value: number) => (
     <label className="flex flex-col gap-1 text-xs text-zinc-500">
       {label}
@@ -35,7 +39,15 @@ export function AgentLimitsForm({ id, posts, triggers }: { id: string; posts: nu
     </label>
   );
   return (
-    <form action={action} className="mt-2 flex flex-wrap items-end gap-3">
+    <form
+      action={action}
+      onSubmit={(e) => {
+        // React empties a form after its action, also when that failed. This way what was typed stays.
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => action(fd));
+      }}
+      className="mt-2 flex flex-wrap items-end gap-3">
       <input type="hidden" name="id" value={id} />
       {field("posts_per_hour", "Posts per hour", posts)}
       {field("triggers_per_hour", "Triggers per hour", triggers)}
