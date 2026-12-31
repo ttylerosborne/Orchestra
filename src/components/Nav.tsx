@@ -77,6 +77,17 @@ function NavCount({ href, id, className }: { href: string; id?: string; classNam
   );
 }
 
+/** Focus only. Following the link would add a history entry that Next.js can't go back to. */
+function skipToPage(e: React.MouseEvent) {
+  e.preventDefault();
+  const content = document.getElementById("content");
+  if (!content) return;
+  // Only while it is needed, or a click on any text would move the focus here.
+  content.tabIndex = -1;
+  content.addEventListener("blur", () => content.removeAttribute("tabindex"), { once: true });
+  content.focus();
+}
+
 export function Sidebar({ lists }: { lists: NavList[] }) {
   const path = usePathname();
   const item = (href: string, label: string, list?: NavList) => (
@@ -98,7 +109,7 @@ export function Sidebar({ lists }: { lists: NavList[] }) {
   );
   return (
     <nav aria-label="Main" className="hidden w-64 shrink-0 flex-col gap-1 p-5 pr-1 md:flex">
-      <a href="#content" className="sr-only focus:not-sr-only focus:rounded-2xl focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-bold">
+      <a href="#content" onClick={skipToPage} className="sr-only focus:not-sr-only focus:rounded-2xl focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-bold">
         Skip to the page
       </a>
       <div className="px-3 pb-4 pt-2 font-display text-3xl font-extrabold tracking-tight">Orchestra</div>

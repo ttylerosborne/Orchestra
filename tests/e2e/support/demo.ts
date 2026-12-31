@@ -44,6 +44,8 @@ export async function startDemo(name: string, port: number, { times = 1 } = {}):
   await sql.end();
 
   const baseURL = `http://localhost:${port}`;
+  // Anything already there would answer in place of the demo.
+  if (await fetch(baseURL).then(() => true, () => false)) throw new Error(`something else is running on port ${port}, which the ${name} server needs`);
   // Straight to Next, not through npx, so that stopping it stops the server itself.
   const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { env, stdio: "ignore" });
   const stop = async () => {

@@ -1,5 +1,6 @@
 // Runs axe on every screen, filled with the demo data, at the size of a Mac window and of an iPhone.
 // Any finding fails. Fix the screen, don't add an exception.
+// Chromium only: axe reads the same page in every browser, so the iPhone project would only repeat this.
 import { globSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -33,8 +34,11 @@ const SCREENS: Record<string, (p: Paths) => string> = {
 };
 const SIZES = { Mac: { width: 1280, height: 900 }, iPhone: { width: 393, height: 852 } };
 
-async function open(page: Page, path: string) {
-  await page.goto(demo.baseURL + path);
+async function open(page: Page, path: string, status = 200) {
+  const response = await page.goto(demo.baseURL + path);
+  // The sign-in and "Not found" screens have no findings either, so make sure this is the page that was asked for.
+  expect(response!.status(), path).toBe(status);
+  expect(page.url()).toBe(demo.baseURL + path);
   await expect(page.locator("h1").first()).toBeVisible();
   // What is folded away has to be right too.
   await page.locator("details").evaluateAll((all) => all.forEach((d) => ((d as HTMLDetailsElement).open = true)));
@@ -65,7 +69,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
     test("a page that doesn't exist, and a task that doesn't", async ({ page }) => {
       for (const path of ["/no-such-page", "/tasks/999999"]) {
-        await open(page, path);
+        await open(page, path, 404);
         await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
         expect(await findings(page), path).toEqual([]);
       }
@@ -106,6 +110,12 @@ test("a keyboard can skip the sidebar", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
+
+  // Back still goes back.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Docs" }).click();
+  await expect(page.getByRole("heading", { name: "Docs" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Lists", exact: true, level: 1 })).toBeVisible();
 });
 
 test("the title of a list, task and doc is the page's heading, and the sidebar says which page is open", async ({ page }) => {

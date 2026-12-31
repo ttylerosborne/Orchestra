@@ -107,7 +107,9 @@ export default async function ListPage({
           </ul>
           {doneCount > done.length &&
             (allDone ? (
-              <p className="mt-3 text-sm text-zinc-500">These are the last {done.length} finished. Search finds the older ones.</p>
+              <p className="mt-3 text-sm text-zinc-500">
+                These are the last {done.length} finished. To find an older one, <Link href="/search?all=1" className="underline">search with done tasks included</Link>.
+              </p>
             ) : (
               <Link
                 href={`${taskFiltersHref(`/lists/${list.id}`, filters)}${filtered ? "&" : "?"}done=all`}

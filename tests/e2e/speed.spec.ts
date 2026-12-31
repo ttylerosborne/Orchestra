@@ -2,7 +2,7 @@
 // The data is the demo data with 100 times the history, so a screen that sends all of it along shows up here.
 // Sizes are the same on every run, so their budgets are tight, about a sixth above what the screens need today.
 // Times depend on the machine, so theirs only catch a screen that has become a lot slower.
-import { randomUUID } from "node:crypto";
+// Chromium only, because Safari can't be slowed down from a test.
 import { expect, test, type Browser } from "@playwright/test";
 import postgres from "postgres";
 import { startDemo, type Demo } from "./support/demo";
@@ -87,10 +87,22 @@ test("a list doesn't send the notes of its tasks to the browser", async ({ reque
   expect(html).not.toContain(marker);
 });
 
-test("looking up a task's history doesn't read the whole log", async () => {
-  const sql = postgres(demo.database, { max: 1 });
-  const id = demo.paths.task.split("/").pop()!;
-  const plan = await sql`explain select * from activity_log where entity_id in (${id}, ${randomUUID()}) order by created_at desc, id desc limit 101`;
-  await sql.end();
-  expect(JSON.stringify(plan)).toContain("activity_entity_id_idx");
-});
+for (const screen of ["doc", "task"] as const) {
+  test(`the history on a ${screen} uses the index, and doesn't read the whole log`, async ({ request }) => {
+    const sql = postgres(demo.database, { max: 1 });
+    const uses = async () => {
+      const [row] = await sql`select idx_scan::int as n from pg_stat_user_indexes where indexrelname = 'activity_entity_id_idx'`;
+      return row.n as number;
+    };
+    const before = await uses();
+    // Postgres adds to its counters with a delay, so keep opening the page until it shows.
+    // Many more than one, because what earlier tests did can also be counted late.
+    await expect
+      .poll(async () => {
+        expect((await request.get(demo.baseURL + demo.paths[screen])).status()).toBe(200);
+        return uses();
+      }, { timeout: 20_000, intervals: [50] })
+      .toBeGreaterThan(before + 50);
+    await sql.end();
+  });
+}
