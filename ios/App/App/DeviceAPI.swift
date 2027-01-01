@@ -15,6 +15,8 @@ protocol DeviceAPI {
     func openSession(token: String) async throws -> HTTPCookie
     /// Downloads a file to a folder of its own and returns where it is.
     func file(id: String, token: String) async throws -> URL
+    /// Deletes every downloaded copy.
+    func forgetFiles()
 }
 
 /// The calls described in docs/owner-devices.md.
@@ -57,11 +59,17 @@ struct LiveDeviceAPI: DeviceAPI {
     func file(id: String, token: String) async throws -> URL {
         let (data, response) = try await call("GET", "api/v1/files/\(id)/content", token: token)
         let name = ((response.suggestedFilename ?? "File") as NSString).lastPathComponent
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = files.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(name)
         try data.write(to: file, options: .completeFileProtection)
         return file
+    }
+
+    private var files: URL { FileManager.default.temporaryDirectory.appendingPathComponent("files", isDirectory: true) }
+
+    func forgetFiles() {
+        try? FileManager.default.removeItem(at: files)
     }
 
     private func call(_ method: String, _ path: String, token: String) async throws -> (Data, HTTPURLResponse) {
@@ -69,7 +77,8 @@ struct LiveDeviceAPI: DeviceAPI {
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await send(request)
-        if response.statusCode == 401 { throw APIFailure.signedOut }
+        // Only Orchestra itself can say so, not something in front of it that wants a sign-in of its own.
+        if response.statusCode == 401, problem(in: data)?.code == "unauthorized" { throw APIFailure.signedOut }
         guard (200 ..< 300).contains(response.statusCode) else { throw refusal(data, response) }
         return (data, response)
     }
@@ -85,12 +94,14 @@ struct LiveDeviceAPI: DeviceAPI {
     }
 
     private func refusal(_ data: Data, _ response: HTTPURLResponse) -> APIFailure {
-        struct Answer: Decodable {
-            struct Problem: Decodable { let message: String }
-            let error: Problem
-        }
-        let said = (try? JSONDecoder().decode(Answer.self, from: data))?.error.message
-        return .refused(said ?? "Orchestra had a problem (\(response.statusCode)). Try again in a moment.")
+        .refused(problem(in: data)?.message ?? "Orchestra had a problem (\(response.statusCode)). Try again in a moment.")
+    }
+
+    private struct Problem: Decodable { let code: String; let message: String }
+
+    private func problem(in data: Data) -> Problem? {
+        struct Answer: Decodable { let error: Problem }
+        return (try? JSONDecoder().decode(Answer.self, from: data))?.error
     }
 }
 

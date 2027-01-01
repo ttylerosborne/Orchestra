@@ -81,6 +81,10 @@ final class DeviceAPITests: XCTestCase {
         FakeServer.answer = { _ in (503, [:], "<html>") }
         let said = await failure { _ = try await self.api.openSession(token: "ord_1") }
         guard case .refused = said else { return XCTFail("\(String(describing: said))") }
+        // Something in front of Orchestra asks for a sign-in of its own.
+        FakeServer.answer = { _ in (401, [:], "<html>") }
+        let other = await failure { _ = try await self.api.openSession(token: "ord_1") }
+        guard case .refused = other else { return XCTFail("\(String(describing: other))") }
     }
 
     func testNoNetwork() async {
@@ -104,5 +108,7 @@ final class DeviceAPITests: XCTestCase {
         XCTAssertEqual(FakeServer.asked.map { $0.url?.host }, ["orchestra.example", "storage.example"])
         XCTAssertEqual(FakeServer.asked.first?.value(forHTTPHeaderField: "Authorization"), "Bearer ord_1")
         XCTAssertNil(FakeServer.asked.last?.value(forHTTPHeaderField: "Authorization"))
+        api.forgetFiles()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 }

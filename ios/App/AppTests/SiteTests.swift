@@ -25,7 +25,7 @@ final class SiteTests: XCTestCase {
         func next(_ query: String) -> Site.Route { route("https://orchestra.example/login\(query)") }
         XCTAssertEqual(next(""), .signIn(next: site.base))
         XCTAssertEqual(next("?next=%2Ftasks%2F1%3Fa%3Db"), .signIn(next: URL(string: "https://orchestra.example/tasks/1?a=b")!))
-        for elsewhere in ["https%3A%2F%2Fevil.test", "%2F%2Fevil.test", "%2Flogin", "javascript%3Aalert(1)"] {
+        for elsewhere in ["https%3A%2F%2Fevil.test", "%2F%2Fevil.test", "%2Flogin", "%2Ffiles%2Fabc", "javascript%3Aalert(1)"] {
             XCTAssertEqual(next("?next=\(elsewhere)"), .signIn(next: site.base), elsewhere)
         }
     }

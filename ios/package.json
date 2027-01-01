@@ -5,8 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "sync": "cap sync ios",
-    "open": "cap open ios",
-    "project": "ruby scripts/project.rb"
+    "open": "cap open ios"
   },
   "dependencies": {
     "@capacitor/core": "9.2.1",

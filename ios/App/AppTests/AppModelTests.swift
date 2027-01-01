@@ -15,7 +15,10 @@ private final class FakeAPI: DeviceAPI {
         try session.get()
         return HTTPCookie(properties: [.name: "orchestra_session", .value: token, .domain: "orchestra.example", .path: "/"])!
     }
-    func file(id: String, token: String) async throws -> URL { throw APIFailure.signedOut }
+    var duringFile: () -> Void = {}
+    var forgotten = 0
+    func file(id: String, token: String) async throws -> URL { duringFile(); return URL(fileURLWithPath: "/tmp/\(id)") }
+    func forgetFiles() { forgotten += 1 }
 }
 
 private final class FakeTokens: TokenStore {
@@ -36,12 +39,15 @@ private final class FakeUnlocker: Unlocker {
 @MainActor private final class FakeWebData: WebData {
     var cookie: HTTPCookie?
     func set(_ cookie: HTTPCookie) async { self.cookie = cookie }
-    func clear() async { cookie = nil }
+    var duringClear: () -> Void = {}
+    func clear() async { duringClear(); cookie = nil }
 }
 
 @MainActor private final class FakePage: WebScreenPage {
     var loaded: [URL] = []
     func load(_ url: URL) { loaded.append(url) }
+    var closed = 0
+    func closeFile() { closed += 1 }
 }
 
 @MainActor final class AppModelTests: XCTestCase {
@@ -52,7 +58,7 @@ private final class FakeUnlocker: Unlocker {
     private var unlocker: FakeUnlocker!
     private var data: FakeWebData!
     private var page: FakePage!
-    private var clock = Date(timeIntervalSince1970: 1_000_000)
+    private var clock: TimeInterval = 1_000_000
 
     private func model(_ tokens: FakeTokens) -> AppModel {
         api = FakeAPI()
@@ -148,13 +154,36 @@ private final class FakeUnlocker: Unlocker {
         XCTAssertTrue(model.locked)
     }
 
-    func testAClockSetBackLocks() async {
+    func testRevokedWhileLockedClosesTheFileBeforeTheLockGoes() async {
         let model = await opened()
         unlocker.answer = false
         model.wentToBackground()
-        clock -= 3600
+        clock += 600
         model.becameActive()
-        XCTAssertTrue(model.locked)
+        await settle(model)
+        let forgotten = api.forgotten
+        api.session = .failure(.signedOut)
+        data.duringClear = { [unowned self] in
+            XCTAssertTrue(model.locked)
+            XCTAssertEqual(self.page.closed, 1)
+            XCTAssertEqual(model.screen, .starting) // no form yet that a quick sign-in could use
+        }
+        model.webMoved(to: login)
+        await settle(model)
+        XCTAssertFalse(model.locked)
+        XCTAssertEqual(api.forgotten, forgotten + 1)
+    }
+
+    func testAFileThatArrivesAfterSigningOutIsNotShown() async throws {
+        let tokens = FakeTokens("ord_1")
+        let model = await opened(tokens)
+        let file = try await model.file(id: "f1")
+        XCTAssertEqual(file.lastPathComponent, "f1")
+        api.duringFile = { tokens.token = nil }
+        do {
+            _ = try await model.file(id: "f1")
+            XCTFail("Shown")
+        } catch { XCTAssertEqual(error as? APIFailure, .signedOut) }
     }
 
     func testARevokedPhoneIsSignedOut() async {
@@ -216,6 +245,39 @@ private final class FakeUnlocker: Unlocker {
         model.webFailed(URLError(.timedOut), url: task)
         model.retry()
         XCTAssertEqual(page.loaded, [task])
+    }
+
+    func testGoingBackNeverShowsTheWebForm() async {
+        let model = await opened()
+        model.webMoved(to: login)
+        await settle(model)
+        model.webFailed(URLError(.timedOut), url: task)
+        guard case .problem(let problem) = model.screen else { return XCTFail("\(model.screen)") }
+        XCTAssertFalse(problem.canGoBack)
+    }
+
+    func testAPageThatIOSEndedIsNotThereToGoBackTo() async {
+        let model = await opened()
+        model.webDied()
+        XCTAssertEqual(model.screen, .starting)
+        model.webFailed(URLError(.notConnectedToInternet), url: task)
+        guard case .problem(let problem) = model.screen else { return XCTFail("\(model.screen)") }
+        XCTAssertFalse(problem.canGoBack)
+
+        let other = await opened()
+        other.webFailed(URLError(.notConnectedToInternet), url: task)
+        other.webDied()
+        other.goBack()
+        XCTAssertNotEqual(other.screen, .web)
+    }
+
+    func testAPageThatLeadsElsewhereDoesNotKeepHimWaiting() async {
+        let model = await opened()
+        model.webMoved(to: login)
+        await settle(model)
+        XCTAssertEqual(model.screen, .starting)
+        model.webFailed(NSError(domain: "WebKitErrorDomain", code: 102), url: task)
+        guard case .problem = model.screen else { return XCTFail("\(model.screen)") }
     }
 
     func testLeavingAPageEarlyIsNotAProblem() async {

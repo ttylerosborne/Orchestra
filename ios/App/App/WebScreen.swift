@@ -1,4 +1,5 @@
 import Capacitor
+import Combine
 import SwiftUI
 import WebKit
 
@@ -13,7 +14,9 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
     private let model: AppModel
     private var navigation: NavigationDelegate?
     private var watching: [NSKeyValueObservation] = []
+    private var covering: AnyCancellable?
     private let preview = FilePreview()
+    private let spinner = UIActivityIndicatorView(style: .large)
 
     init(model: AppModel) {
         self.model = model
@@ -25,7 +28,7 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
     override func capacitorDidLoad() {
         guard let webView, let capacitor = webView.navigationDelegate as? WebViewDelegationHandler else { return }
         model.web = self
-        let navigation = NavigationDelegate(capacitor: capacitor, model: model) { [weak self] id in self?.openFile(id) }
+        let navigation = NavigationDelegate(capacitor: capacitor, model: model, screen: self)
         self.navigation = navigation // the web view doesn't keep it
         webView.navigationDelegate = navigation
         webView.allowsBackForwardNavigationGestures = true
@@ -34,6 +37,12 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
             source: "Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });",
             injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
+        webView.configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.coveredScript, injectionTime: .atDocumentStart, forMainFrameOnly: true
+        ))
+        covering = model.$locked.combineLatest(model.$screen).sink { [weak self] locked, screen in
+            self?.tellPage(covered: locked || screen != .web)
+        }
         watching = [
             webView.observe(\.url) { [weak self] webView, _ in
                 MainActor.assumeIsolated {
@@ -50,8 +59,66 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
         webView?.load(URLRequest(url: url))
     }
 
-    private func openFile(_ id: String) {
+    func closeFile() {
+        preview.close()
+    }
+
+    /// The page can't see the lock or the app's own screens on top of it. Without this it marks replies as read behind them.
+    /// Every page starts as covered, until the app says otherwise.
+    static let coveredScript = """
+    (() => {
+      let covered = true;
+      const real = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get;
+      const state = () => (covered ? 'hidden' : real.call(document));
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: state });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => state() === 'hidden' });
+      window.orchestraCovered = (now) => {
+        if (now === covered) return;
+        covered = now;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    })();
+    """
+
+    private func tellPage(covered: Bool) {
+        webView?.evaluateJavaScript("window.orchestraCovered?.(\(covered)); null")
+    }
+
+    func pageFinished() {
+        tellPage(covered: model.locked || model.screen != .web)
+    }
+
+    /// A link that wants a window of its own. There is only one here, so ask before it takes the place of something typed.
+    func openHere(_ request: URLRequest) {
+        webView?.evaluateJavaScript("!!document.querySelector('[data-unsaved]')") { [weak self] unsaved, _ in
+            guard let self else { return }
+            guard unsaved as? Bool == true else { _ = self.webView?.load(request); return }
+            let alert = UIAlertController(title: "Leave this page?", message: "What you typed here isn't saved yet.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Stay", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Leave", style: .destructive) { [weak self] _ in _ = self?.webView?.load(request) })
+            self.present(alert, animated: true)
+        }
+    }
+
+    private func wait(_ waiting: Bool) {
+        if spinner.superview == nil, let webView {
+            spinner.hidesWhenStopped = true
+            spinner.color = .gray
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            webView.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: webView.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: webView.centerYAnchor),
+            ])
+        }
+        if waiting { spinner.startAnimating() } else { spinner.stopAnimating() }
+    }
+
+    func openFile(_ id: String) {
+        guard !spinner.isAnimating else { return } // tapped twice
+        wait(true)
         Task {
+            defer { wait(false) }
             do {
                 preview.show(try await model.file(id: id), from: self)
             } catch {
@@ -67,12 +134,12 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
 final class NavigationDelegate: NSObject, WKNavigationDelegate {
     nonisolated(unsafe) private let capacitor: WebViewDelegationHandler
     private let model: AppModel
-    private let openFile: (String) -> Void
+    private weak var screen: WebScreenController?
 
-    init(capacitor: WebViewDelegationHandler, model: AppModel, openFile: @escaping (String) -> Void) {
+    init(capacitor: WebViewDelegationHandler, model: AppModel, screen: WebScreenController) {
         self.capacitor = capacitor
         self.model = model
-        self.openFile = openFile
+        self.screen = screen
     }
 
     // Whatever isn't handled below goes to Capacitor.
@@ -91,12 +158,12 @@ final class NavigationDelegate: NSObject, WKNavigationDelegate {
             case .file(let id):
                 // Loaded as a page, a file would have no way back.
                 decisionHandler(.cancel)
-                openFile(id)
+                screen?.openFile(id)
                 return
             case .page where newWindow, .signIn where newWindow:
                 // Capacitor would send this to Safari, which isn't signed in.
                 decisionHandler(.cancel)
-                webView.load(action.request)
+                screen?.openHere(action.request)
                 return
             default: break
             }
@@ -106,6 +173,16 @@ final class NavigationDelegate: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         model.webShowed(webView.url)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        capacitor.webView(webView, didFinish: navigation)
+        screen?.pageFinished()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        model.webDied()
+        capacitor.webViewWebContentProcessDidTerminate(webView)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

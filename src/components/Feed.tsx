@@ -333,6 +333,7 @@ function FeedView({ initial, agents, focus, draft, setDraft, replyTo, setReplyTo
 
       <form
         data-testid="composer"
+        data-unsaved={draft.trim() ? true : undefined}
         className="border-t border-zinc-200 py-3 dark:border-zinc-800 md:pb-0"
         onSubmit={(e) => {
           e.preventDefault();

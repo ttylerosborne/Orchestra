@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor final class CoverWindow {
     private var window: UIWindow?
     private var watching: AnyCancellable?
+    private weak var keyWindow: UIWindow?
 
     init(model: AppModel) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
@@ -13,12 +14,19 @@ import SwiftUI
         window.rootViewController = UIHostingController(rootView: CoverView(model: model).preferredColorScheme(.light))
         window.accessibilityViewIsModal = true
         self.window = window
-        watching = model.$locked.combineLatest(model.$covered).sink { [weak window] locked, covered in
+        watching = model.$locked.combineLatest(model.$covered).sink { [weak self, weak window] locked, covered in
             if locked {
                 // Put the keyboard away, or it would stay on top of the lock.
                 scene.windows.forEach { $0.endEditing(true) }
             }
             window?.isHidden = !(locked || covered)
+            // Keys from a Bluetooth keyboard go to the key window, which must not be the page behind the lock.
+            if locked, window?.isKeyWindow == false {
+                self?.keyWindow = scene.keyWindow
+                window?.makeKey()
+            } else if !locked, window?.isKeyWindow == true {
+                (self?.keyWindow ?? scene.windows.first { $0 !== window })?.makeKey()
+            }
         }
     }
 }

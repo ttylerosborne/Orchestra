@@ -4,6 +4,7 @@ import WebKit
 /// The web view, as far as the model needs to know it.
 @MainActor protocol WebScreenPage: AnyObject {
     func load(_ url: URL)
+    func closeFile()
 }
 
 /// The cookies and other data the web view keeps.
@@ -58,22 +59,23 @@ struct LiveWebData: WebData {
     private let tokens: TokenStore
     private let unlocker: Unlocker
     private let webData: WebData
-    private let now: () -> Date
+    private let now: () -> TimeInterval
 
     private var started = false
     private var unlocking = false
-    private var leftAt: Date?
+    private var leftAt: TimeInterval?
     private var connecting = false
     /// Nothing is under way. The tests wait for this.
     var idle: Bool { !connecting && !unlocking && !signingIn }
     /// The page that failed to load, and where to go once there is a session again.
     private var retryURL: URL?
     private var target: URL?
+    /// The web view holds a page he can go back to.
     private var pageShown = false
     /// How often in a row a fresh session still ended up on the sign-in page.
     private var turnedAway = 0
 
-    init(site: Site, api: DeviceAPI, tokens: TokenStore, unlocker: Unlocker, webData: WebData, now: @escaping () -> Date = { Date() }) {
+    init(site: Site, api: DeviceAPI, tokens: TokenStore, unlocker: Unlocker, webData: WebData, now: @escaping () -> TimeInterval = AppModel.secondsSinceStart) {
         self.site = site
         self.api = api
         self.tokens = tokens
@@ -82,12 +84,17 @@ struct LiveWebData: WebData {
         self.now = now
     }
 
+    /// Goes on while the phone sleeps, and setting the phone's clock doesn't change it.
+    nonisolated static func secondsSinceStart() -> TimeInterval {
+        TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000
+    }
+
     static func live() -> AppModel {
         let site = Site.current
         let tokens = KeychainTokenStore(site: site)
         var unlocker: Unlocker = DeviceUnlocker()
-        #if DEBUG
-        // Only for the simulator tests. None of this is in a release build.
+        #if DEBUG && targetEnvironment(simulator)
+        // Only for the simulator tests. None of this is in an app for a phone.
         let environment = ProcessInfo.processInfo.environment
         if environment["TEST_UNLOCK"] != nil { unlocker = TestUnlocker() }
         if environment["TEST_SIGNED_OUT"] != nil { tokens.delete() }
@@ -108,14 +115,13 @@ struct LiveWebData: WebData {
 
     func becameActive() {
         covered = false
-        let away = leftAt.map { now().timeIntervalSince($0) }
+        let away = leftAt.map { now() - $0 }
         leftAt = nil
         if !started {
             started = true
             start()
         } else if let away {
-            // A clock that was set back counts as a long time, not as none.
-            if away < 0 || away >= Self.lockAfter, hasToken { locked = true }
+            if away >= Self.lockAfter, hasToken { locked = true }
             // Only after a real absence: Face ID's own window also makes the app inactive for a moment.
             if locked { unlock() }
         }
@@ -127,6 +133,7 @@ struct LiveWebData: WebData {
     }
 
     private func start() {
+        api.forgetFiles() // left behind if the app was closed with a file open
         do {
             guard try tokens.read() != nil else {
                 screen = .signIn(note: nil)
@@ -200,12 +207,15 @@ struct LiveWebData: WebData {
 
     private func signedOut() async {
         tokens.delete()
+        web?.closeFile() // it would stay open on top of the form, without the lock
+        api.forgetFiles()
         showsWeb = false
         pageShown = false
         webIsDark = false
-        locked = false
-        screen = .signIn(note: "This iPhone is signed out.")
+        // First, or a quick new sign-in would lose its session to this.
         await webData.clear()
+        screen = .signIn(note: "This iPhone is signed out.")
+        locked = false
     }
 
     // MARK: What the web view reports
@@ -213,7 +223,9 @@ struct LiveWebData: WebData {
     /// The address changed, also when the page did that by itself.
     func webMoved(to url: URL) {
         // The web form would make a session that revoking this iPhone doesn't end, so it is never shown here.
-        guard case .signIn(let next) = site.route(url), !connecting else { return }
+        guard case .signIn(let next) = site.route(url) else { return }
+        pageShown = false // going back would show that form
+        guard !connecting else { return }
         turnedAway += 1
         if turnedAway > 2 {
             turnedAway = 0
@@ -237,13 +249,31 @@ struct LiveWebData: WebData {
         let error = error as NSError
         // A page that was left before it finished, or that turned into something else, like a link to Safari.
         if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
-        if error.domain == "WebKitErrorDomain", error.code == 102 { return }
+        if error.domain == "WebKitErrorDomain", error.code == 102 {
+            // Nothing else is on its way, so don't wait for it.
+            if screen == .starting, !connecting {
+                screen = pageShown ? .web : .problem(Problem(title: "Can't open this here", detail: "The page led somewhere else. Try again to go to Today."))
+            }
+            return
+        }
         guard !connecting else { return }
         retryURL = url
         let offline = (error as? URLError)?.isOffline ?? false
         var problem = Self.words(for: APIFailure.unreachable(offline: offline))
         problem.canGoBack = pageShown
         screen = .problem(problem)
+    }
+
+    /// iOS ended the web view's process to free memory. Capacitor loads the page again, but what was there is gone.
+    func webDied() {
+        pageShown = false
+        switch screen {
+        case .web: screen = .starting
+        case .problem(var problem):
+            problem.canGoBack = false
+            screen = .problem(problem)
+        default: break
+        }
     }
 
     func retry() {
@@ -265,7 +295,12 @@ struct LiveWebData: WebData {
 
     func file(id: String) async throws -> URL {
         guard let token = try tokens.read() else { throw APIFailure.signedOut }
-        return try await api.file(id: id, token: token)
+        let file = try await api.file(id: id, token: token)
+        guard try tokens.read() == token else { // signed out during the download
+            api.forgetFiles()
+            throw APIFailure.signedOut
+        }
+        return file
     }
 
     static func words(for error: Error) -> Problem {

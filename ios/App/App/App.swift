@@ -26,7 +26,7 @@ struct RootView: View {
                     .accessibilityHidden(model.screen != .web)
             }
             switch model.screen {
-            case .starting: StartingView()
+            case .starting: StartingView().overlay(alignment: .bottom) { SlowStart(model: model) }
             case .signIn(let note): SignInView(model: model, note: note)
             case .problem(let problem): ProblemView(model: model, problem: problem)
             case .web: EmptyView()

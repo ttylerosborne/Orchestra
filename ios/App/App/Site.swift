@@ -41,11 +41,11 @@ struct Site {
         return .page
     }
 
-    /// Where the sign-in page would go on to. Only ever a page of this site that isn't the sign-in page itself.
+    /// Where the sign-in page would go on to. Only ever a page of this site: not a file, and not the sign-in page itself.
     private func next(after login: URL) -> URL {
         let path = URLComponents(url: login, resolvingAgainstBaseURL: true)?.queryItems?.first { $0.name == "next" }?.value
         guard let path, path.hasPrefix("/"), let url = URL(string: path, relativeTo: base)?.absoluteURL,
-              contains(url), url.path != "/login"
+              url.path != "/login", route(url) == .page
         else { return base }
         return url
     }

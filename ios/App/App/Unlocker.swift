@@ -18,8 +18,8 @@ struct DeviceUnlocker: Unlocker {
     }
 }
 
-#if DEBUG
-/// Stands in for Face ID in the simulator tests, which can't show a face. Says no the first time. Not in a release build.
+#if DEBUG && targetEnvironment(simulator)
+/// Stands in for Face ID in the simulator tests, which can't show a face. Says no the first time. Not in an app for a phone.
 final class TestUnlocker: Unlocker {
     private var asked = false
 

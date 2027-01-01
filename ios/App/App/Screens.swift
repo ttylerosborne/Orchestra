@@ -32,6 +32,27 @@ struct StartingView: View {
     }
 }
 
+/// A way out if nothing has come after a while.
+struct SlowStart: View {
+    let model: AppModel
+    @State private var slow = false
+
+    var body: some View {
+        ZStack {
+            Color.clear.frame(height: 1) // something that appears, so the task below starts
+            if slow {
+                Button("Try again") { model.retry() }
+                    .buttonStyle(BigButton())
+                    .padding(32)
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            if !Task.isCancelled { slow = true }
+        }
+    }
+}
+
 struct SignInView: View {
     @ObservedObject var model: AppModel
     let note: String?
