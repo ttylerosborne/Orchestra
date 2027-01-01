@@ -79,7 +79,7 @@ import XCTest
         need(file, within: 20)
         for _ in 0 ..< 12 where !file.isHittable { app.swipeUp() }
         file.tap()
-        let done = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Close'}")).firstMatch
+        let done = app.buttons["QLOverlayDoneButtonAccessibilityIdentifier"]
         need(done, within: 20)
         keep("5 A file")
         done.tap()

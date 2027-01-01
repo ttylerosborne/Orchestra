@@ -69,7 +69,7 @@ jobs:
           ORCHESTRA_URL: http://localhost:3200
       - name: Pick an iPhone
         run: |
-          id=$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          id=$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | contains("iOS")) | .value[] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
           xcrun simctl list devices | grep "$id"
           xcrun simctl boot "$id" # takes minutes, and goes on during the build

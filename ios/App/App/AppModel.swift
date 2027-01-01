@@ -273,7 +273,7 @@ struct LiveWebData: WebData {
         case APIFailure.unreachable(offline: true):
             return Problem(title: "You're offline", detail: "Orchestra needs the internet. Check the connection and try again.")
         case APIFailure.unreachable:
-            return Problem(title: "Can't reach Orchestra", detail: "The server didn't answer. Try again in a moment.")
+            return Problem(title: "Can't reach Orchestra", detail: "It didn't answer. Check the connection, or try again in a moment.")
         case APIFailure.refused(let message):
             return Problem(title: "Something went wrong", detail: message)
         case APIFailure.signedOut:

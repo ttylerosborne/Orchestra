@@ -96,7 +96,7 @@ struct LiveDeviceAPI: DeviceAPI {
 
 extension URLError {
     var isOffline: Bool {
-        [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff].contains(code)
+        [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains(code)
     }
 }
 
