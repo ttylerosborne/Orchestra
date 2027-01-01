@@ -63,13 +63,16 @@ private final class FakeUnlocker: Unlocker {
     }
 
     /// Lets the model's own tasks finish.
-    private func settle() async { for _ in 0 ..< 50 { await Task.yield() } }
+    private func settle(_ model: AppModel) async {
+        for _ in 0 ..< 500 where !model.idle { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(model.idle)
+    }
 
     /// Signed in, unlocked, and looking at Today.
     private func opened(_ tokens: FakeTokens = FakeTokens("ord_1")) async -> AppModel {
         let model = model(tokens)
         model.becameActive()
-        await settle()
+        await settle(model)
         model.web = page
         model.webShowed(home)
         XCTAssertEqual(model.screen, .web)
@@ -83,7 +86,7 @@ private final class FakeUnlocker: Unlocker {
         XCTAssertEqual(model.screen, .signIn(note: nil))
         XCTAssertFalse(model.locked)
         model.signIn(password: "p", name: "Phone")
-        await settle()
+        await settle(model)
         XCTAssertEqual(tokens.token, "ord_new")
         XCTAssertEqual(data.cookie?.value, "ord_new")
         XCTAssertTrue(model.showsWeb)
@@ -94,7 +97,7 @@ private final class FakeUnlocker: Unlocker {
         model.becameActive()
         api.signInAnswer = .failure(.refused("That's not it."))
         model.signIn(password: "p", name: "Phone")
-        await settle()
+        await settle(model)
         XCTAssertEqual(model.signInError, "That's not it.")
         XCTAssertFalse(model.showsWeb)
         XCTAssertFalse(model.signingIn)
@@ -106,7 +109,7 @@ private final class FakeUnlocker: Unlocker {
         model.becameActive()
         tokens.broken = true
         model.signIn(password: "p", name: "Phone")
-        await settle()
+        await settle(model)
         XCTAssertEqual(api.signedOut, ["ord_new"])
         XCTAssertNotNil(model.signInError)
         XCTAssertFalse(model.showsWeb)
@@ -117,16 +120,16 @@ private final class FakeUnlocker: Unlocker {
         unlocker.answer = false
         model.becameActive()
         XCTAssertTrue(model.locked)
-        await settle()
+        await settle(model)
         XCTAssertTrue(model.locked)
         // Face ID's own window made the app inactive for a moment. It must not ask again by itself.
         model.becameInactive()
         model.becameActive()
-        await settle()
+        await settle(model)
         XCTAssertEqual(unlocker.asked, 1)
         unlocker.answer = true
         model.unlock()
-        await settle()
+        await settle(model)
         XCTAssertFalse(model.locked)
     }
 
@@ -159,7 +162,7 @@ private final class FakeUnlocker: Unlocker {
         let model = await opened(tokens)
         api.session = .failure(.signedOut)
         model.webMoved(to: login)
-        await settle()
+        await settle(model)
         XCTAssertNil(tokens.token)
         XCTAssertNil(data.cookie)
         XCTAssertFalse(model.showsWeb)
@@ -170,7 +173,7 @@ private final class FakeUnlocker: Unlocker {
         let model = await opened()
         model.webMoved(to: login)
         XCTAssertEqual(model.screen, .starting) // the web form is never seen
-        await settle()
+        await settle(model)
         XCTAssertEqual(page.loaded, [task])
         model.webShowed(task)
         XCTAssertEqual(model.screen, .web)
@@ -180,7 +183,7 @@ private final class FakeUnlocker: Unlocker {
         let model = await opened()
         for _ in 0 ..< 5 {
             model.webMoved(to: login)
-            await settle()
+            await settle(model)
             if case .problem = model.screen { break }
         }
         guard case .problem = model.screen else { return XCTFail("Still trying") }
@@ -192,14 +195,14 @@ private final class FakeUnlocker: Unlocker {
         let model = model(tokens)
         api.session = .failure(.unreachable(offline: true))
         model.becameActive()
-        await settle()
+        await settle(model)
         guard case .problem(let problem) = model.screen else { return XCTFail("\(model.screen)") }
         XCTAssertEqual(problem.title, "You're offline")
         XCTAssertFalse(problem.canGoBack)
         XCTAssertEqual(tokens.token, "ord_1")
         api.session = .success(())
         model.retry()
-        await settle()
+        await settle(model)
         XCTAssertTrue(model.showsWeb)
     }
 
@@ -230,7 +233,7 @@ private final class FakeUnlocker: Unlocker {
         guard case .problem = model.screen else { return XCTFail("\(model.screen)") }
         tokens.broken = false
         model.retry()
-        await settle()
+        await settle(model)
         XCTAssertEqual(tokens.token, "ord_1")
         XCTAssertTrue(model.showsWeb)
     }

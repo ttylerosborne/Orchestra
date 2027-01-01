@@ -86,10 +86,16 @@ jobs:
           xcrun simctl bootstatus "$SIMULATOR"
           xcodebuild test-without-building -project App.xcodeproj -scheme App -destination "id=$SIMULATOR" \
             -derivedDataPath ../build -resultBundlePath ../build/tests.xcresult -parallel-testing-enabled NO \
-            | grep -E --line-buffered 'error:|Test Case|Executed|\*\* '
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
+            | grep -E --line-buffered 'error:|SCREEN|Test Case|Executed|\*\* '
       - name: Collect the screenshots
         if: always()
-        run: xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path ios/build/screenshots || true
+        run: xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path ios/build/screenshots
+      - name: TEMPORARY, show the screenshots in the log
+        if: always()
+        run: |
+          cd ios/build/screenshots && cat manifest.json
+          for f in *.png *.heic; do [ -f "$f" ] && sips -s format jpeg -s formatOptions 50 --resampleWidth 420 "$f" --out s.jpg >/dev/null && echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done; true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

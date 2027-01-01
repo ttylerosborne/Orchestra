@@ -64,6 +64,8 @@ struct LiveWebData: WebData {
     private var unlocking = false
     private var leftAt: Date?
     private var connecting = false
+    /// Nothing is under way. The tests wait for this.
+    var idle: Bool { !connecting && !unlocking && !signingIn }
     /// The page that failed to load, and where to go once there is a session again.
     private var retryURL: URL?
     private var target: URL?
