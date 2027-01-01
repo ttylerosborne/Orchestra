@@ -18,7 +18,7 @@ import XCTest
 
     // MARK: Tests
 
-    func testSignInThenUnlockNextTime() {
+    func testSignInThenUnlockNextTime() throws {
         openSignedOut()
         keep("1 Sign in")
         signIn(with: "not the password")
@@ -36,6 +36,17 @@ import XCTest
         keep("3 Locked")
         unlock.tap()
         waitForToday()
+
+        // The page knows it is in front again, so the feed refreshes by itself, and typing reaches it.
+        app.webViews.links["Feed"].firstMatch.tap()
+        let box = app.webViews.textViews.firstMatch
+        need(box, within: 20)
+        let news = "News \(UUID().uuidString.prefix(8))"
+        try call("POST", "/api/v1/messages", token: try deviceToken(), json: ["body_md": news])
+        need(app.webViews.staticTexts[news].firstMatch, within: 20)
+        box.tap()
+        box.typeText("typed")
+        XCTAssertEqual(box.value as? String, "typed")
     }
 
     func testNoConnection() throws {

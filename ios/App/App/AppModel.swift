@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import WebKit
 
@@ -51,6 +52,11 @@ struct LiveWebData: WebData {
     @Published private(set) var signingIn = false
     @Published private(set) var signInError: String?
     @Published var webIsDark = false
+
+    /// Something of the app is in front of the web page, or the app is not in front.
+    var pageCovered: AnyPublisher<Bool, Never> {
+        $locked.combineLatest($covered, $screen).map { $0 || $1 || $2 != .web }.removeDuplicates().eraseToAnyPublisher()
+    }
 
     let site: Site
     weak var web: WebScreenPage?
@@ -114,7 +120,7 @@ struct LiveWebData: WebData {
     }
 
     func becameActive() {
-        covered = false
+        defer { covered = false } // after the lock is decided, or the page would think it is seen for a moment
         let away = leftAt.map { now() - $0 }
         leftAt = nil
         if !started {
@@ -242,6 +248,7 @@ struct LiveWebData: WebData {
         turnedAway = 0
         pageShown = true
         target = nil
+        retryURL = nil
         if screen == .starting { screen = .web }
     }
 
@@ -252,6 +259,7 @@ struct LiveWebData: WebData {
         if error.domain == "WebKitErrorDomain", error.code == 102 {
             // Nothing else is on its way, so don't wait for it.
             if screen == .starting, !connecting {
+                retryURL = nil
                 screen = pageShown ? .web : .problem(Problem(title: "Can't open this here", detail: "The page led somewhere else. Try again to go to Today."))
             }
             return

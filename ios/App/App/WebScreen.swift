@@ -15,6 +15,7 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
     private var navigation: NavigationDelegate?
     private var watching: [NSKeyValueObservation] = []
     private var covering: AnyCancellable?
+    private var covered = true
     private let preview = FilePreview()
     private let spinner = UIActivityIndicatorView(style: .large)
 
@@ -40,8 +41,9 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
         webView.configuration.userContentController.addUserScript(WKUserScript(
             source: Self.coveredScript, injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
-        covering = model.$locked.combineLatest(model.$screen).sink { [weak self] locked, screen in
-            self?.tellPage(covered: locked || screen != .web)
+        covering = model.pageCovered.sink { [weak self] covered in
+            self?.covered = covered
+            self?.tellPage()
         }
         watching = [
             webView.observe(\.url) { [weak self] webView, _ in
@@ -80,12 +82,9 @@ final class WebScreenController: CAPBridgeViewController, WebScreenPage {
     })();
     """
 
-    private func tellPage(covered: Bool) {
+    /// Also after each new page, which starts as covered.
+    func tellPage() {
         webView?.evaluateJavaScript("window.orchestraCovered?.(\(covered)); null")
-    }
-
-    func pageFinished() {
-        tellPage(covered: model.locked || model.screen != .web)
     }
 
     /// A link that wants a window of its own. There is only one here, so ask before it takes the place of something typed.
@@ -177,7 +176,7 @@ final class NavigationDelegate: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         capacitor.webView(webView, didFinish: navigation)
-        screen?.pageFinished()
+        screen?.tellPage()
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

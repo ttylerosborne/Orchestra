@@ -154,6 +154,49 @@ private final class FakeUnlocker: Unlocker {
         XCTAssertTrue(model.locked)
     }
 
+    func testThePageIsNotSeenUntilTheLockIsGone() async {
+        let model = await opened()
+        var seen: [Bool] = []
+        let watching = model.pageCovered.sink { seen.append(!$0) }
+        defer { watching.cancel() }
+        XCTAssertEqual(seen, [true])
+        unlocker.answer = false
+        model.becameInactive()
+        model.wentToBackground()
+        clock += 600
+        model.becameActive()
+        await settle(model)
+        XCTAssertEqual(seen, [true, false])
+        unlocker.answer = true
+        model.unlock()
+        await settle(model)
+        XCTAssertEqual(seen, [true, false, true])
+    }
+
+    /// The script in the page, in a web view that is always on screen as far as the page can tell.
+    func testThePageHearsThatItIsCovered() async throws {
+        let config = WKWebViewConfiguration()
+        let onScreen = "Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => 'visible' });"
+        for source in [onScreen, WebScreenController.coveredScript] {
+            config.userContentController.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.loadHTMLString("<p>Hello</p>", baseURL: home)
+        for _ in 0 ..< 500 {
+            if try await web.evaluateJavaScript("!!document.querySelector('p')") as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let said = try await web.evaluateJavaScript("""
+        (() => {
+          const said = [document.visibilityState];
+          document.addEventListener('visibilitychange', () => said.push(document.visibilityState + document.hidden));
+          for (const covered of [false, false, true]) window.orchestraCovered(covered);
+          return said.join(' ');
+        })()
+        """) as? String
+        XCTAssertEqual(said, "hidden visiblefalse hiddentrue")
+    }
+
     func testRevokedWhileLockedClosesTheFileBeforeTheLockGoes() async {
         let model = await opened()
         unlocker.answer = false
@@ -245,6 +288,12 @@ private final class FakeUnlocker: Unlocker {
         model.webFailed(URLError(.timedOut), url: task)
         model.retry()
         XCTAssertEqual(page.loaded, [task])
+        // That address is done with once a page shows.
+        model.webShowed(home)
+        model.webDied()
+        model.retry()
+        await settle(model)
+        XCTAssertEqual(page.loaded.last, home)
     }
 
     func testGoingBackNeverShowsTheWebForm() async {
