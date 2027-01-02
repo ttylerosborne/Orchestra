@@ -66,6 +66,7 @@ export function RequestCard({ request, when, showAbout, children }: { request: O
         </div>
       )}
       <form
+        data-unsaved={text.trim() ? true : undefined}
         className="mt-3 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
