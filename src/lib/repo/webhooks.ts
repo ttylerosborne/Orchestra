@@ -11,6 +11,7 @@ import { logError } from "./error-log";
 import { agentsPaused } from "./guards";
 import { messagesById } from "./messages";
 import { notifyOf } from "./notifications";
+import { LIVE_CONNECTION } from "./oauth";
 import type { Message, Task } from "./types";
 
 const BATCH = 10;
@@ -20,13 +21,17 @@ const UNRECORDED = "Orchestra could not finish sending this";
 /** Stop starting new batches after this long, well inside the time Vercel gives a request. */
 const RUN_FOR_MS = 35_000;
 
-/** An agent (actors a) that is woken by Orchestra, by webhook or by routine. Without a live key it couldn't answer, and revoking its key has to cut it off. */
+/** An agent (actors a) that is woken by Orchestra, by webhook or by routine. Without a live key it couldn't answer, and revoking its key has to cut it off.
+ * A routine works through Claude's connector, which may have signed in instead of using the key. */
 const TAKES_WEBHOOKS = `(
   a.active and (
     (a.trigger_mode = 'webhook' and a.webhook_url is not null and a.webhook_secret is not null)
     or (a.trigger_mode = 'routine' and a.routine_url is not null and a.routine_token is not null)
   )
-  and exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
+  and (
+    exists (select 1 from api_keys k where k.actor_id = a.id and k.revoked_at is null and (k.expires_at is null or k.expires_at > now()))
+    or (a.trigger_mode = 'routine' and exists (select 1 from oauth_grants g where g.actor_id = a.id and g.client_id = 'claude' and ${LIVE_CONNECTION}))
+  )
 )`;
 
 type Due = { id: string; attempts: number; mention_id: string; message_id: string; created_at: Date } & (

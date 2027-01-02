@@ -5,6 +5,18 @@ export * from "./types";
 export * from "./errors";
 export { agentKeyHistory, createAgent, getOwner, listAgents, revokeAgentKeys, rotateAgentKey, setAgentKeyExpiry, type AgentSettings, type KeyEvent } from "./actors";
 export { actorForApiKey, attemptLogin } from "./auth";
+export {
+  ACCESS_TOKEN_SECONDS,
+  actorForAccessToken,
+  appHistory,
+  approveApp,
+  disconnectApp,
+  exchangeCode,
+  listAppConnections,
+  refreshTokens,
+  type AppEvent,
+  type TokenPair,
+} from "./oauth";
 export { isSessionLive, sessionsCutoff, signOutEverywhere } from "./sessions";
 export { addOwnerDevice, DEVICE_IDLE_DAYS, listOwnerDevices, ownerForDeviceToken, revokeOwnerDevice, type OwnerDevice } from "./devices";
 export { countRequest, REQUESTS_PER_MINUTE } from "./request-limit";

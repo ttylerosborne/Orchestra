@@ -1,4 +1,4 @@
-import { revokeAgentKeysAction, revokeOwnerDeviceAction, signOutEverywhereAction } from "@/app/actions";
+import { disconnectAppAction, revokeAgentKeysAction, revokeOwnerDeviceAction, signOutEverywhereAction } from "@/app/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -14,8 +14,9 @@ import { KeyHistory } from "@/components/KeyHistory";
 import { StatusPanel } from "@/components/StatusPanel";
 import { UsageBar } from "@/components/UsageBar";
 import { formatDue, formatTimestamp, todayInOwnerTz } from "@/lib/dates";
+import { oauthClient } from "@/lib/oauth";
 import { signInWarnings } from "@/lib/sign-in-checks";
-import { DEVICE_IDLE_DAYS, REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listOwnerDevices, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
+import { DEVICE_IDLE_DAYS, REQUESTS_PER_HOUR, agentKeyHistory, agentsPaused, appHistory, getGuide, getHealth, getNotificationSettings, getUsage, listAgents, listAppConnections, listOwnerDevices, listPushDevices, pushPublicKey, type AgentSettings } from "@/lib/repo";
 
 export const metadata = { title: "Settings" };
 
@@ -33,7 +34,7 @@ function lastDelivery({ last_delivery: d, trigger_mode }: AgentSettings): string
 
 export default async function SettingsPage() {
   await requireOwner();
-  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey, signedIn] = await Promise.all([
+  const [agents, usage, paused, keyHistory, guide, health, notifications, devices, publicKey, signedIn, apps, appEvents] = await Promise.all([
     listAgents(),
     getUsage(),
     agentsPaused(),
@@ -44,6 +45,8 @@ export default async function SettingsPage() {
     listPushDevices(),
     pushPublicKey(),
     listOwnerDevices(),
+    listAppConnections(),
+    appHistory(),
   ]);
   const today = todayInOwnerTz();
   const warnings = signInWarnings();
@@ -107,9 +110,22 @@ export default async function SettingsPage() {
                   )}
                 </div>
               </div>
+              {apps
+                .filter((c) => c.actor_id === a.id)
+                .map((c) => (
+                  <ActionForm key={c.id} action={disconnectAppAction} className="flex flex-wrap items-center justify-between gap-2" data-testid="connected-app">
+                    <input type="hidden" name="id" value={c.id} />
+                    <span className="text-xs text-zinc-500">
+                      {oauthClient(c.client_id)?.name ?? c.client_id} is signed in · connected {formatTimestamp(c.created_at)} ·{" "}
+                      {c.last_used_at ? `last used ${formatTimestamp(c.last_used_at)}` : "never used"}
+                      {a.key_prefix && " · revoking the key does not disconnect it, and neither does its last day"}
+                    </span>
+                    <button className="btn-danger">Disconnect</button>
+                  </ActionForm>
+                ))}
               <RotateKeyForm id={a.id} handle={a.handle} />
               {a.key_prefix && <AgentKeyExpiryForm key={a.key_prefix} id={a.id} lastDay={a.key_last_day} today={today} />}
-              <KeyHistory events={keyHistory.get(a.id) ?? []} today={today} />
+              <KeyHistory events={keyHistory.get(a.id) ?? []} apps={appEvents.get(a.id) ?? []} today={today} />
               <details className="mt-1">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm touch:py-3 text-zinc-600 dark:text-zinc-300">How it gets triggered</summary>
                 <div className="px-3">
@@ -150,6 +166,9 @@ export default async function SettingsPage() {
         <p className="text-sm text-zinc-500">
           Send <code className="font-mono">Authorization: Bearer &lt;key&gt;</code> to <code className="font-mono">/api/v1</code>. Start with{" "}
           <code className="font-mono">GET /api/v1</code>, which lists every endpoint.
+        </p>
+        <p className="mt-2 text-sm text-zinc-500">
+          Claude on the web and on the iPhone signs in instead of using a key. Add <code className="font-mono">/api/mcp</code> on this site as a custom connector there.
         </p>
         {guide && (
           <p className="mt-2 text-sm text-zinc-500">
@@ -224,7 +243,7 @@ export default async function SettingsPage() {
           </ActionForm>
         </div>
         <p className="mt-2 text-sm text-zinc-500">
-          Signing out everywhere ends every session, signs out the iPhone app, and turns off notifications on every device, this one too. Use it if you lost a device. Agents keep working, because they use their own keys.
+          Signing out everywhere ends every session, signs out the iPhone app, and turns off notifications on every device, this one too. Use it if you lost a device. Agents and connected apps keep working. Stop those above, with Revoke key and Disconnect.
         </p>
       </section>
     </div>

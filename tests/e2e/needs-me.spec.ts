@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
+import { signInApp } from "./oauth-helpers";
 import { createAgent, revokeAgent, unique } from "./helpers";
 
 type Agent = Awaited<ReturnType<typeof createAgent>>;
@@ -256,6 +257,27 @@ test("Tyler sees when the agent that asked has lost its key", async ({ page, req
   await page.goto("/needs-me");
   await card(page, question).getByRole("button", { name: "Yes", exact: true }).click();
   await expect(answered(page, question)).toContainText(`@${agent.handle} has no working key`);
+});
+
+test("an agent without a key that signs in as an app can still read the answer", async ({ page, request, baseURL }) => {
+  const agent = await createAgent(page, "App Only Bot");
+  const task = await createTask(request, agent);
+  const [first, second] = [unique("Still there?"), unique("And now?")];
+  for (const question of [first, second]) await ask(request, agent, { kind: "decide", question, about_type: "task", about_id: task.id });
+  await signInApp(page, request, baseURL!, agent.handle);
+  await revokeAgent(page, agent.handle);
+  await page.goto("/needs-me");
+  await card(page, first).getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(answered(page, first)).toBeVisible();
+  await expect(answered(page, first)).not.toContainText("no working key");
+
+  await page.goto("/settings");
+  const row = page.getByTestId("agent-row").filter({ hasText: `@${agent.handle}` });
+  await row.getByRole("button", { name: "Disconnect" }).click();
+  await expect(row.getByTestId("connected-app")).toHaveCount(0);
+  await page.goto("/needs-me");
+  await card(page, second).getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(answered(page, second)).toContainText("has no working key or connected app");
 });
 
 test("an agent Tyler names in his own words is mentioned, one named in a choice is not", async ({ page, request }) => {

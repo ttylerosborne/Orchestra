@@ -2,6 +2,7 @@
 import { db, tx } from "../db";
 import { issuedAfter, readSession } from "../session";
 import { isDeviceSignedIn } from "./devices";
+import { cancelWaitingApprovals } from "./oauth";
 
 const CUTOFF = "sessions_cutoff";
 
@@ -18,12 +19,13 @@ export async function isSessionLive(token: string | undefined): Promise<boolean>
   return session.deviceId === null || isDeviceSignedIn(session.deviceId);
 }
 
-/** Ends every session there is, on every device, signs out the iPhone app, and turns notifications off there, because a lost one would keep showing what agents write. */
+/** Ends every session there is, on every device, signs out the iPhone app, cancels app approvals that weren't picked up yet, and turns notifications off there, because a lost one would keep showing what agents write. */
 export async function signOutEverywhere(now = Date.now()) {
   await tx("web", async (sql) => {
     await sql`
       insert into server_settings (name, value) values (${CUTOFF}, ${String(now)})
       on conflict (name) do update set value = excluded.value, updated_at = now()`;
+    await cancelWaitingApprovals(sql);
     await sql`update owner_devices set revoked_at = now() where revoked_at is null`;
     await sql`update push_devices set removed_at = coalesce(removed_at, now()), gone = false where removed_at is null or gone`;
   });

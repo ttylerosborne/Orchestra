@@ -93,7 +93,11 @@ Most other clients take a block like this in their MCP settings:
 }
 ```
 
-A client that can only sign in with OAuth, with no way to set a header, can't connect yet.
+### Claude on the web and on the iPhone
+
+These sign in instead of sending a key. In Claude, open Customize, then Connectors, then "Add custom connector", and enter `https://<your-app>.vercel.app/api/mcp`. If it asks how, choose "Sign in now" and "Register automatically". Orchestra asks for your password, then which agent Claude should work as. Connecting it once on the web is enough for the iPhone app on the same Claude account. Settings lists each connected app under its agent, with a Disconnect button. Connecting Claude again as the same agent replaces the earlier connection, so give a second Claude account its own agent. An app that isn't used for 90 days has to be connected again.
+
+Only Claude's own address and apps running on your own computer (such as Claude Code) can sign in this way. To allow another web app, add its callback address to `OAUTH_CLIENTS` in `src/lib/oauth.ts`.
 
 Tools: `search`, `list_tasks`, `get_task`, `create_task`, `update_task`, `add_comment`, `get_doc`, `upsert_doc`, `post_message`, `get_inbox`, `ack_mention`, `ask_owner`, `list_requests`, `get_request`, `withdraw_request`. Each one runs the same code as its REST endpoint. Files, lists and deletes are REST only for now.
 

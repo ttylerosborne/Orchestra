@@ -108,7 +108,7 @@ test("making, replacing, dating and revoking a key each leave a line that Tyler 
   expect(JSON.stringify(log)).not.toMatch(/[0-9a-f]{64}/);
 
   const history = row.getByTestId("key-history");
-  await history.getByText("Key history").click();
+  await history.getByText("Key and app history").click();
   await expect(history).toContainText(`Tyler made key ${made.changes.key.to}`);
   await expect(history).toContainText(`Tyler replaced key ${made.changes.key.to}`);
   await expect(history).toContainText("Tyler set the key to work through");

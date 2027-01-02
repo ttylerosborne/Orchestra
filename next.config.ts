@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Claude opens the connect screen (and the password screen before it) in a window of its own, and has to be
+      // able to tell when that window is done. "same-origin" would cut the two apart.
+      { source: "/oauth/authorize", headers: [{ key: "Cross-Origin-Opener-Policy", value: "unsafe-none" }] },
+      { source: "/login", has: [{ type: "query", key: "next", value: "/oauth/authorize.*" }], headers: [{ key: "Cross-Origin-Opener-Policy", value: "unsafe-none" }] },
       // API responses are data, never a page, so nothing in them may load or run anything.
       { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }] },
     ];

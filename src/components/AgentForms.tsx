@@ -39,8 +39,7 @@ function KeyReveal({ handle, apiKey, replaced = false }: { handle: string; apiKe
           <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer" className="underline">
             claude.ai/customize/connectors
           </a>{" "}
-          add a custom connector named Orchestra with the address <code className="break-all font-mono text-xs">{mcp}</code>. Choose API key as the sign-in, paste the key, and send it as
-          Authorization: Bearer.
+          add a custom connector named Orchestra with the address <code className="break-all font-mono text-xs">{mcp}</code>. Choose to sign in, press Connect, and pick this agent. The key is not needed there.
         </p>
       </details>
     </div>

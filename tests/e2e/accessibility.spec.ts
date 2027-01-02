@@ -5,6 +5,7 @@ import { globSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { COLOR_SETS, COLORS_COOKIE } from "../../src/lib/colors";
+import { startSignIn } from "./oauth-helpers";
 import { startDemo, type Demo } from "./support/demo";
 
 let demo: Demo;
@@ -31,6 +32,7 @@ const SCREENS: Record<string, (p: Paths) => string> = {
   "(app)/settings/page.tsx": () => "/settings",
   "(app)/settings/errors/page.tsx": () => "/settings/errors",
   "login/page.tsx": () => "/login",
+  "oauth/authorize/page.tsx": () => startSignIn(demo.baseURL).url,
 };
 const SIZES = { Mac: { width: 1280, height: 900 }, iPhone: { width: 393, height: 852 } };
 

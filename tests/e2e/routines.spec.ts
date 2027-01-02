@@ -4,7 +4,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { TEST_DB } from "../../playwright.config";
-import { createAgent } from "./helpers";
+import { createAgent, revokeAgent } from "./helpers";
+import { signInApp } from "./oauth-helpers";
 import { closeReceivers, receiver } from "./webhook-receiver";
 
 const TOKEN = "sk-ant-oat01-e2e-token-1234567890";
@@ -86,6 +87,25 @@ test("a mention starts the routine, and the run's answer closes it", async ({ pa
   await page.goto("/settings");
   await expect(row.getByTestId("agent-trigger")).toContainText("last triggered");
   await expect(row.getByRole("link", { name: "Open that run" })).toHaveAttribute("href", RUN);
+});
+
+test("a Claude that signed in is started without a key, until it is disconnected", async ({ page, request, baseURL }) => {
+  const claude = await receiver(STARTED);
+  const agent = await createAgent(page, "Claude");
+  await signInApp(page, request, baseURL!, agent.handle);
+  await page.goto("/settings");
+  const row = await useRoutine(page, agent.handle, fireUrl(claude));
+  await revokeAgent(page, agent.handle);
+  await mentionInFeed(page, agent.handle, `keyless ${agent.handle}`);
+  await expect.poll(() => claude.received.length).toBe(1);
+
+  await page.goto("/settings");
+  await row.getByRole("button", { name: "Disconnect" }).click();
+  await expect(row.getByTestId("connected-app")).toHaveCount(0);
+  await row.getByText("How it gets triggered").click();
+  await row.getByRole("button", { name: "Start a test run" }).click();
+  await expect(row.getByText(/no active key and Claude isn't connected/)).toBeVisible();
+  expect(claude.received).toHaveLength(1);
 });
 
 test("a refused token shows as failed in the feed at once, with the reason", async ({ page }) => {

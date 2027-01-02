@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { db, tx } from "../db";
 import { getOwner } from "./actors";
+import { cancelWaitingApprovals } from "./oauth";
 import type { Actor } from "./types";
 
 /** Long enough for a holiday. After that a device in a drawer has to sign in again. */
@@ -46,7 +47,10 @@ export async function listOwnerDevices(): Promise<OwnerDevice[]> {
   return db()<OwnerDevice[]>`select id, name, created_at, last_used_at from owner_devices where ${usable()} order by last_used_at desc, id`;
 }
 
-/** Ends its token, and the browser session that was made from it. Doing it twice is fine. */
+/** Ends its token, the browser session that was made from it, and app approvals not picked up yet. Doing it twice is fine. */
 export async function revokeOwnerDevice(id: string) {
-  await tx("web", (sql) => sql`update owner_devices set revoked_at = now() where id = ${id} and revoked_at is null`);
+  await tx("web", async (sql) => {
+    await cancelWaitingApprovals(sql); // first, as in signOutEverywhere, so the two can't lock each other out
+    await sql`update owner_devices set revoked_at = now() where id = ${id} and revoked_at is null`;
+  });
 }
